@@ -24,6 +24,7 @@ import {
 	renderMessage,
 	saveDoc,
 	signupsOpen,
+	underLevel,
 } from './raid-bot.mjs';
 
 const snowflake = (value) => /^\d{17,20}$/.test(String(value || ''));
@@ -66,27 +67,43 @@ const say = (content, extra = {}) => ({
 export const validatedCharacters = (db, userId) =>
 	db
 		.prepare(
-			"SELECT id,name,surname,class,spec FROM characters WHERE user_id=? AND archived_at IS NULL AND source='battlenet' AND synced_at IS NOT NULL ORDER BY is_main DESC,created_at",
+			"SELECT id,name,surname,class,spec,level FROM characters WHERE user_id=? AND archived_at IS NULL AND source='battlenet' AND synced_at IS NOT NULL ORDER BY is_main DESC,created_at",
 		)
 		.all(userId);
 const fullName = (c) => [c.name, c.surname].filter(Boolean).join(' ');
+// Link to the profile page, where characters are updated from Battle.net.
+const profileButton = (env) =>
+	/^https:\/\//.test(env.APP_ORIGIN || '')
+		? {
+				components: [
+					{
+						type: 1,
+						components: [
+							{ type: 2, style: 5, label: 'Ir a Mi perfil', url: `${env.APP_ORIGIN}/perfil` },
+						],
+					},
+				],
+			}
+		: {};
 function notValidated(env, mine) {
-	const profile = /^https:\/\//.test(env.APP_ORIGIN || '') ? `${env.APP_ORIGIN}/perfil` : null;
 	return say(
 		(mine
 			? 'Ninguno de tus personajes validados es de una clase de esta convocatoria.'
 			: 'Para apuntarte necesitas **entrar en la web con Discord** y **actualizar tu personaje desde Battle.net**.') +
 			'\n1. Entra en la web con tu cuenta de Discord.\n2. Ve a **Mi perfil → Personajes** y pulsa **Actualizar desde Battle.net**.\n3. Vuelve aquí y pulsa **Apuntarme**.',
-		profile
-			? {
-					components: [
-						{
-							type: 1,
-							components: [{ type: 2, style: 5, label: 'Ir a Mi perfil', url: profile }],
-						},
-					],
-				}
-			: {},
+		profileButton(env),
+	);
+}
+// Nobody below the event's minimum level gets in; the reply says which level each has.
+function tooLow(env, doc, characters) {
+	const best = characters.reduce((a, b) => ((b.level || 0) > (a.level || 0) ? b : a));
+	return say(
+		`🔒 Esta convocatoria es para **nivel ${doc.minLevel} o más**. ` +
+			(best.level
+				? `**${fullName(best)}** está en nivel ${best.level}.`
+				: `La web no tiene el nivel de **${fullName(best)}**.`) +
+			`\nSi ya has subido, actualiza tu personaje en **Mi perfil → Personajes → Actualizar desde Battle.net** y vuelve a pulsar **Apuntarme**.`,
+		profileButton(env),
 	);
 }
 // The template's spec that matches the one saved on the character, if any.
@@ -185,9 +202,13 @@ function component(db, env, interaction) {
 	}
 	const characters = validatedCharacters(db, user.id);
 	if (!characters.length) return notValidated(env, false);
-	const playable = characters.filter((c) =>
-		event.doc.classes.some((cls) => cls.type !== 'default' && cls.name === c.class),
-	);
+	const ofClass = characters.filter((c) =>
+			event.doc.classes.some((cls) => cls.type !== 'default' && cls.name === c.class),
+		),
+		playable = ofClass.filter((c) => !underLevel(event.doc, c));
+	// Too low with every character: say so instead of offering a sign-up that would fail.
+	if (ofClass.length && !playable.length && ['a', 'p', 's'].includes(kind))
+		return tooLow(env, event.doc, ofClass);
 	const value = String(interaction.data.values?.[0] || '');
 	// «Apuntarme»: the only character goes straight in; with several, the player picks one.
 	if (kind === 'a') {
@@ -238,6 +259,12 @@ function component(db, env, interaction) {
 		// Messages published before the single button still carry class buttons.
 		if (cls.type !== 'default') {
 			const character = playable.find((c) => c.class === cls.name);
+			if (!character && ofClass.some((c) => c.class === cls.name))
+				return tooLow(
+					env,
+					event.doc,
+					ofClass.filter((c) => c.class === cls.name),
+				);
 			return character ? join(db, env, eventId, user, character, emojis) : notValidated(env, true);
 		}
 		const signup = signUp(db, env, eventId, user, cls, characters[0], '');

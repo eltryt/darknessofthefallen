@@ -311,6 +311,88 @@ test('an event is published with one sign-up button and sign-ups arrive from Dis
 	}
 });
 
+test('a group run goes to its own channel, calls nobody and keeps out low levels', async () => {
+	const f = await fixture();
+	try {
+		const connected = await f.request('/api/raid-bot/connect', 'officer', 'POST', {});
+		const group = '1550997172982382999';
+		const config = {
+			...connected.body.config,
+			enabled: true,
+			mentionRoleId: '1550000000000000777',
+			groupChannelId: group,
+		};
+		assert.equal((await f.request('/api/raid-bot', 'officer', 'PUT', { config })).status, 200);
+		assert.equal((await f.request('/api/events', 'member')).body.groupChannel, true);
+		const begin = start(),
+			base = {
+				title: 'Lower + UBRS',
+				start: begin,
+				end: begin.replace('T23:00', 'T23:59'),
+				category: 'Voluntaria',
+				capacity: 5,
+				target: 'group',
+			};
+		const wrong = await f.request('/api/events', 'raid_leader', 'POST', {
+			...base,
+			minLevel: 70,
+			requestId: randomUUID(),
+		});
+		assert.equal(wrong.status, 400);
+		const created = await f.request('/api/events', 'raid_leader', 'POST', {
+			...base,
+			minLevel: '55',
+			requestId: randomUUID(),
+		});
+		assert.equal(created.status, 202);
+		await f.sync();
+		const id = created.body.id;
+		const post = f.discord.calls.find((c) => c.method === 'POST' && /\/messages$/.test(c.path));
+		assert.ok(post.path.endsWith(`/channels/${group}/messages`));
+		assert.equal(post.body.content, undefined);
+		assert.deepEqual(post.body.allowed_mentions, { parse: [] });
+		assert.match(post.body.embeds[0].description, /Nivel mínimo \*\*55\*\*/);
+
+		// Level 50: refused privately with the level; no sign-up from Discord or the web.
+		f.db.prepare("UPDATE characters SET level=50 WHERE id='char1'").run();
+		const low = await f.press(ids.member, `rs:a:${id}`);
+		assert.equal(low.body.data.flags, 64);
+		assert.match(low.body.data.content, /nivel 55 o más\*\*\. \*\*Merlina\*\* está en nivel 50/);
+		const web = await f.request(`/api/events/${id}/signup`, 'member', 'POST', {
+			characterId: 'char1',
+			className: 'Mago',
+			specName: 'Escarcha',
+		});
+		assert.equal(web.status, 400);
+		assert.match(web.body.error, /nivel 55/);
+		assert.equal((await f.request('/api/events/' + id, 'member')).body.signups.length, 0);
+
+		// Once levelled, the same button lets them in.
+		f.db.prepare("UPDATE characters SET level=58 WHERE id='char1'").run();
+		assert.match(
+			(await f.press(ids.member, `rs:a:${id}`)).body.data.content,
+			/Apuntado con \*\*Merlina\*\*/,
+		);
+
+		// A normal raid still goes to the raid channel and calls the raid role.
+		const raid = await f.request('/api/events', 'raid_leader', 'POST', {
+			...base,
+			title: 'Núcleo de Magma',
+			target: 'raid',
+			requestId: randomUUID(),
+		});
+		await f.sync();
+		const second = f.discord.calls.filter(
+			(c) => c.method === 'POST' && /\/messages$/.test(c.path),
+		)[1];
+		assert.ok(second.path.endsWith(`/channels/${env.RAID_HELPER_CHANNEL_ID}/messages`));
+		assert.equal(second.body.content, '<@&1550000000000000777>');
+		assert.ok(raid.body.id);
+	} finally {
+		await f.close();
+	}
+});
+
 test('a full raid queues sign-ups and promotes them when a place frees up', async () => {
 	const f = await fixture();
 	try {

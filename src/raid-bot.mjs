@@ -40,6 +40,8 @@ export function defaultConfig() {
 	return {
 		enabled: false,
 		channelId: '',
+		// Channel of the group runs (Buscar grupo), chosen per event when creating it.
+		groupChannelId: '',
 		mentionRoleId: '',
 		color: '#8b1e2d',
 		description: '',
@@ -170,6 +172,7 @@ export function cleanConfig(v) {
 	return {
 		enabled: v.enabled === true,
 		channelId: id(v.channelId, 'canal'),
+		groupChannelId: id(v.groupChannelId, 'canal de grupos'),
 		mentionRoleId: id(v.mentionRoleId, 'rol'),
 		color: color.toLowerCase(),
 		description: line(v.description, 1500),
@@ -337,6 +340,14 @@ function clip(lines) {
 // Below this level a raider is marked in the list (with their level) so the leader sees
 // who still has to finish levelling before the raid.
 export const RAID_MIN_LEVEL = 45;
+// An event may ask for a minimum level (group runs: 55 for Lower, 59 for Upper): below it
+// the bot does not let a character sign up.
+export const minLevel = (value) => {
+	const n = Number(value);
+	return Number.isInteger(n) && n >= 1 && n <= 60 ? n : null;
+};
+export const underLevel = (doc, character) =>
+	Boolean(minLevel(doc.minLevel)) && !(Number(character?.level) >= doc.minLevel);
 // Level of each signed-up member, from their character on the web: the one whose name the
 // sign-up starts with, else the main, else the highest. Members without one are not marked.
 export function signupLevels(db, doc) {
@@ -387,6 +398,7 @@ export function renderMessage(doc, eventId, emojis, origin, closed = false, leve
 		.filter(Boolean)
 		.map((t) => (t.startsWith('👑') ? t : plain(t)));
 	if (tags.length) lines.push(tags.join('  ·  '));
+	if (minLevel(doc.minLevel)) lines.push(`⬆️ Nivel mínimo **${doc.minLevel}**`);
 	const filled = limit ? Math.min(10, Math.ceil((active.length / limit) * 10)) : 0;
 	lines.push(
 		'',
@@ -618,11 +630,15 @@ export function botProvider(db, env, transport = fetch) {
 			const existing = db.prepare('SELECT * FROM raid_bot_events WHERE event_id=?').get(eventId);
 			if (existing?.message_id) return JSON.parse(existing.data);
 			const { config, emojis } = botState(db),
-				channel = botChannel(config, env);
+				event = db
+					.prepare('SELECT category,roster,channel_id FROM raid_events WHERE id=?')
+					.get(eventId),
+				// The channel was chosen when the event was created (raids or group runs).
+				channel = snowflake(event?.channel_id) ? event.channel_id : botChannel(config, env),
+				group = channel === config.groupChannelId && channel !== botChannel(config, env);
 			if (!snowflake(channel))
 				throw new HttpError(409, 'Falta indicar el canal de Discord de las convocatorias.');
-			const start = Number(payload.date),
-				event = db.prepare('SELECT category,roster FROM raid_events WHERE id=?').get(eventId);
+			const start = Number(payload.date);
 			const doc = settle({
 				id: null,
 				serverId: env.DISCORD_GUILD_ID,
@@ -645,6 +661,7 @@ export function botProvider(db, env, transport = fetch) {
 				classes: config.classes,
 				roles: config.roles,
 				look: lookOf(config),
+				...(minLevel(payload.minLevel) ? { minLevel: minLevel(payload.minLevel) } : {}),
 				signUps: [],
 				nextSignup: 1,
 			});
@@ -663,7 +680,8 @@ export function botProvider(db, env, transport = fetch) {
 					)?.id || null;
 			}
 			if (!messageId) {
-				const mention = snowflake(config.mentionRoleId) ? config.mentionRoleId : null;
+				// Group runs do not call the raid role.
+				const mention = !group && snowflake(config.mentionRoleId) ? config.mentionRoleId : null;
 				const message = await botRest(env, transport, 'POST', `/channels/${channel}/messages`, {
 					...renderMessage(doc, eventId, emojis, env.APP_ORIGIN, false, signupLevels(db, doc)),
 					...(mention ? { content: `<@&${mention}>` } : {}),

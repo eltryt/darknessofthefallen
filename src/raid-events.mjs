@@ -10,7 +10,9 @@ import {
 	botMeta,
 	botReady,
 	botState,
+	minLevel,
 	signupsOpen,
+	underLevel,
 } from './raid-bot.mjs';
 export const categories = ['Oficial', 'Extraordinaria', 'Voluntaria'];
 const now = () => new Date().toISOString();
@@ -284,6 +286,8 @@ export async function raidEventsApi(ctx) {
 			configured: raidHelperReady(env) || botActive(db, env),
 			// Who publishes the next event created here.
 			publisher: botActive(db, env) ? 'bot' : 'raid-helper',
+			// The bot can also publish group runs in their own channel.
+			groupChannel: botActive(db, env) && /^\d{17,20}$/.test(botState(db).config.groupChannelId),
 			sync: can(user, 'attendance.manage')
 				? sync
 				: {
@@ -299,7 +303,13 @@ export async function raidEventsApi(ctx) {
 	if (path === '/api/events' && method === 'POST') {
 		requirePermission('attendance.manage');
 		const own = botActive(db, env),
-			channel = own ? botChannel(botState(db).config, env) : env.RAID_HELPER_CHANNEL_ID;
+			v = await body(),
+			group = own && v.target === 'group',
+			channel = !own
+				? env.RAID_HELPER_CHANNEL_ID
+				: group
+					? botState(db).config.groupChannelId
+					: botChannel(botState(db).config, env);
 		// Our own bot publishes as soon as its token is installed; Raid-Helper is no longer
 		// used for new events.
 		if (!own && botReady(env))
@@ -313,9 +323,16 @@ export async function raidEventsApi(ctx) {
 				'Falta activar el bot de inscripciones. Consulta la configuración del proyecto.',
 			);
 		if (own && !/^\d{17,20}$/.test(channel))
-			throw new HttpError(409, 'Falta indicar el canal de Discord de las convocatorias.');
-		const v = await body(),
-			title = text(v.title, 'nombre', 120),
+			throw new HttpError(
+				409,
+				group
+					? 'Falta indicar el canal de Buscar grupo en la plantilla del bot.'
+					: 'Falta indicar el canal de Discord de las convocatorias.',
+			);
+		const level = v.minLevel === '' || v.minLevel == null ? null : minLevel(v.minLevel);
+		if (v.minLevel !== '' && v.minLevel != null && !level)
+			throw new HttpError(400, 'El nivel mínimo debe estar entre 1 y 60.');
+		const title = text(v.title, 'nombre', 120),
 			start = madridInstant(v.start),
 			end = madridInstant(v.end);
 		if (end <= start) throw new HttpError(400, 'El fin debe ser posterior al inicio.');
@@ -378,6 +395,7 @@ export async function raidEventsApi(ctx) {
 				{
 					leaderId: organizer,
 					templateId: env.RAID_HELPER_TEMPLATE_ID || 'wowforever',
+					...(own && level ? { minLevel: level } : {}),
 					title,
 					description,
 					date: String(Date.parse(start) / 1000),
@@ -548,6 +566,11 @@ export async function raidEventsApi(ctx) {
 					'Para apuntarte, antes actualiza este personaje en Mi perfil → Personajes → Actualizar desde Battle.net.',
 				);
 			const cls = (raw.classes || []).find((c) => c.name === v.className);
+			if (cls && cls.type !== 'default' && own && underLevel(own.doc, character))
+				throw new HttpError(
+					400,
+					`Esta convocatoria es para nivel ${own.doc.minLevel} o más y ${character.name} está en nivel ${character.level ?? 'desconocido'}.`,
+				);
 			if (!cls)
 				throw new HttpError(400, 'Selecciona una clase u opción disponible en la convocatoria.');
 			if (cls.type !== 'default') {

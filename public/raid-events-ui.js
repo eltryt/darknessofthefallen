@@ -75,6 +75,10 @@ export async function mountRaidEvents(host, ctx, { manage = false, mine = false 
 		capacity: 'Número máximo de jugadores de la raid. Normalmente 40, 20 o 10.',
 		organizer:
 			'Quien organiza la raid y puede editarla o cancelarla. Debe ser raid leader, oficial o Líder.',
+		target:
+			'Convocatoria de raid: el canal de raids, con mención al rol de raiders. Buscar grupo: el canal de grupos (mazmorras, llaves…), sin mencionar a nadie.',
+		minLevel:
+			'Vacío: cualquier nivel. Con un número, el bot no deja apuntarse a quien tenga el personaje por debajo (lo mira en la web, que lo actualiza desde Battle.net).',
 		public:
 			'Muestra la fecha, el tipo y las plazas en la página pública de Raids, sin nombres de jugadores ni enlace de Discord.',
 	};
@@ -173,6 +177,9 @@ export async function mountRaidEvents(host, ctx, { manage = false, mine = false 
 									result.publisher === 'bot'
 										? /* HTML */ `<fieldset class="create-group">
 												<legend>Mensaje de Discord</legend>
+												<div class="form-grid">
+													${result.groupChannel ? field('Dónde se publica', hints.target, `<select name="target"><option value="raid">Convocatoria de raid</option><option value="group">Buscar grupo</option></select>`) : ''}${field('Nivel mínimo', hints.minLevel, `<input name="minLevel" type="number" min="1" max="60" placeholder="Cualquiera" />`)}
+												</div>
 												<label
 													>Texto de la convocatoria (vacío: el de la plantilla del bot)<textarea
 														name="description"
@@ -252,7 +259,7 @@ export async function mountRaidEvents(host, ctx, { manage = false, mine = false 
 				summary.classList.toggle('is-problem', !!problem);
 				summary.textContent =
 					problem ||
-					`Se publicará «${el.title.value.trim() || 'sin nombre'}»: ${when(start)} → ${when(end)}, hora de Madrid · ${el.capacity.value || '?'} plazas · ${el.category.value}${el.roster.value.trim() ? ' · ' + el.roster.value.trim() : ''}. Inscripciones abiertas hasta el inicio.`;
+					`Se publicará «${el.title.value.trim() || 'sin nombre'}»: ${when(start)} → ${when(end)}, hora de Madrid · ${el.capacity.value || '?'} plazas · ${el.category.value}${el.roster.value.trim() ? ' · ' + el.roster.value.trim() : ''}${el.target?.value === 'group' ? ' · en Buscar grupo' : ''}${el.minLevel?.value ? ` · solo nivel ${el.minLevel.value}+` : ''}. Inscripciones abiertas hasta el inicio.`;
 				if (result.configured) submit.disabled = !!problem;
 			};
 			create.addEventListener('input', check);

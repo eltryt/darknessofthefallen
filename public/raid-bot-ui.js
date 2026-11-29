@@ -84,6 +84,13 @@ export async function mountRaidBot(host, ctx) {
 					'En Discord: clic derecho en el canal → «Copiar ID» (con el modo desarrollador activado).',
 					`<div class="bot-row">${text('channelId', config.channelId, `inputmode="numeric" placeholder="${esc(data.defaultChannelId || 'ID del canal')}" aria-label="ID del canal"`)}<button type="submit" class="secondary">Guardar</button></div>`,
 				)}
+				${step(
+					Boolean(config.groupChannelId),
+					4,
+					'Canal de Buscar grupo (opcional)',
+					'Si lo rellenas, al crear una convocatoria se puede elegir publicarla aquí, sin mencionar al rol de raiders.',
+					`<div class="bot-row">${text('groupChannelId', config.groupChannelId, 'inputmode="numeric" placeholder="ID del canal" aria-label="ID del canal de Buscar grupo"')}<button type="submit" class="secondary">Guardar</button></div>`,
+				)}
 			</ol>
 			${data.report ? report(data.report) : ''}
 			${data.errors.map((e) => `<p class="error">«${esc(e.title)}»: ${esc(e.error)}</p>`).join('')}`;
@@ -403,6 +410,7 @@ ${esc(config.description)}</textarea>
 				config = {
 					...structuredClone(data.defaults),
 					channelId: config.channelId,
+					groupChannelId: config.groupChannelId,
 					mentionRoleId: config.mentionRoleId,
 				};
 			}
