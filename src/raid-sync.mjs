@@ -3,7 +3,15 @@ import { audit, transaction } from './database-core.mjs';
 import { can, HttpError } from './domain.mjs';
 import { raidHelper, raidHelperReady, ProviderError } from './raid-helper.mjs';
 import { canManageEvent, eventRaw, restricted, signupFingerprint } from './raid-events.mjs';
-import { botActive, botEnv, botError, botEvent, botProvider, botReady } from './raid-bot.mjs';
+import {
+	botActive,
+	botEnv,
+	botError,
+	botEvent,
+	botProvider,
+	botReady,
+	botState,
+} from './raid-bot.mjs';
 const stamp = () => new Date().toISOString();
 const snowflake = (value) => /^\d{17,20}$/.test(String(value || ''));
 function unpack(value) {
@@ -139,7 +147,13 @@ async function runJob(db, env, provider, job) {
 	const payload = JSON.parse(job.payload),
 		actor = db.prepare('SELECT * FROM users WHERE id=?').get(job.actor_id);
 	if (job.kind === 'create') {
-		if (!can(actor, 'attendance.manage') || !canManageEvent(actor, row))
+		// Raiders publish their own group runs («/grupo») in the Buscar grupo channel.
+		const groupRun =
+			row.provider === 'bot' &&
+			row.channel_id === botState(db).config.groupChannelId &&
+			row.organizer_id === actor?.id &&
+			can(actor, 'community.read');
+		if (!groupRun && (!can(actor, 'attendance.manage') || !canManageEvent(actor, row)))
 			throw new HttpError(403, 'El autor ya no tiene permiso para publicar la convocatoria.');
 		const response = await provider.create(payload, row.id, job.attempts > 1);
 		let event = unpack(response);

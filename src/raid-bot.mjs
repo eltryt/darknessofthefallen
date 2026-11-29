@@ -339,6 +339,14 @@ function clip(lines) {
 // The Discord message of an event: embed with the sign-ups and the sign-up buttons.
 // Below this level a raider is marked in the list (with their level) so the leader sees
 // who still has to finish levelling before the raid.
+export const GROUP_COMMAND = {
+	name: 'grupo',
+	type: 1,
+	description: 'Crea un grupo en Buscar-grupo: el bot te pregunta paso a paso',
+	// In the server and in the private chat with the bot.
+	contexts: [0, 1],
+	integration_types: [0],
+};
 export const RAID_MIN_LEVEL = 45;
 // An event may ask for a minimum level (group runs: 55 for Lower, 59 for Upper): below it
 // the bot does not let a character sign up.
@@ -890,5 +898,26 @@ export async function connectBot(db, env, { transport = fetch, readAsset }) {
 				"UPDATE raid_jobs SET status='pending',next_at=0,error='' WHERE status='blocked' AND kind='create' AND event_id IN (SELECT id FROM raid_events WHERE provider='bot' AND external_id IS NULL AND starts_at>?)",
 			)
 			.run(new Date().toISOString()).changes;
+	// The group runs channel gets the same permissions for the bot.
+	const group = botState(db).config.groupChannelId;
+	if (snowflake(group))
+		try {
+			const me = await botRest(env, transport, 'GET', '/users/@me');
+			await botRest(env, transport, 'PUT', `/channels/${group}/permissions/${me.id}`, {
+				type: 1,
+				allow: String(CHANNEL_PERMISSIONS),
+				deny: '0',
+			});
+			report.groupChannel = 'ok';
+		} catch (e) {
+			report.groupChannel = botError(e);
+		}
+	// «/grupo»: raiders create group runs answering the bot step by step.
+	try {
+		await botRest(env, transport, 'PUT', `/applications/${app.id}/commands`, [GROUP_COMMAND]);
+		report.command = 'ok';
+	} catch (e) {
+		report.command = botError(e);
+	}
 	return report;
 }

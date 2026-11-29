@@ -101,6 +101,8 @@ export async function mountRaidBot(host, ctx) {
 			subidos${r.failed.length ? `, ${r.failed.length} pendientes (pulsa otra vez en un minuto)` : ''}.
 			Botones: ${r.endpoint === 'ok' ? 'conectados a la web ✓' : esc(r.endpoint)}. Canal:
 			${r.channel === 'ok' ? 'el bot puede publicar ✓' : esc(r.channel)}.
+			${r.groupChannel ? `Buscar grupo: ${r.groupChannel === 'ok' ? 'el bot puede publicar ✓' : esc(r.groupChannel)}.` : ''}
+			${r.command ? `Comando /grupo: ${r.command === 'ok' ? 'registrado ✓' : esc(r.command)}.` : ''}
 			${r.retried ? `Se vuelven a publicar ${r.retried} convocatorias que estaban bloqueadas.` : ''}
 		</p>`;
 	const howTo = /* HTML */ `<div class="bot-howto">

@@ -22,7 +22,9 @@ const env = {
 	DISCORD_GUILD_ID: '1550000000000000001',
 	RAID_HELPER_CHANNEL_ID: '1550997172982382723',
 	DISCORD_BOT_TOKEN: 'test.' + 'x'.repeat(60),
+	DISCORD_ROLE_MAP: JSON.stringify({ '1550000000000000900': 'raider' }),
 };
+const RAIDER_ROLE = '1550000000000000900';
 const ids = {
 	member: '1550000000000000011',
 	raid_leader: '1550000000000000013',
@@ -62,7 +64,15 @@ async function fixture() {
 		"INSERT INTO characters(id,user_id,name,class,role,spec,created_at) VALUES('manual1',?,'Manual','Guerrero','DPS melee','Armas',?)",
 	).run(ids.guest, new Date().toISOString());
 	// A stand-in for Discord's API: the application, its emojis and the channel's messages.
-	const discord = { messages: new Map(), emojis: [], calls: [], fail: null, next: 1 };
+	const discord = {
+		messages: new Map(),
+		emojis: [],
+		calls: [],
+		fail: null,
+		next: 1,
+		// Roles of each member in the server, read by «/grupo» in the private chat.
+		members: {},
+	};
 	const transport = async (url, options) => {
 		const path = new URL(url).pathname,
 			method = options.method,
@@ -76,6 +86,12 @@ async function fixture() {
 			return Response.json({ retry_after: 1 }, { status });
 		}
 		if (path.endsWith('/users/@me')) return Response.json({ id: '1550000000000000501' });
+		if (/\/applications\/\d+\/commands$/.test(path)) return Response.json(v);
+		const member = path.match(/\/guilds\/\d+\/members\/(\d+)$/);
+		if (member)
+			return discord.members[member[1]]
+				? Response.json({ roles: discord.members[member[1]] })
+				: Response.json({ code: 0 }, { status: 404 });
 		if (/\/channels\/\d+\/permissions\/\d+$/.test(path)) return new Response(null, { status: 204 });
 		if (path.endsWith('/applications/@me'))
 			return Response.json({ id: '1550000000000000500', name: 'Bot QA', verify_key: verifyKey });
@@ -125,14 +141,9 @@ async function fixture() {
 			});
 		return { status: r.status, body: await r.json() };
 	};
-	// A button press the way Discord sends it: signed, with no browser origin.
-	const press = async (userId, custom_id, values, { nick = 'Invitado', forge = false } = {}) => {
-		const raw = JSON.stringify({
-				type: 3,
-				guild_id: env.DISCORD_GUILD_ID,
-				member: { nick, user: { id: userId, username: 'user' } },
-				data: { custom_id, ...(values ? { values } : {}) },
-			}),
+	// An interaction the way Discord sends it: signed, with no browser origin.
+	const interact = async (body, forge = false) => {
+		const raw = JSON.stringify(body),
 			timestamp = String(Math.floor(Date.now() / 1000)),
 			signature = hex(
 				await crypto.subtle.sign(
@@ -152,6 +163,16 @@ async function fixture() {
 		});
 		return { status: r.status, body: await r.json() };
 	};
+	const press = (userId, custom_id, values, { nick = 'Invitado', forge = false } = {}) =>
+		interact(
+			{
+				type: 3,
+				guild_id: env.DISCORD_GUILD_ID,
+				member: { nick, user: { id: userId, username: 'user' } },
+				data: { custom_id, ...(values ? { values } : {}) },
+			},
+			forge,
+		);
 	const sync = () => syncRaidEvents(db, env, transport, { force: true });
 	return {
 		db,
@@ -159,6 +180,7 @@ async function fixture() {
 		transport,
 		request,
 		press,
+		interact,
 		sync,
 		close: async () => {
 			await new Promise((r) => server.close(r));
@@ -388,6 +410,120 @@ test('a group run goes to its own channel, calls nobody and keeps out low levels
 		assert.ok(second.path.endsWith(`/channels/${env.RAID_HELPER_CHANNEL_ID}/messages`));
 		assert.equal(second.body.content, '<@&1550000000000000777>');
 		assert.ok(raid.body.id);
+	} finally {
+		await f.close();
+	}
+});
+
+test('«/grupo»: a raider builds a group run step by step in the private chat', async () => {
+	const f = await fixture();
+	try {
+		const connected = await f.request('/api/raid-bot/connect', 'officer', 'POST', {});
+		const group = '1550997172982382999';
+		f.discord.members[ids.member] = [RAIDER_ROLE];
+		const config = { ...connected.body.config, enabled: true, groupChannelId: group };
+		assert.equal((await f.request('/api/raid-bot', 'officer', 'PUT', { config })).status, 200);
+		// Connecting again registers the command and opens the group channel to the bot.
+		const again = await f.request('/api/raid-bot/connect', 'officer', 'POST', {});
+		assert.equal(again.body.report.command, 'ok');
+		assert.equal(again.body.report.groupChannel, 'ok');
+		const command = f.discord.calls.find((c) => c.method === 'PUT' && /\/commands$/.test(c.path));
+		assert.equal(command.body[0].name, 'grupo');
+		assert.deepEqual(command.body[0].contexts, [0, 1]);
+
+		// In the private chat Discord sends the user, not the member.
+		const dm = (userId, data, type = 3) => f.interact({ type, user: { id: userId }, data });
+		const pick = (answer, values) =>
+			dm(ids.member, {
+				custom_id: answer.body.data.components[0].components[0].custom_id,
+				...(values ? { values } : {}),
+			});
+
+		// Not a raider (in the server or in private): refused.
+		const outsider = await f.interact({
+			type: 2,
+			guild_id: env.DISCORD_GUILD_ID,
+			member: { roles: [], user: { id: ids.officer } },
+			data: { name: 'grupo' },
+		});
+		assert.match(outsider.body.data.content, /Solo los \*\*Raiders\*\*/);
+		assert.match((await dm(ids.guest, { name: 'grupo' }, 2)).body.data.content, /Solo los/);
+
+		const start = await dm(ids.member, { name: 'grupo' }, 2);
+		assert.equal(start.body.type, 4);
+		assert.equal(start.body.data.flags, 64);
+		assert.match(start.body.data.content, /paso 1 de 5[\s\S]*¿Qué mazmorra\?/);
+		const options = start.body.data.components[0].components[0].options;
+		assert.ok(options.length <= 25);
+		const lbrs = options.find((o) => o.label === 'LBRS + UBRS').value;
+
+		const day = await pick(start, [lbrs]);
+		assert.equal(day.body.type, 7);
+		assert.match(day.body.data.content, /🏰 LBRS \+ UBRS/);
+		const tomorrow = day.body.data.components[0].components.find((b) => b.label === 'Mañana');
+		const hour = await dm(ids.member, { custom_id: tomorrow.custom_id });
+		assert.match(hour.body.data.content, /¿A qué hora\?/);
+		const level = await pick(hour, ['2230']);
+		assert.match(level.body.data.content, /mañana a las 22:30/);
+		const places = await pick(level, ['55']);
+		const review = await pick(places, ['5']);
+		assert.match(
+			review.body.data.content,
+			/LBRS \+ UBRS[\s\S]*mañana a las 22:30[\s\S]*nivel 55 o más[\s\S]*5 plazas/,
+		);
+		const publish = review.body.data.components[0].components.find((b) => b.label === 'Publicar');
+		const done = await dm(ids.member, { custom_id: publish.custom_id });
+		assert.match(done.body.data.content, /✅ \*\*Publicado/);
+		// A second press publishes nothing more.
+		assert.match(
+			(await dm(ids.member, { custom_id: publish.custom_id })).body.data.content,
+			/ya está publicado/,
+		);
+		await f.sync();
+		const posts = f.discord.calls.filter((c) => c.method === 'POST' && /\/messages$/.test(c.path));
+		assert.equal(posts.length, 1);
+		assert.ok(posts[0].path.endsWith(`/channels/${group}/messages`));
+		assert.equal(posts[0].body.content, undefined);
+		assert.equal(posts[0].body.embeds[0].title, '⚔️ LBRS + UBRS');
+		assert.match(posts[0].body.embeds[0].description, /Nivel mínimo \*\*55\*\*/);
+		const event = f.db.prepare("SELECT * FROM raid_events WHERE title='LBRS + UBRS'").get();
+		assert.equal(event.organizer_id, ids.member);
+		assert.equal(event.category, 'Voluntaria');
+		assert.equal(event.capacity, 5);
+
+		// «Otra»: a form asks for the name, then the steps go on.
+		const other = await pick(start, ['o']);
+		assert.equal(other.body.type, 9);
+		const named = await dm(
+			ids.member,
+			{
+				custom_id: other.body.data.custom_id,
+				components: [
+					{ type: 1, components: [{ type: 4, custom_id: 'title', value: ' Llaves de\nScholo ' }] },
+				],
+			},
+			5,
+		);
+		assert.match(named.body.data.content, /🏰 Llaves de Scholo[\s\S]*¿Qué día\?/);
+		assert.match((await dm(ids.member, { custom_id: 'rg:q' })).body.data.content, /descartado/);
+
+		// At most two open groups per raider.
+		const build = async (time) => {
+			let a = await dm(ids.member, { name: 'grupo' }, 2);
+			a = await pick(a, ['20']);
+			a = await dm(ids.member, {
+				custom_id: a.body.data.components[0].components.find((b) => b.label === 'Mañana').custom_id,
+			});
+			a = await pick(a, [time]);
+			a = await pick(a, ['0']);
+			a = await pick(a, ['5']);
+			return dm(ids.member, {
+				custom_id: a.body.data.components[0].components.find((b) => b.label === 'Publicar')
+					.custom_id,
+			});
+		};
+		assert.match((await build('1800')).body.data.content, /Publicado/);
+		assert.match((await build('1900')).body.data.content, /Ya tienes 2 grupos abiertos/);
 	} finally {
 		await f.close();
 	}

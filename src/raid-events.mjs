@@ -269,6 +269,56 @@ export function enqueueRaidJob(db, user, row, kind, payload, key) {
 	audit(db, user.id, 'raid.sync.queued', row.id, { kind, jobId: key });
 	return key;
 }
+// Saves a new event and queues its publication (bot or Raid-Helper); returns its id.
+export function queueEvent(db, env, actor, e) {
+	const id = randomUUID();
+	transaction(db, () => {
+		db.prepare(
+			'INSERT INTO raid_events(id,provider,channel_id,organizer_id,title,starts_at,ends_at,category,roster,public,capacity,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+		).run(
+			id,
+			e.own ? 'bot' : 'raid-helper',
+			e.channel,
+			e.organizer,
+			e.title,
+			e.start,
+			e.end,
+			e.category,
+			e.roster,
+			Number(e.public),
+			e.size,
+			now(),
+		);
+		enqueueRaidJob(
+			db,
+			actor,
+			{ id },
+			'create',
+			{
+				leaderId: e.organizer,
+				templateId: env.RAID_HELPER_TEMPLATE_ID || 'wowforever',
+				...(e.own && e.minLevel ? { minLevel: e.minLevel } : {}),
+				title: e.title,
+				description: e.own
+					? e.description
+					: `${e.category} · ${e.roster || 'Sin roster fijo'}
+[DOTF:${id}]`,
+				date: String(Date.parse(e.start) / 1000),
+				time: String(Date.parse(e.start) / 1000),
+				advancedSettings: {
+					duration: (Date.parse(e.end) - Date.parse(e.start)) / 60000,
+					limit: e.size,
+					limit_per_user: 1,
+					allow_duplicate: false,
+					mentions: '',
+					mention_leader: false,
+				},
+			},
+			e.requestId,
+		);
+	});
+	return id;
+}
 export async function raidEventsApi(ctx) {
 	const { db, user, path, method, url, body, send, env, requirePermission, requireUser } = ctx;
 	if (path === '/api/events' && method === 'GET') {
@@ -363,54 +413,21 @@ export async function raidEventsApi(ctx) {
 			send(202, { id: prior.event_id });
 			return true;
 		}
-		const id = randomUUID(),
-			stamp = now();
-		transaction(db, () => {
-			db.prepare(
-				'INSERT INTO raid_events(id,provider,channel_id,organizer_id,title,starts_at,ends_at,category,roster,public,capacity,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-			).run(
-				id,
-				own ? 'bot' : 'raid-helper',
-				channel,
-				organizer,
-				title,
-				start,
-				end,
-				meta.category,
-				meta.roster,
-				Number(meta.public),
-				size,
-				stamp,
-			);
-			// The bot shows category and roster itself and takes its text from the form or,
-			// when left empty, from the template.
-			const description = own
-				? text(v.description ?? '', 'descripción', 1500, false) || botState(db).config.description
-				: `${meta.category} · ${meta.roster || 'Sin roster fijo'}\n[DOTF:${id}]`;
-			enqueueRaidJob(
-				db,
-				user,
-				{ id },
-				'create',
-				{
-					leaderId: organizer,
-					templateId: env.RAID_HELPER_TEMPLATE_ID || 'wowforever',
-					...(own && level ? { minLevel: level } : {}),
-					title,
-					description,
-					date: String(Date.parse(start) / 1000),
-					time: String(Date.parse(start) / 1000),
-					advancedSettings: {
-						duration: (Date.parse(end) - Date.parse(start)) / 60000,
-						limit: size,
-						limit_per_user: 1,
-						allow_duplicate: false,
-						mentions: '',
-						mention_leader: false,
-					},
-				},
-				v.requestId,
-			);
+		// The bot shows category and roster itself and takes its text from the form or, when
+		// left empty, from the template (not for group runs: the template holds raid rules).
+		const description = text(v.description ?? '', 'descripción', 1500, false);
+		const id = queueEvent(db, env, user, {
+			own,
+			channel,
+			organizer,
+			title,
+			start,
+			end,
+			...meta,
+			size,
+			description: own && !description && !group ? botState(db).config.description : description,
+			minLevel: own ? level : null,
+			requestId: v.requestId,
 		});
 		send(202, { id });
 		return true;

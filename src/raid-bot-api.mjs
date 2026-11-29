@@ -5,6 +5,7 @@ import { audit, transaction } from './database-core.mjs';
 import { HttpError } from './domain.mjs';
 import { signupFingerprint } from './raid-events.mjs';
 import { ingestRaidEvent } from './raid-sync.mjs';
+import { groupError, groupInteraction, isGroupInteraction } from './raid-group-wizard.mjs';
 import { normalizeSpecValue, specs as specCatalog } from '../public/specs.js';
 import { classKeys } from './raid-bot.mjs';
 const classKey = Object.fromEntries(Object.entries(classKeys).map(([key, name]) => [name, key]));
@@ -273,7 +274,7 @@ function component(db, env, interaction) {
 	return say('Acción no reconocida.');
 }
 // Discord signs every call with the application's key; nothing unsigned gets in.
-export async function raidBotInteraction(db, env, req) {
+export async function raidBotInteraction(db, env, req, transport = fetch) {
 	let raw = '';
 	for await (const chunk of req) {
 		raw += chunk;
@@ -293,6 +294,13 @@ export async function raidBotInteraction(db, env, req) {
 		return { status: 400, body: { error: 'invalid body' } };
 	}
 	if (interaction.type === 1) return { status: 200, body: { type: 1 } };
+	// «/grupo» also works in the private chat with the bot, outside the server.
+	if (isGroupInteraction(interaction))
+		try {
+			return { status: 200, body: await groupInteraction(db, env, interaction, transport) };
+		} catch (e) {
+			return { status: 200, body: groupError(e) };
+		}
 	if (interaction.guild_id !== env.DISCORD_GUILD_ID || interaction.type !== 3)
 		return { status: 200, body: say('Acción no disponible.') };
 	try {

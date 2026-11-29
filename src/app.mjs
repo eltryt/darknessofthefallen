@@ -419,7 +419,7 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 			if (await backupApi({ db, req, path, method, env, send, throttle })) return;
 			// Signed by Discord (Ed25519), so it also runs before sessions and the origin check.
 			if (path === '/api/discord/interactions' && method === 'POST') {
-				const answer = await raidBotInteraction(db, env, req);
+				const answer = await raidBotInteraction(db, env, req, discordFetch);
 				return send(answer.status, answer.body);
 			}
 			const user = await sessionUser(req),
