@@ -760,8 +760,9 @@ test('grouped by role: tanks and healers first, DPS on a new row, long lists con
 		]),
 	).embeds[0];
 	assert.match(marked.fields[4].value, /Mago0⚠️38\n/);
-	assert.doesNotMatch(marked.fields[4].value, /Mago1⚠️/);
-	assert.match(marked.description, /-# ⚠️ = aún por debajo del nivel 45/);
+	assert.match(marked.fields[4].value, /Mago1✅$/m,'level 60 gets a green tick');
+	assert.doesNotMatch(marked.fields[4].value, /Mago2[⚠✅]/);
+	assert.match(marked.description, /-# ✅ = nivel 60  ·  ⚠️ = aún por debajo del nivel 45/);
 	assert.doesNotMatch(renderMessage(doc, 'e1', emojis, '').embeds[0].description, /⚠️/);
 	for (let i = 0; i < 8; i++) assert.match(ranged, new RegExp(`Mago${i}$`, 'm'));
 	assert.ok(ranged.indexOf('Cazador0') < ranged.indexOf('Mago0'), 'template class order');

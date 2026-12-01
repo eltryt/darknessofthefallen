@@ -395,7 +395,8 @@ export function renderMessage(doc, eventId, emojis, origin, closed = false, leve
 			icon(classOf(doc, s.className)?.specs?.find((x) => x.name === s.specName)?.icon),
 		classIcon = (s) => icon(classOf(doc, s.className)?.icon),
 		low = (s) => levels.get(s.userId) < RAID_MIN_LEVEL,
-		mark = (s) => (low(s) ? `⚠️${levels.get(s.userId)}` : '');
+		max = (s) => levels.get(s.userId) >= 60,
+		mark = (s) => (low(s) ? `⚠️${levels.get(s.userId)}` : max(s) ? '✅' : '');
 	// Header: when, who leads, how full; then a rule and the sign-ups below.
 	const lines = [];
 	const when = Number.isFinite(doc.endTime)
@@ -421,8 +422,11 @@ export function renderMessage(doc, eventId, emojis, origin, closed = false, leve
 		})
 		.join('  ·  ');
 	if (roleLine) lines.push(roleLine);
-	if (all.some(low))
-		lines.push(`-# ⚠️ = aún por debajo del nivel ${RAID_MIN_LEVEL} (nivel actual al lado)`);
+	const legend = [
+		all.some(max) ? '✅ = nivel 60' : '',
+		all.some(low) ? `⚠️ = aún por debajo del nivel ${RAID_MIN_LEVEL} (nivel actual al lado)` : '',
+	].filter(Boolean);
+	if (legend.length) lines.push(`-# ${legend.join('  ·  ')}`);
 	if (doc.description)
 		lines.push(
 			'',
