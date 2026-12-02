@@ -391,10 +391,18 @@ const dayMonth = new Intl.DateTimeFormat('es-ES', {
 	day: 'numeric',
 	month: 'long',
 });
+// A group run in a forum lives in its own post.
+const postOf = (event) => {
+	try {
+		return JSON.parse(event.raw || '{}').threadId || '';
+	} catch {
+		return '';
+	}
+};
 // Where the reminder sends people: the event message in Discord, or the raids page.
 const eventLink = (event, env) =>
 	event.external_id && event.channel_id && env.DISCORD_GUILD_ID
-		? `https://discord.com/channels/${env.DISCORD_GUILD_ID}/${event.channel_id}/${event.external_id}`
+		? `https://discord.com/channels/${env.DISCORD_GUILD_ID}/${postOf(event) || event.channel_id}/${event.external_id}`
 		: `${env.APP_ORIGIN || ''}/raids`;
 export function reminderMessage(db, reminder, event, env) {
 	const sender =

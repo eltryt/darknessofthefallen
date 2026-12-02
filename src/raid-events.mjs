@@ -104,7 +104,7 @@ export function projectEvent(db, row, user, env) {
 	result.externalId = row.external_id;
 	if (row.provider === 'bot') result.description = raw.description || '';
 	result.discordUrl = row.external_id
-		? `https://discord.com/channels/${env.DISCORD_GUILD_ID}/${row.channel_id}/${row.external_id}`
+		? `https://discord.com/channels/${env.DISCORD_GUILD_ID}/${raw.threadId || row.channel_id}/${row.external_id}`
 		: null;
 	result.classes = (raw.classes || []).map((c) => ({
 		name: c.name,

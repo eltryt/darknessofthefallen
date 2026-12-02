@@ -265,6 +265,53 @@ export function emojiOf(icon, emojis) {
 const emojiText = (e) => (!e ? '' : e.id ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : e.name);
 const plain = (value) => String(value ?? '').replace(/([\\*_~`|>#[\]()@:])/g, '\\$1');
 
+// Group runs in a forum channel: one post per call-up, its replies are the chat, and the
+// forum tags «Abierta», «Llena» and «Cerrada» say how it stands.
+const FORUM = 15,
+	SEND_IN_THREADS = 274877906944,
+	MANAGE_THREADS = 17179869184,
+	FORUM_TAGS = { open: 'abierta', full: 'llena', closed: 'cerrada' };
+const tagKey = (name) =>
+	String(name || '')
+		.toLowerCase()
+		.normalize('NFD')
+		.replace(/[^a-z]/g, '');
+const postDate = new Intl.DateTimeFormat('es-ES', {
+	timeZone: 'Europe/Madrid',
+	weekday: 'short',
+	day: 'numeric',
+	month: 'short',
+	hour: '2-digit',
+	minute: '2-digit',
+});
+export const threadName = (doc) =>
+	[
+		String(doc.title || '').trim(),
+		minLevel(doc.minLevel) ? `nivel ${doc.minLevel}+` : '',
+		postDate
+			.format(new Date(doc.startTime * 1000))
+			.replace(/,/g, '')
+			.replace(/\./g, ''),
+	]
+		.filter(Boolean)
+		.join(' · ')
+		.slice(0, 100);
+const isFull = (doc) => {
+	const limit = Number(doc.advancedSettings?.limit) || 0,
+		active = doc.signUps.filter(
+			(s) => s.status === 'primary' && classOf(doc, s.className)?.type !== 'default',
+		).length;
+	return limit > 0 && active >= limit;
+};
+const tagsFor = (forum, state) => (forum.tags?.[state] ? [forum.tags[state]] : []);
+export const forumTagIds = (channel) =>
+	Object.fromEntries(
+		Object.entries(FORUM_TAGS).map(([k, n]) => [
+			k,
+			(channel.available_tags || []).find((t) => tagKey(t.name) === n)?.id || null,
+		]),
+	);
+
 export const closesAt = (doc) =>
 	(doc.startTime - (Number(doc.advancedSettings?.closeMinutes) || 0) * 60) * 1000;
 export const signupsOpen = (doc) => Date.now() < closesAt(doc);
@@ -650,6 +697,11 @@ export function botProvider(db, env, transport = fetch) {
 				group = channel === config.groupChannelId && channel !== botChannel(config, env);
 			if (!snowflake(channel))
 				throw new HttpError(409, 'Falta indicar el canal de Discord de las convocatorias.');
+			let forum = null;
+			if (group) {
+				const info = await botRest(env, transport, 'GET', `/channels/${channel}`);
+				if (info?.type === FORUM) forum = { tags: forumTagIds(info), state: 'open' };
+			}
 			const start = Number(payload.date);
 			const doc = settle({
 				id: null,
@@ -677,9 +729,32 @@ export function botProvider(db, env, transport = fetch) {
 				signUps: [],
 				nextSignup: 1,
 			});
-			let messageId = null;
+			if (forum) doc.forum = { ...forum, name: threadName(doc) };
+			let messageId = null,
+				threadId = null;
 			// A repeated attempt first looks for the message a lost answer may have left.
-			if (retry) {
+			if (retry && forum) {
+				// The post may exist already: its first message carries the event's buttons.
+				const active = await botRest(
+					env,
+					transport,
+					'GET',
+					`/guilds/${env.DISCORD_GUILD_ID}/threads/active`,
+				);
+				for (const t of (active?.threads || []).filter((t) => t.parent_id === channel)) {
+					const first = await botRest(
+						env,
+						transport,
+						'GET',
+						`/channels/${t.id}/messages/${t.id}`,
+					).catch(() => null);
+					if (JSON.stringify(first?.components || []).includes(`rs:x:${eventId}`)) {
+						threadId = t.id;
+						messageId = first.id;
+						break;
+					}
+				}
+			} else if (retry) {
 				const recent = await botRest(
 					env,
 					transport,
@@ -691,7 +766,23 @@ export function botProvider(db, env, transport = fetch) {
 						JSON.stringify(m.components || []).includes(`rs:x:${eventId}`),
 					)?.id || null;
 			}
-			if (!messageId) {
+			if (!messageId && forum) {
+				const post = await botRest(env, transport, 'POST', `/channels/${channel}/threads`, {
+					name: doc.forum.name,
+					auto_archive_duration: 10080,
+					applied_tags: tagsFor(forum, 'open'),
+					message: renderMessage(
+						doc,
+						eventId,
+						emojis,
+						env.APP_ORIGIN,
+						false,
+						signupLevels(db, doc),
+					),
+				});
+				threadId = post?.id;
+				messageId = post?.message?.id || post?.id;
+			} else if (!messageId) {
 				// Group runs do not call the raid role.
 				const mention = !group && snowflake(config.mentionRoleId) ? config.mentionRoleId : null;
 				const message = await botRest(env, transport, 'POST', `/channels/${channel}/messages`, {
@@ -705,9 +796,14 @@ export function botProvider(db, env, transport = fetch) {
 			}
 			if (!snowflake(messageId)) throw new ProviderError(502);
 			doc.id = messageId;
+			if (forum) {
+				if (!snowflake(threadId)) throw new ProviderError(502);
+				doc.threadId = threadId;
+			}
+			// The message lives in the post's thread when the channel is a forum.
 			db.prepare(
 				'INSERT OR REPLACE INTO raid_bot_events(event_id,message_id,channel_id,data,closes_at) VALUES(?,?,?,?,?)',
-			).run(eventId, messageId, channel, JSON.stringify(doc), closesAt(doc));
+			).run(eventId, messageId, threadId || channel, JSON.stringify(doc), closesAt(doc));
 			return doc;
 		},
 		update: async (messageId, payload) =>
@@ -723,13 +819,15 @@ export function botProvider(db, env, transport = fetch) {
 				}
 			}),
 		async remove(messageId) {
-			const row = load(messageId);
+			const row = load(messageId),
+				post = JSON.parse(row.data).threadId;
 			try {
 				await botRest(
 					env,
 					transport,
 					'DELETE',
-					`/channels/${row.channel_id}/messages/${row.message_id}`,
+					// A forum post goes away whole.
+					post ? `/channels/${post}` : `/channels/${row.channel_id}/messages/${row.message_id}`,
 				);
 			} catch (e) {
 				if (e.status !== 404) throw e;
@@ -770,6 +868,33 @@ export function applyTemplate(db, config) {
 	return rows.map((row) => row.event_id);
 }
 
+// Brings a forum post in line with its call-up: the tag, the title and, once the run has
+// ended, archived and locked. Returns when to look again, or null.
+async function updatePost(env, transport, row, doc, closed) {
+	const forum = doc.forum;
+	if (forum.archived) return null;
+	const ended =
+			Date.now() >= doc.endTime * 1000 ||
+			!['Abierta', 'Pendiente de publicación'].includes(row.state),
+		state = closed ? 'closed' : isFull(doc) ? 'full' : 'open',
+		name = threadName(doc),
+		patch = {};
+	if (state !== forum.state && forum.tags?.[state]) patch.applied_tags = tagsFor(forum, state);
+	if (name !== forum.name) patch.name = name;
+	if (ended) Object.assign(patch, { archived: true, locked: true });
+	if (Object.keys(patch).length)
+		try {
+			await botRest(env, transport, 'PATCH', `/channels/${row.channel_id}`, patch);
+		} catch (e) {
+			// Without «Gestionar hilos» the post is archived but stays unlocked.
+			if (!(ended && e.status === 403)) throw e;
+			const { locked, ...rest } = patch;
+			await botRest(env, transport, 'PATCH', `/channels/${row.channel_id}`, rest);
+		}
+	doc.forum = { ...forum, state, name, archived: ended };
+	return closed && !ended ? doc.endTime * 1000 : null;
+}
+
 export function nextBotRenderAt(db) {
 	return (
 		db
@@ -805,10 +930,16 @@ export async function deliverBotRenders(db, env, transport = fetch, limit = 5) {
 					`/channels/${row.channel_id}/messages/${row.message_id}`,
 					renderMessage(doc, row.event_id, emojis, env.APP_ORIGIN, closed, signupLevels(db, doc)),
 				);
-				// A sign-up that arrived meanwhile keeps the message pending.
+				const wake = doc.forum ? await updatePost(env, transport, row, doc, closed) : null;
+				// A sign-up that arrived meanwhile keeps the message pending. A forum post still
+				// to be archived wakes again when the run ends.
 				db.prepare(
-					"UPDATE raid_bot_events SET dirty=CASE WHEN data=? THEN 0 ELSE 1 END,closed=?,error='' WHERE event_id=?",
-				).run(row.data, Number(closed), row.event_id);
+					"UPDATE raid_bot_events SET dirty=CASE WHEN data=? THEN 0 ELSE 1 END,closed=?,closes_at=COALESCE(?,closes_at),error='' WHERE event_id=?",
+				).run(row.data, Number(closed && !wake), wake, row.event_id);
+				if (doc.forum)
+					db.prepare(
+						"UPDATE raid_bot_events SET data=json_set(data,'$.forum',json(?)) WHERE event_id=?",
+					).run(JSON.stringify(doc.forum), row.event_id);
 				done++;
 			} catch (e) {
 				if (e.status === 404 && e.code !== 10003) {
@@ -907,12 +1038,28 @@ export async function connectBot(db, env, { transport = fetch, readAsset }) {
 	if (snowflake(group))
 		try {
 			const me = await botRest(env, transport, 'GET', '/users/@me');
-			await botRest(env, transport, 'PUT', `/channels/${group}/permissions/${me.id}`, {
-				type: 1,
-				allow: String(CHANNEL_PERMISSIONS),
-				deny: '0',
-			});
+			const info = await botRest(env, transport, 'GET', `/channels/${group}`),
+				forum = info?.type === FORUM,
+				grant = (extra) =>
+					botRest(env, transport, 'PUT', `/channels/${group}/permissions/${me.id}`, {
+						type: 1,
+						allow: String(BigInt(CHANNEL_PERMISSIONS) + BigInt(extra)),
+						deny: '0',
+					});
+			// In a forum the bot also writes in the posts and, if it may, locks finished ones.
+			if (!forum) await grant(0);
+			else
+				await grant(SEND_IN_THREADS + MANAGE_THREADS).catch((e) => {
+					if (e.status !== 403) throw e;
+					return grant(SEND_IN_THREADS);
+				});
 			report.groupChannel = 'ok';
+			if (forum) {
+				const tags = forumTagIds(info);
+				report.groupForum = Object.keys(FORUM_TAGS)
+					.filter((k) => !tags[k])
+					.map((k) => FORUM_TAGS[k]);
+			}
 		} catch (e) {
 			report.groupChannel = botError(e);
 		}

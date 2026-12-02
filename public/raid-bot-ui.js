@@ -102,6 +102,7 @@ export async function mountRaidBot(host, ctx) {
 			Botones: ${r.endpoint === 'ok' ? 'conectados a la web ✓' : esc(r.endpoint)}. Canal:
 			${r.channel === 'ok' ? 'el bot puede publicar ✓' : esc(r.channel)}.
 			${r.groupChannel ? `Buscar grupo: ${r.groupChannel === 'ok' ? 'el bot puede publicar ✓' : esc(r.groupChannel)}.` : ''}
+			${r.groupForum ? (r.groupForum.length ? `Foro de Buscar grupo: faltan las etiquetas ${esc(r.groupForum.join(', '))}.` : 'Foro de Buscar grupo: etiquetas ✓.') : ''}
 			${r.command ? `Comando /grupo: ${r.command === 'ok' ? 'registrado ✓' : esc(r.command)}.` : ''}
 			${r.retried ? `Se vuelven a publicar ${r.retried} convocatorias que estaban bloqueadas.` : ''}
 		</p>`;

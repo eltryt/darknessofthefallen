@@ -72,6 +72,9 @@ async function fixture() {
 		next: 1,
 		// Roles of each member in the server, read by «/grupo» in the private chat.
 		members: {},
+		// Forum channels by id, with their tags; and the posts the bot opened.
+		forums: {},
+		threads: {},
 	};
 	const transport = async (url, options) => {
 		const path = new URL(url).pathname,
@@ -122,7 +125,30 @@ async function fixture() {
 			discord.messages.set(message[2], v);
 			return Response.json({ id: message[2] });
 		}
-		if (/\/channels\/\d+$/.test(path)) return Response.json({ id: path.split('/').pop() });
+		const threads = path.match(/\/channels\/(\d+)\/threads$/);
+		if (threads && method === 'POST') {
+			const id = String(1550000000000003000n + BigInt(discord.next++));
+			discord.messages.set(id, v.message);
+			discord.threads[id] = { parent_id: threads[1], name: v.name, applied_tags: v.applied_tags };
+			return Response.json({ id, message: { id } });
+		}
+		if (/\/guilds\/\d+\/threads\/active$/.test(path))
+			return Response.json({
+				threads: Object.entries(discord.threads).map(([id, t]) => ({ id, ...t })),
+			});
+		const channel = path.match(/\/channels\/(\d+)$/);
+		if (channel && discord.threads[channel[1]]) {
+			if (method === 'DELETE') delete discord.threads[channel[1]];
+			else Object.assign(discord.threads[channel[1]], v || {});
+			return Response.json({ id: channel[1] });
+		}
+		if (channel && discord.forums[channel[1]])
+			return Response.json({
+				id: channel[1],
+				type: 15,
+				available_tags: discord.forums[channel[1]],
+			});
+		if (channel) return Response.json({ id: channel[1] });
 		return Response.json({}, { status: 404 });
 	};
 	const server = createServer(createApp(db, env, { discordFetch: transport }));
@@ -760,7 +786,7 @@ test('grouped by role: tanks and healers first, DPS on a new row, long lists con
 		]),
 	).embeds[0];
 	assert.match(marked.fields[4].value, /Mago0⚠️38\n/);
-	assert.match(marked.fields[4].value, /Mago1✅$/m,'level 60 gets a green tick');
+	assert.match(marked.fields[4].value, /Mago1✅$/m, 'level 60 gets a green tick');
 	assert.doesNotMatch(marked.fields[4].value, /Mago2[⚠✅]/);
 	assert.match(marked.description, /-# ✅ = nivel 60  ·  ⚠️ = aún por debajo del nivel 45/);
 	assert.doesNotMatch(renderMessage(doc, 'e1', emojis, '').embeds[0].description, /⚠️/);
@@ -795,4 +821,87 @@ test('levels: same-name copies lose to the highest, and a level change redraws t
 	db.prepare('UPDATE raid_bot_events SET dirty=0').run();
 	db.prepare("UPDATE characters SET level=59 WHERE id='c1'").run();
 	assert.equal(dirty(), 0, 'changes above 45 do not');
+});
+
+test('in a forum, each group run is its own post: tagged, renamed and archived at the end', async () => {
+	const f = await fixture();
+	try {
+		const connected = await f.request('/api/raid-bot/connect', 'officer', 'POST', {});
+		const group = '1550997172982382999';
+		f.discord.forums[group] = [
+			{ id: '1550000000000004001', name: '🟢 Abierta' },
+			{ id: '1550000000000004002', name: 'Llena' },
+			{ id: '1550000000000004003', name: 'Cerrada' },
+		];
+		const config = { ...connected.body.config, enabled: true, groupChannelId: group };
+		assert.equal((await f.request('/api/raid-bot', 'officer', 'PUT', { config })).status, 200);
+		const again = await f.request('/api/raid-bot/connect', 'officer', 'POST', {});
+		assert.equal(again.body.report.groupChannel, 'ok');
+		assert.deepEqual(again.body.report.groupForum, []);
+		const grant = f.discord.calls.find(
+			(c) => c.method === 'PUT' && c.path.includes(`/channels/${group}/permissions/`),
+		);
+		assert.ok(BigInt(grant.body.allow) & 274877906944n, 'can write in the posts');
+
+		const begin = start();
+		const created = await f.request('/api/events', 'raid_leader', 'POST', {
+			title: 'Lower + UBRS',
+			start: begin,
+			end: begin.replace('T23:00', 'T23:59'),
+			category: 'Voluntaria',
+			capacity: 1,
+			target: 'group',
+			minLevel: 55,
+			requestId: randomUUID(),
+		});
+		assert.equal(created.status, 202);
+		await f.sync();
+		const id = created.body.id;
+		const [threadId, post] = Object.entries(f.discord.threads)[0];
+		assert.equal(post.parent_id, group);
+		assert.match(post.name, /^Lower \+ UBRS · nivel 55\+ · \S+ \d+ \S+ 23:00$/);
+		assert.deepEqual(post.applied_tags, ['1550000000000004001']);
+		assert.match(f.discord.messages.get(threadId).embeds[0].description, /Nivel mínimo/);
+		// The website links to the post, not to the forum.
+		const shown = (await f.request('/api/events/' + id, 'member')).body;
+		assert.ok(shown.discordUrl.endsWith(`/${threadId}/${threadId}`));
+
+		// One place: the first sign-up fills it and the post shows «Llena».
+		f.db.prepare("UPDATE characters SET level=58 WHERE id='char1'").run();
+		assert.match((await f.press(ids.member, `rs:a:${id}`)).body.data.content, /Apuntado/);
+		assert.equal(await deliverBotRenders(f.db, env, f.transport), 1);
+		assert.deepEqual(post.applied_tags, ['1550000000000004002']);
+		assert.ok(f.discord.messages.get(threadId).embeds[0].description);
+
+		// Sign-ups close: «Cerrada», but the chat stays open until the run ends.
+		const now = Math.floor(Date.now() / 1000);
+		const shift = (startTime, endTime) =>
+			f.db
+				.prepare(
+					"UPDATE raid_bot_events SET data=json_set(data,'$.startTime',?,'$.endTime',?),closes_at=0 WHERE event_id=?",
+				)
+				.run(startTime, endTime, id);
+		shift(now - 60, now + 3600);
+		assert.equal(await deliverBotRenders(f.db, env, f.transport), 1);
+		assert.deepEqual(post.applied_tags, ['1550000000000004003']);
+		assert.notEqual(post.archived, true);
+		const row = f.db
+			.prepare('SELECT closed,closes_at FROM raid_bot_events WHERE event_id=?')
+			.get(id);
+		assert.equal(row.closed, 0);
+		assert.equal(row.closes_at, (now + 3600) * 1000);
+
+		// The run is over: the post is archived and locked, and nothing wakes for it again.
+		shift(now - 7200, now - 60);
+		assert.equal(await deliverBotRenders(f.db, env, f.transport), 1);
+		assert.equal(post.archived, true);
+		assert.equal(post.locked, true);
+		assert.equal(
+			f.db.prepare('SELECT closed FROM raid_bot_events WHERE event_id=?').get(id).closed,
+			1,
+		);
+		assert.equal(await deliverBotRenders(f.db, env, f.transport), 0);
+	} finally {
+		await f.close();
+	}
 });
