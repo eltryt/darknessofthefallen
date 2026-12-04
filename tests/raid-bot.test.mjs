@@ -11,6 +11,7 @@ import {
 	botIcons,
 	defaultConfig,
 	deliverBotRenders,
+	botProvider,
 	nextBotRenderAt,
 	renderMessage,
 	signupLevels,
@@ -978,6 +979,19 @@ test('in a forum, each group run is its own post: tagged, renamed and archived a
 			1,
 		);
 		assert.equal(await deliverBotRenders(f.db, env, f.transport), 0);
+
+		// Without «Gestionar hilos» the post cannot be deleted: it is marked cancelled instead.
+		f.discord.fail = 403;
+		await botProvider(f.db, env, f.transport).remove(threadId);
+		assert.match(post.name, /^Cancelada · /);
+		assert.equal(post.archived, true);
+		const last = f.discord.messages.get(threadId);
+		assert.match(last.content, /cancelada/);
+		assert.ok(last.components[0].components.every((b) => b.disabled));
+		assert.equal(
+			f.db.prepare('SELECT removed FROM raid_bot_events WHERE event_id=?').get(id).removed,
+			1,
+		);
 	} finally {
 		await f.close();
 	}

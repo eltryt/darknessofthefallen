@@ -922,7 +922,11 @@ export function botProvider(db, env, transport = fetch) {
 					post ? `/channels/${post}` : `/channels/${row.channel_id}/messages/${row.message_id}`,
 				);
 			} catch (e) {
-				if (e.status !== 404) throw e;
+				if (e.status !== 404 && !(post && e.status === 403)) throw e;
+				// Without «Gestionar hilos» the bot cannot delete a post: it marks it cancelled,
+				// switches its buttons off and archives it instead (a post's author may do that).
+				if (e.status === 403)
+					await cancelPost(env, transport, row, JSON.parse(row.data), botState(db).emojis);
 			}
 			db.prepare('UPDATE raid_bot_events SET removed=1,dirty=0 WHERE event_id=?').run(row.event_id);
 		},
@@ -1014,6 +1018,27 @@ async function updatePost(env, transport, row, doc, closed) {
 		}
 	doc.forum = { ...forum, state, name, archived: ended };
 	return closed && !ended ? doc.endTime * 1000 : null;
+}
+
+async function cancelPost(env, transport, row, doc, emojis) {
+	await botRest(env, transport, 'PATCH', `/channels/${row.channel_id}/messages/${row.message_id}`, {
+		...renderMessage(doc, row.event_id, emojis, env.APP_ORIGIN, true),
+		content: '❌ **Convocatoria cancelada.**',
+		allowed_mentions: { parse: [] },
+	});
+	const forum = doc.forum || {},
+		patch = {
+			name: `Cancelada · ${forum.name || doc.title || ''}`.slice(0, 100),
+			...(forum.tags?.closed ? { applied_tags: tagsFor(forum, 'closed') } : {}),
+			archived: true,
+		};
+	await botRest(env, transport, 'PATCH', `/channels/${row.channel_id}`, {
+		...patch,
+		locked: true,
+	}).catch((e) => {
+		if (e.status !== 403) throw e;
+		return botRest(env, transport, 'PATCH', `/channels/${row.channel_id}`, patch);
+	});
 }
 
 export function nextBotRenderAt(db) {
