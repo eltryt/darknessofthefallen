@@ -6,6 +6,7 @@ import { mobileArt } from '../public/art-variants.js';
 import { slotIconSources, catalogGroups } from '../public/armory-catalog.js';
 import { gmApi, enqueueGM, gmReady } from './gm-notifications.mjs';
 import { gmCasesApi } from './gm-cases.mjs';
+import { rosterPlannerApi } from './roster-planner.mjs';
 import { exportRecovery } from './recovery.mjs';
 import { backupApi } from './backup-api.mjs';
 import { pushApi, pushReady, enqueuePush } from './push-notifications.mjs';
@@ -213,6 +214,7 @@ const files = {
 	'/panel-view.js': ['panel-view.js', 'text/javascript'],
 	'/audit-view.js': ['audit-view.js', 'text/javascript'],
 	'/gm-cases-ui.js': ['gm-cases-ui.js', 'text/javascript'],
+	'/roster-planner.js': ['roster-planner.js', 'text/javascript'],
 	'/attendance-sheet.js': ['attendance-sheet.js', 'text/javascript'],
 	'/raid-events-ui.js': ['raid-events-ui.js', 'text/javascript'],
 	'/raid-bot-ui.js': ['raid-bot-ui.js', 'text/javascript'],
@@ -464,6 +466,18 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 				res.writeHead(status, { ...headers, 'Content-Type': type, ...extra });
 				res.end(value);
 			};
+			if (
+				await rosterPlannerApi({
+					db,
+					user,
+					path,
+					method,
+					body: () => body(req),
+					send,
+					requirePermission,
+				})
+			)
+				return;
 			if (
 				await gmCasesApi({
 					db,

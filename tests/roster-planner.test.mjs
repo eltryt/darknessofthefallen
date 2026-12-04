@@ -1,0 +1,130 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { openDatabase } from '../src/db.mjs';
+import { createApp } from '../src/app.mjs';
+import { issueSession } from '../src/auth.mjs';
+
+const ORIGIN = 'http://localhost:3000';
+const empty = () => Array(20).fill(null);
+async function fixture() {
+	const db = openDatabase(':memory:'),
+		sessions = {};
+	for (const [id, name, rank] of [
+		['gm', 'GM', 'leader'],
+		['off', 'Oficial', 'officer'],
+		['ana', 'Ana', 'raider'],
+		['leo', 'Leo', 'raider'],
+		['vis', 'Visita', 'visitor'],
+	]) {
+		db.prepare('INSERT INTO users VALUES(?,?,?,?)').run(id, name, rank, '2026-12-01');
+		sessions[id] = issueSession(db, id);
+	}
+	db.exec(`INSERT INTO characters(id,user_id,name,class,role,is_main,created_at) VALUES
+		('a1','ana','Anaroca','Guerrero','Tanque',1,'2026-12-01'),
+		('a2','ana','Analter','Mago','DPS distancia',0,'2026-12-01'),
+		('l1','leo','Leoluz','Paladín','Sanador',1,'2026-12-01'),
+		('v1','vis','Visitante','Pícaro','DPS melee',1,'2026-12-01');`);
+	const server = createServer(createApp(db, { APP_ORIGIN: ORIGIN }));
+	await new Promise((r) => server.listen(0, '127.0.0.1', r));
+	const call = async (who, method = 'GET', value) => {
+		const s = sessions[who];
+		const r = await fetch(`http://127.0.0.1:${server.address().port}/api/roster-planner`, {
+			method,
+			headers: {
+				Origin: ORIGIN,
+				'Content-Type': 'application/json',
+				Cookie: `session=${s.raw}`,
+				'X-CSRF-Token': s.csrf,
+			},
+			...(value === undefined ? {} : { body: JSON.stringify(value) }),
+		});
+		return { status: r.status, body: await r.json() };
+	};
+	return { db, call, close: () => new Promise((r) => server.close(r)) };
+}
+
+test('only the GM opens the roster simulator', async () => {
+	const f = await fixture();
+	try {
+		assert.equal((await f.call('off')).status, 403);
+		assert.equal((await f.call('ana')).status, 403);
+		const r = await f.call('gm');
+		assert.equal(r.status, 200);
+		// Mains of members only: no alts, no visitors.
+		assert.deepEqual(
+			r.body.players.map((p) => p.id),
+			['a1', 'l1'],
+		);
+		assert.deepEqual(
+			r.body.plan.rosters.map((x) => [x.name, x.slots.length]),
+			[
+				['Roster 1', 20],
+				['Roster 2', 20],
+			],
+		);
+	} finally {
+		await f.close();
+	}
+});
+
+test('the GM saves two rosters and the same person may be in both', async () => {
+	const f = await fixture();
+	try {
+		const one = empty(),
+			two = empty();
+		one[0] = 'a1';
+		one[1] = 'l1';
+		two[0] = 'a1';
+		const saved = await f.call('gm', 'PUT', {
+			rosters: [
+				{ name: 'Zul', slots: one },
+				{ name: '', slots: two },
+			],
+		});
+		assert.equal(saved.status, 200);
+		const r = await f.call('gm');
+		assert.deepEqual(
+			r.body.plan.rosters.map((x) => [x.name, x.slots.filter(Boolean)]),
+			[
+				['Zul', ['a1', 'l1']],
+				['Roster 2', ['a1']],
+			],
+		);
+		assert.ok(r.body.plan.updatedAt);
+		// Nobody else may change it.
+		assert.equal((await f.call('off', 'PUT', { rosters: [] })).status, 403);
+	} finally {
+		await f.close();
+	}
+});
+
+test('the simulator refuses alts, repeated players and wrong sizes', async () => {
+	const f = await fixture();
+	try {
+		const bad = async (rosters) => (await f.call('gm', 'PUT', { rosters })).status;
+		const withIds = (...ids) => ids.concat(Array(20 - ids.length).fill(null));
+		assert.equal(await bad([{ slots: withIds('a2') }, { slots: empty() }]), 400);
+		assert.equal(await bad([{ slots: withIds('a1', 'a1') }, { slots: empty() }]), 400);
+		assert.equal(await bad([{ slots: withIds('v1') }, { slots: empty() }]), 400);
+		assert.equal(await bad([{ slots: Array(21).fill(null) }, { slots: empty() }]), 400);
+		assert.equal(await bad([{ slots: empty() }]), 400);
+	} finally {
+		await f.close();
+	}
+});
+
+test('characters archived after saving leave an empty slot', async () => {
+	const f = await fixture();
+	try {
+		const one = empty();
+		one[0] = 'a1';
+		one[1] = 'l1';
+		await f.call('gm', 'PUT', { rosters: [{ slots: one }, { slots: empty() }] });
+		f.db.prepare("UPDATE characters SET archived_at='2026-12-02' WHERE id='l1'").run();
+		const r = await f.call('gm');
+		assert.deepEqual(r.body.plan.rosters[0].slots.filter(Boolean), ['a1']);
+	} finally {
+		await f.close();
+	}
+});

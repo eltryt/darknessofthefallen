@@ -48,6 +48,8 @@ export const permissions = {
 	'armory.read': 'raid_leader',
 	'armory.review': 'officer',
 	'armory.configure': 'leader',
+	// Panel → Simulador de rosters: only the GM drafts the two 20-player rosters.
+	'planner.manage': 'leader',
 };
 // Ranks outside the hierarchy: they hold exactly these permissions, nothing inherited.
 // The loot officer handles loot and reads members' sheets and notes, without guild management.

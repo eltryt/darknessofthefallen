@@ -9,6 +9,7 @@ export const panelAreas = [
 			['attendance.manage', 'raids', 'Convocatorias'],
 			['attendance.manage', 'attendance', 'Asistencia'],
 			['progress.manage', 'progress', 'Progreso'],
+			['planner.manage', 'planner', 'Simulador de rosters'],
 		],
 	},
 	{

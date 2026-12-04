@@ -12404,3 +12404,139 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 		transition: none;
 	}
 }
+/* Panel → Simulador de rosters (GM): mains on the left, two rosters of 20 on the right. */
+.rp-board {
+	grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+}
+.rp-rosters {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+	gap: 12px;
+	align-items: start;
+}
+.rp-pool {
+	position: sticky;
+	top: 72px;
+}
+.rp-pool-cards {
+	max-height: min(70vh, 900px);
+	overflow-y: auto;
+}
+.rp-filters {
+	display: grid;
+	gap: 8px;
+	padding: 8px;
+	border-bottom: 1px solid #a68a5b30;
+}
+.rp-filters input[type='search'],
+.rp-filters select {
+	width: 100%;
+}
+.rp-roles {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+.rp-roles button {
+	min-height: 32px;
+	padding: 4px 10px;
+	font-size: 12px;
+}
+.rp-roles button[aria-pressed='true'] {
+	border-color: #e1bf8a;
+	color: #f0d7ae;
+	background: #a68a5b26;
+}
+.rp-check {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+}
+.rp-name input {
+	width: 100%;
+	max-width: 220px;
+	padding: 2px 6px;
+	border: 1px solid transparent;
+	background: transparent;
+	font:
+		400 16px Georgia,
+		serif;
+	color: #f0d7ae;
+}
+.rp-name input:hover,
+.rp-name input:focus-visible {
+	border-color: #a68a5b80;
+}
+.rp-summary {
+	display: grid;
+	gap: 6px;
+	padding: 8px 10px 0;
+}
+.rp-summary .lineup-count {
+	margin: 0;
+	font-size: 13px;
+}
+.rp-classes,
+.rp-buffs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+}
+.rp-classes span {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	font-size: 12px;
+	color: var(--class-color, #cfc7bb);
+}
+.rp-buffs .buff-chip {
+	font-size: 11px;
+}
+.rp-card {
+	grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+.rp-actions {
+	display: flex;
+	flex-direction: row;
+	gap: 4px;
+}
+.rp-btn {
+	min-width: 32px;
+	min-height: 30px;
+	padding: 2px 6px;
+	font-size: 12px;
+	font-weight: 700;
+}
+.rp-btn:disabled {
+	opacity: 0.35;
+}
+.rp-in {
+	border-color: #6fbf8a80;
+	color: #9fdcaf;
+}
+.rp-twice {
+	border-color: #e1bf8a80;
+	color: #f0d7ae;
+}
+.rp-foot {
+	padding: 0 8px 8px;
+	text-align: right;
+}
+.rp-foot button {
+	min-height: 32px;
+	padding: 4px 12px;
+	font-size: 12px;
+}
+@media (max-width: 900px) {
+	.rp-board {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.rp-pool {
+		position: static;
+	}
+	.rp-pool-cards {
+		max-height: 55vh;
+	}
+}

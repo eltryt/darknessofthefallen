@@ -154,5 +154,11 @@ export function openDatabase(path = 'data/guild.sqlite') {
 				readFileSync(new URL('../migrations/029_raid_bot_levels.sql', import.meta.url), 'utf8'),
 			),
 		);
+	if (!db.prepare('SELECT version FROM schema_migrations WHERE version=30').get())
+		transaction(db, () =>
+			db.exec(
+				readFileSync(new URL('../migrations/030_roster_planner.sql', import.meta.url), 'utf8'),
+			),
+		);
 	return db;
 }

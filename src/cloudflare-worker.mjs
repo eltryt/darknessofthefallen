@@ -39,6 +39,7 @@ import wishlistRulesSchema from '../migrations/026_wishlist_rules.sql';
 import pvpRankSchema from '../migrations/027_pvp_rank.sql';
 import raidRemindersSchema from '../migrations/028_raid_reminders.sql';
 import raidBotLevelsSchema from '../migrations/029_raid_bot_levels.sql';
+import rosterPlannerSchema from '../migrations/030_roster_planner.sql';
 import { botReady, deliverBotRenders, nextBotRenderAt } from './raid-bot.mjs';
 import { deliverRouletteDMs, nextRouletteDMAt } from './roulette.mjs';
 import { deliverPush, nextPushAt, pushReady } from './push-notifications.mjs';
@@ -88,6 +89,7 @@ export class Guild extends DurableObject {
 			pvpRankSchema,
 			raidRemindersSchema,
 			raidBotLevelsSchema,
+			rosterPlannerSchema,
 		);
 		repairGMRedirectFailures(this.db);
 		this.usage = { since: Date.now(), alarms: 0, total: 0, keys: new Map() };

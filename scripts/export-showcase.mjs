@@ -95,6 +95,7 @@ for (const file of [
 	'encounter-catalog.js',
 	'gm-ui.js',
 	'gm-cases-ui.js',
+	'roster-planner.js',
 	'public-views.js',
 	'public-layout.js',
 	'profile-view.js',

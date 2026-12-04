@@ -6,6 +6,7 @@ import { guideAdmin } from './armory-admin-ui.js';
 import { recruitmentSpecs } from './guild-showcase.js';
 import { auditTab } from './audit-view.js';
 import { panelAreas, mountPanelHome } from './panel-home.js';
+import { mountRosterPlanner } from './roster-planner.js';
 export function createPanelView(context) {
 	const {
 		$,
@@ -107,6 +108,10 @@ export function createPanelView(context) {
 		}
 		if (tab === 'raids') {
 			await mountRaidEvents(el, operationsContext(), { manage: true });
+			return;
+		}
+		if (tab === 'planner') {
+			await mountRosterPlanner(el, { api, esc, toast });
 			return;
 		}
 		if (tab === 'guides') {
