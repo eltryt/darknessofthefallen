@@ -984,18 +984,19 @@ export async function deliverBotRenders(db, env, transport = fetch, limit = 5) {
 					).run(JSON.stringify(doc.forum), row.event_id);
 				done++;
 			} catch (e) {
-				if (e.status === 404 && e.code !== 10003) {
-					// The message was deleted in Discord: the next sync cancels the event.
+				// The message was deleted in Discord (or, for a forum post, its whole thread; or the
+				// event is gone from the website): the next sync cancels the event.
+				if (e.status === 404 && (e.code !== 10003 || doc.threadId || row.state === 'Eliminada')) {
 					db.prepare(
 						"UPDATE raid_bot_events SET removed=1,dirty=0,error='Mensaje borrado en Discord.' WHERE event_id=?",
 					).run(row.event_id);
 					continue;
 				}
-				db.prepare('UPDATE raid_bot_events SET next_at=?,error=? WHERE event_id=?').run(
-					Date.now() + (e.status === 429 ? e.retryAfter : 60) * 1000,
-					botError(e),
-					row.event_id,
-				);
+				// The retry waits whatever made the row due, or the alarm would fire again at once.
+				const retry = Date.now() + (e.status === 429 ? e.retryAfter : 60) * 1000;
+				db.prepare(
+					'UPDATE raid_bot_events SET next_at=?,closes_at=CASE WHEN closed=0 AND closes_at<? THEN ? ELSE closes_at END,error=? WHERE event_id=?',
+				).run(retry, retry, retry, botError(e), row.event_id);
 				if (e.status === 429) break;
 			}
 		}

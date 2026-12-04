@@ -84,9 +84,10 @@ async function fixture() {
 		assert.equal(options.headers.Authorization, `Bot ${env.DISCORD_BOT_TOKEN}`);
 		discord.calls.push({ method, path, body: v });
 		if (discord.fail) {
-			const status = discord.fail;
+			const { status, code } =
+				typeof discord.fail === 'object' ? discord.fail : { status: discord.fail };
 			discord.fail = null;
-			return Response.json({ retry_after: 1 }, { status });
+			return Response.json({ retry_after: 1, ...(code ? { code } : {}) }, { status });
 		}
 		if (path.endsWith('/users/@me')) return Response.json({ id: '1550000000000000501' });
 		if (/\/guilds\/\d+\/roles$/.test(path))
@@ -949,6 +950,35 @@ test('in a forum, each group run is its own post: tagged, renamed and archived a
 			1,
 		);
 		assert.equal(await deliverBotRenders(f.db, env, f.transport), 0);
+	} finally {
+		await f.close();
+	}
+});
+
+test('a message Discord keeps refusing waits a minute instead of waking the alarm every second', async () => {
+	const f = await fixture();
+	try {
+		const { id } = await published(f);
+		const row = () => f.db.prepare('SELECT * FROM raid_bot_events WHERE event_id=?').get(id);
+		// Sign-ups have just closed, and Discord cannot find the channel.
+		f.db
+			.prepare('UPDATE raid_bot_events SET dirty=0,closed=0,closes_at=? WHERE event_id=?')
+			.run(Date.now() - 1000, id);
+		f.discord.fail = { status: 404, code: 10003 };
+		assert.equal(await deliverBotRenders(f.db, env, f.transport), 0);
+		assert.equal(row().removed, 0);
+		assert.ok(nextBotRenderAt(f.db) > Date.now() + 50000, 'next try in a minute');
+		assert.equal(await deliverBotRenders(f.db, env, f.transport), 0, 'nothing due meanwhile');
+
+		// An event deleted on the website whose message is gone stops for good.
+		f.db.prepare("UPDATE raid_events SET state='Eliminada' WHERE id=?").run(id);
+		f.db
+			.prepare('UPDATE raid_bot_events SET closes_at=? WHERE event_id=?')
+			.run(Date.now() - 1000, id);
+		f.discord.fail = { status: 404, code: 10003 };
+		await deliverBotRenders(f.db, env, f.transport);
+		assert.equal(row().removed, 1);
+		assert.equal(nextBotRenderAt(f.db), null);
 	} finally {
 		await f.close();
 	}
