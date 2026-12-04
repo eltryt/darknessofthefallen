@@ -42,6 +42,9 @@ export function defaultConfig() {
 		channelId: '',
 		// Channel of the group runs (Buscar grupo), chosen per event when creating it.
 		groupChannelId: '',
+		// A new group run is announced here, calling these roles.
+		groupNoticeChannelId: '',
+		groupNoticeRoles: [],
 		mentionRoleId: '',
 		color: '#8b1e2d',
 		description: '',
@@ -173,6 +176,17 @@ export function cleanConfig(v) {
 		enabled: v.enabled === true,
 		channelId: id(v.channelId, 'canal'),
 		groupChannelId: id(v.groupChannelId, 'canal de grupos'),
+		groupNoticeChannelId: id(v.groupNoticeChannelId, 'canal del aviso de grupos'),
+		groupNoticeRoles: [
+			...new Set(
+				(Array.isArray(v.groupNoticeRoles)
+					? v.groupNoticeRoles
+					: String(v.groupNoticeRoles ?? '').split(/[\s,]+/)
+				)
+					.filter((r) => r !== '')
+					.map((r) => id(r, 'rol del aviso de grupos')),
+			),
+		].slice(0, 5),
 		mentionRoleId: id(v.mentionRoleId, 'rol'),
 		color: color.toLowerCase(),
 		description: line(v.description, 1500),
@@ -783,6 +797,7 @@ export function botProvider(db, env, transport = fetch) {
 				});
 				threadId = post?.id;
 				messageId = post?.message?.id || post?.id;
+				if (snowflake(threadId)) await announceGroup(env, transport, config, doc, threadId);
 			} else if (!messageId) {
 				// Group runs do not call the raid role.
 				const mention = !group && snowflake(config.mentionRoleId) ? config.mentionRoleId : null;
@@ -867,6 +882,31 @@ export function applyTemplate(db, config) {
 		saveDoc(db, row.event_id, doc, true);
 	}
 	return rows.map((row) => row.event_id);
+}
+
+// A new group run is announced in the chosen channel (General), calling the chosen roles,
+// with a link to its post. Only when the post is created, so a retry never calls twice;
+// a failed announcement does not stop the run.
+export const groupNotice = (doc, threadId, roles) =>
+	[
+		`🧭 **Nuevo grupo${doc.leaderName ? ` de ${plain(doc.leaderName)}` : ''}:** ${plain(doc.forum?.name || threadName(doc))}`,
+		`Apuntaos aquí → <#${threadId}>`,
+		roles.map((r) => `<@&${r}>`).join(' '),
+	]
+		.filter(Boolean)
+		.join('\n');
+async function announceGroup(env, transport, config, doc, threadId) {
+	const channel = config.groupNoticeChannelId,
+		roles = (config.groupNoticeRoles || []).filter(snowflake);
+	if (!snowflake(channel)) return;
+	try {
+		await botRest(env, transport, 'POST', `/channels/${channel}/messages`, {
+			content: groupNotice(doc, threadId, roles),
+			allowed_mentions: { parse: [], roles },
+		});
+	} catch (e) {
+		console.warn('Group run announcement failed:', e.status || '', e.message);
+	}
 }
 
 // Brings a forum post in line with its call-up: the tag, the title and, once the run has
@@ -1064,6 +1104,25 @@ export async function connectBot(db, env, { transport = fetch, readAsset }) {
 			}
 		} catch (e) {
 			report.groupChannel = botError(e);
+		}
+	// Where new group runs are announced: the bot may write there, and the roles it calls
+	// must be mentionable (otherwise Discord shows the name without notifying anyone).
+	const { groupNoticeChannelId: notice, groupNoticeRoles: called = [] } = botState(db).config;
+	if (snowflake(notice))
+		try {
+			const me = await botRest(env, transport, 'GET', '/users/@me');
+			await botRest(env, transport, 'PUT', `/channels/${notice}/permissions/${me.id}`, {
+				type: 1,
+				allow: String(CHANNEL_PERMISSIONS),
+				deny: '0',
+			});
+			const roles = await botRest(env, transport, 'GET', `/guilds/${env.DISCORD_GUILD_ID}/roles`);
+			report.groupNotice = called
+				.map((r) => (Array.isArray(roles) ? roles : []).find((x) => x.id === r) || { id: r })
+				.filter((r) => !r.mentionable)
+				.map((r) => r.name || r.id);
+		} catch (e) {
+			report.groupNotice = botError(e);
 		}
 	// «/grupo»: raiders create group runs answering the bot step by step.
 	try {

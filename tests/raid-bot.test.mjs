@@ -89,6 +89,11 @@ async function fixture() {
 			return Response.json({ retry_after: 1 }, { status });
 		}
 		if (path.endsWith('/users/@me')) return Response.json({ id: '1550000000000000501' });
+		if (/\/guilds\/\d+\/roles$/.test(path))
+			return Response.json([
+				{ id: '1550000000000005001', name: 'Raider', mentionable: true },
+				{ id: '1550000000000005002', name: 'Aspirante', mentionable: false },
+			]);
 		if (/\/applications\/\d+\/commands$/.test(path)) return Response.json(v);
 		const member = path.match(/\/guilds\/\d+\/members\/(\d+)$/);
 		if (member)
@@ -850,10 +855,24 @@ test('in a forum, each group run is its own post: tagged, renamed and archived a
 			{ id: '1550000000000004002', name: 'Llena' },
 			{ id: '1550000000000004003', name: 'Cerrada' },
 		];
-		const config = { ...connected.body.config, enabled: true, groupChannelId: group };
+		const general = '1550995679911092307';
+		const config = {
+			...connected.body.config,
+			enabled: true,
+			groupChannelId: group,
+			groupNoticeChannelId: general,
+			groupNoticeRoles: '1550000000000005001, 1550000000000005002',
+		};
 		assert.equal((await f.request('/api/raid-bot', 'officer', 'PUT', { config })).status, 200);
 		const again = await f.request('/api/raid-bot/connect', 'officer', 'POST', {});
 		assert.equal(again.body.report.groupChannel, 'ok');
+		// The bot may write in General, and the report names the role nobody can mention.
+		assert.ok(
+			f.discord.calls.some(
+				(c) => c.method === 'PUT' && c.path.includes(`/channels/${general}/permissions/`),
+			),
+		);
+		assert.deepEqual(again.body.report.groupNotice, ['Aspirante']);
 		assert.deepEqual(again.body.report.groupForum, []);
 		const grant = f.discord.calls.find(
 			(c) => c.method === 'PUT' && c.path.includes(`/channels/${group}/permissions/`),
@@ -878,6 +897,18 @@ test('in a forum, each group run is its own post: tagged, renamed and archived a
 		assert.equal(post.parent_id, group);
 		assert.match(post.name, /^Lower \+ UBRS · nivel 55\+ · \S+ \d+ \S+ 23:00$/);
 		assert.deepEqual(post.applied_tags, ['1550000000000004001']);
+		// General hears about it once, calling Raider and Aspirante, with a link to the post.
+		const notices = f.discord.calls.filter(
+			(c) => c.method === 'POST' && c.path.endsWith(`/channels/${general}/messages`),
+		);
+		assert.equal(notices.length, 1);
+		assert.match(notices[0].body.content, /Nuevo grupo/);
+		assert.match(notices[0].body.content, new RegExp(`<#${threadId}>`));
+		assert.match(notices[0].body.content, /<@&1550000000000005001> <@&1550000000000005002>$/);
+		assert.deepEqual(notices[0].body.allowed_mentions, {
+			parse: [],
+			roles: ['1550000000000005001', '1550000000000005002'],
+		});
 		assert.match(f.discord.messages.get(threadId).embeds[0].description, /Nivel mínimo/);
 		// The website links to the post, not to the forum.
 		const shown = (await f.request('/api/events/' + id, 'member')).body;

@@ -91,6 +91,13 @@ export async function mountRaidBot(host, ctx) {
 					'Si lo rellenas, al crear una convocatoria se puede elegir publicarla aquí, sin mencionar al rol de raiders.',
 					`<div class="bot-row">${text('groupChannelId', config.groupChannelId, 'inputmode="numeric" placeholder="ID del canal" aria-label="ID del canal de Buscar grupo"')}<button type="submit" class="secondary">Guardar</button></div>`,
 				)}
+				${step(
+					Boolean(config.groupNoticeChannelId),
+					5,
+					'Aviso de grupos nuevos (opcional)',
+					'Cuando se crea un grupo en el foro, el bot lo avisa en este canal (por ejemplo General) mencionando a estos roles. IDs de los roles separados por comas.',
+					`<div class="bot-row">${text('groupNoticeChannelId', config.groupNoticeChannelId, 'inputmode="numeric" placeholder="ID del canal" aria-label="ID del canal del aviso"')}${text('groupNoticeRoles', [].concat(config.groupNoticeRoles || []).join(', '), 'placeholder="IDs de los roles" aria-label="IDs de los roles a mencionar"')}<button type="submit" class="secondary">Guardar</button></div>`,
+				)}
 			</ol>
 			${data.report ? report(data.report) : ''}
 			${data.errors.map((e) => `<p class="error">«${esc(e.title)}»: ${esc(e.error)}</p>`).join('')}`;
@@ -102,6 +109,7 @@ export async function mountRaidBot(host, ctx) {
 			Botones: ${r.endpoint === 'ok' ? 'conectados a la web ✓' : esc(r.endpoint)}. Canal:
 			${r.channel === 'ok' ? 'el bot puede publicar ✓' : esc(r.channel)}.
 			${r.groupChannel ? `Buscar grupo: ${r.groupChannel === 'ok' ? 'el bot puede publicar ✓' : esc(r.groupChannel)}.` : ''}
+			${Array.isArray(r.groupNotice) ? (r.groupNotice.length ? `Aviso de grupos: estos roles no se pueden mencionar (actívalo en Discord → Roles): ${esc(r.groupNotice.join(', '))}.` : 'Aviso de grupos: el bot puede avisar ✓.') : r.groupNotice ? `Aviso de grupos: ${esc(r.groupNotice)}.` : ''}
 			${r.groupForum ? (r.groupForum.length ? `Foro de Buscar grupo: faltan las etiquetas ${esc(r.groupForum.join(', '))}.` : 'Foro de Buscar grupo: etiquetas ✓.') : ''}
 			${r.command ? `Comando /grupo: ${r.command === 'ok' ? 'registrado ✓' : esc(r.command)}.` : ''}
 			${r.retried ? `Se vuelven a publicar ${r.retried} convocatorias que estaban bloqueadas.` : ''}
@@ -414,6 +422,8 @@ ${esc(config.description)}</textarea>
 					...structuredClone(data.defaults),
 					channelId: config.channelId,
 					groupChannelId: config.groupChannelId,
+					groupNoticeChannelId: config.groupNoticeChannelId,
+					groupNoticeRoles: config.groupNoticeRoles,
 					mentionRoleId: config.mentionRoleId,
 				};
 			}
