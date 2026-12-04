@@ -492,8 +492,10 @@ export const underLevel = (doc, character) =>
 export function signupLevels(db, doc) {
 	const levels = new Map(),
 		pick = db.prepare(
-			'SELECT name,level,is_main FROM characters WHERE user_id=? AND archived_at IS NULL AND level IS NOT NULL',
+			'SELECT name,level,is_main,class FROM characters WHERE user_id=? AND archived_at IS NULL AND level IS NOT NULL',
 		);
+	// The character's class too: a substitute shows what they would bring.
+	levels.classes = new Map();
 	for (const s of doc.signUps || []) {
 		const chars = pick.all(s.userId);
 		if (!chars.length) continue;
@@ -510,6 +512,7 @@ export function signupLevels(db, doc) {
 					: chars,
 			char = pool.reduce((a, b) => (b.level > a.level ? b : a));
 		levels.set(s.userId, char.level);
+		if (char.class) levels.classes.set(s.userId, char.class);
 	}
 	return levels;
 }
@@ -656,7 +659,9 @@ export function renderMessage(doc, eventId, emojis, origin, closed = false, leve
 		group(
 			`${icon(cls.icon)} ${cls.name}`.trim(),
 			all.filter((s) => s.className === cls.name),
-			(s) => plain(s.name),
+			// Substitutes and maybes show their character's class and level.
+			(s) =>
+				`${icon(classOf(doc, levels.classes?.get(s.userId))?.icon)} ${plain(s.name)}${mark(s)}`.trim(),
 		);
 	newRow();
 	// No trailing blank field (a list's continuation column has a name of '\u200b' too, but people).

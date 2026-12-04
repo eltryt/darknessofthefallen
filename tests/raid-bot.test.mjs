@@ -827,6 +827,14 @@ test('grouped by role: tanks and healers first, DPS on a new row, long lists con
 	for (let i = 0; i < 8; i++) assert.match(ranged, new RegExp(`Mago${i}$`, 'm'));
 	assert.ok(ranged.indexOf('Cazador0') < ranged.indexOf('Mago0'), 'template class order');
 	for (const f of fields) assert.ok(f.value.length <= 1024);
+	// A substitute shows their character's class and level.
+	add('Banca', 'Suplente', '');
+	const levels = new Map([['Banca', 45]]);
+	levels.classes = new Map([['Banca', 'Guerrero']]);
+	const bench = renderMessage(doc, 'e1', emojis, '', false, levels).embeds[0].fields.find((f) =>
+		/Suplente/.test(f.name),
+	);
+	assert.match(bench.value, /^<:\w+:\d+> Banca · 45$/);
 });
 
 test('levels: same-name copies lose to the highest, and a level change redraws the call-up', () => {
