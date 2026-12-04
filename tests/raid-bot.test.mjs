@@ -342,6 +342,19 @@ test('an event is published with one sign-up button and sign-ups arrive from Dis
 		assert.equal(edited.embeds[0].fields.filter((x) => /\(\d+\)$/.test(x.name)).length, 9);
 		assert.equal(edited.embeds[0].fields.length % 3, 0);
 		assert.equal(await deliverBotRenders(f.db, env, f.transport), 0);
+		// Every 8 hours the open call-up is drawn again, so the levels shown stay current.
+		const drawn = f.db
+			.prepare('SELECT next_at FROM raid_bot_events WHERE event_id=?')
+			.get(id).next_at;
+		assert.ok(Date.now() - drawn < 60000, 'next_at says when it was drawn');
+		assert.ok(nextBotRenderAt(f.db) <= drawn + 8 * 3600000);
+		f.db
+			.prepare('UPDATE raid_bot_events SET next_at=? WHERE event_id=?')
+			.run(drawn - 8 * 3600000, id);
+		const calls = f.discord.calls.length;
+		assert.equal(await deliverBotRenders(f.db, env, f.transport), 1);
+		assert.ok(f.discord.calls.slice(calls).some((c) => c.method === 'PATCH'));
+		assert.equal(await deliverBotRenders(f.db, env, f.transport), 0);
 
 		// «Ausente» needs no menu and answers by updating the message itself.
 		const absent = await f.press(ids.member, `rs:c:${id}:Ausente`);
@@ -773,7 +786,7 @@ test('grouped by role: tanks and healers first, DPS on a new row, long lists con
 	assert.equal(fields.length, 5, 'no continuation column');
 	for (const line of ranged.split('\n')) assert.equal(line.match(/<:\w+:\d+>/g).length, 1);
 	assert.doesNotMatch(ranged, /más/);
-	// Members under level 45 carry a mark with their level, and a legend explains it.
+	// Each member with a known level shows it next to the name, and a line explains it.
 	const marked = renderMessage(
 		doc,
 		'e1',
@@ -785,11 +798,15 @@ test('grouped by role: tanks and healers first, DPS on a new row, long lists con
 			['Mago1', 60],
 		]),
 	).embeds[0];
-	assert.match(marked.fields[4].value, /Mago0⚠️38\n/);
-	assert.match(marked.fields[4].value, /Mago1✅$/m, 'level 60 gets a green tick');
-	assert.doesNotMatch(marked.fields[4].value, /Mago2[⚠✅]/);
-	assert.match(marked.description, /-# ✅ = nivel 60  ·  ⚠️ = aún por debajo del nivel 45/);
-	assert.doesNotMatch(renderMessage(doc, 'e1', emojis, '').embeds[0].description, /⚠️/);
+	assert.match(marked.fields[4].value, /Mago0 · 38\n/);
+	assert.match(marked.fields[4].value, /Mago1 · 60$/m);
+	assert.match(marked.fields[4].value, /Mago2$/m, 'no level, no mark');
+	assert.doesNotMatch(marked.fields[4].value, /[⚠✅]/);
+	assert.match(
+		marked.description,
+		/-# Al lado de cada nombre, su nivel \(se actualiza cada 8 horas\)/,
+	);
+	assert.doesNotMatch(renderMessage(doc, 'e1', emojis, '').embeds[0].description, /su nivel/);
 	for (let i = 0; i < 8; i++) assert.match(ranged, new RegExp(`Mago${i}$`, 'm'));
 	assert.ok(ranged.indexOf('Cazador0') < ranged.indexOf('Mago0'), 'template class order');
 	for (const f of fields) assert.ok(f.value.length <= 1024);

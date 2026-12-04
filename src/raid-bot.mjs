@@ -395,6 +395,8 @@ export const GROUP_COMMAND = {
 	integration_types: [0],
 };
 export const RAID_MIN_LEVEL = 45;
+// How often an open call-up is drawn again so the levels shown stay current.
+export const LEVELS_EVERY_MS = 8 * 3600000;
 // An event may ask for a minimum level (group runs: 55 for Lower, 59 for Upper): below it
 // the bot does not let a character sign up.
 export const minLevel = (value) => {
@@ -441,9 +443,9 @@ export function renderMessage(doc, eventId, emojis, origin, closed = false, leve
 	const specIcon = (s) =>
 			icon(classOf(doc, s.className)?.specs?.find((x) => x.name === s.specName)?.icon),
 		classIcon = (s) => icon(classOf(doc, s.className)?.icon),
-		low = (s) => levels.get(s.userId) < RAID_MIN_LEVEL,
-		max = (s) => levels.get(s.userId) >= 60,
-		mark = (s) => (low(s) ? `⚠️${levels.get(s.userId)}` : max(s) ? '✅' : '');
+		// Each sign-up shows its character's level next to the name.
+		known = (s) => Number.isInteger(levels.get(s.userId)),
+		mark = (s) => (known(s) ? ` · ${levels.get(s.userId)}` : '');
 	// Header: when, who leads, how full; then a rule and the sign-ups below.
 	const lines = [];
 	const when = Number.isFinite(doc.endTime)
@@ -469,11 +471,10 @@ export function renderMessage(doc, eventId, emojis, origin, closed = false, leve
 		})
 		.join('  ·  ');
 	if (roleLine) lines.push(roleLine);
-	const legend = [
-		all.some(max) ? '✅ = nivel 60' : '',
-		all.some(low) ? `⚠️ = aún por debajo del nivel ${RAID_MIN_LEVEL} (nivel actual al lado)` : '',
-	].filter(Boolean);
-	if (legend.length) lines.push(`-# ${legend.join('  ·  ')}`);
+	if (all.some(known))
+		lines.push(
+			`-# Al lado de cada nombre, su nivel (se actualiza cada ${LEVELS_EVERY_MS / 3600000} horas)`,
+		);
 	if (doc.description)
 		lines.push(
 			'',
@@ -899,9 +900,9 @@ export function nextBotRenderAt(db) {
 	return (
 		db
 			.prepare(
-				'SELECT MIN(CASE WHEN dirty=1 THEN next_at ELSE closes_at END) due FROM raid_bot_events WHERE removed=0 AND message_id IS NOT NULL AND (dirty=1 OR closed=0)',
+				'SELECT MIN(CASE WHEN dirty=1 THEN next_at ELSE MIN(closes_at,next_at+?) END) due FROM raid_bot_events WHERE removed=0 AND message_id IS NOT NULL AND (dirty=1 OR closed=0)',
 			)
-			.get().due ?? null
+			.get(LEVELS_EVERY_MS).due ?? null
 	);
 }
 const rendering = new WeakSet();
@@ -916,9 +917,9 @@ export async function deliverBotRenders(db, env, transport = fetch, limit = 5) {
 			{ emojis } = botState(db);
 		const rows = db
 			.prepare(
-				'SELECT b.*,e.state FROM raid_bot_events b JOIN raid_events e ON e.id=b.event_id WHERE b.removed=0 AND b.message_id IS NOT NULL AND ((b.dirty=1 AND b.next_at<=?) OR (b.closed=0 AND b.closes_at<=?)) ORDER BY b.next_at LIMIT ?',
+				'SELECT b.*,e.state FROM raid_bot_events b JOIN raid_events e ON e.id=b.event_id WHERE b.removed=0 AND b.message_id IS NOT NULL AND ((b.dirty=1 AND b.next_at<=?) OR (b.closed=0 AND (b.closes_at<=? OR b.next_at<=?))) ORDER BY b.next_at LIMIT ?',
 			)
-			.all(time, time, limit);
+			.all(time, time, time - LEVELS_EVERY_MS, limit);
 		for (const row of rows) {
 			const doc = JSON.parse(row.data),
 				closed = row.state !== 'Abierta' || !signupsOpen(doc);
@@ -932,10 +933,11 @@ export async function deliverBotRenders(db, env, transport = fetch, limit = 5) {
 				);
 				const wake = doc.forum ? await updatePost(env, transport, row, doc, closed) : null;
 				// A sign-up that arrived meanwhile keeps the message pending. A forum post still
-				// to be archived wakes again when the run ends.
+				// to be archived wakes again when the run ends. next_at of a message shown as it
+				// is says when it was drawn: the levels are drawn again 8 hours later.
 				db.prepare(
-					"UPDATE raid_bot_events SET dirty=CASE WHEN data=? THEN 0 ELSE 1 END,closed=?,closes_at=COALESCE(?,closes_at),error='' WHERE event_id=?",
-				).run(row.data, Number(closed && !wake), wake, row.event_id);
+					"UPDATE raid_bot_events SET dirty=CASE WHEN data=? THEN 0 ELSE 1 END,next_at=CASE WHEN data=? THEN ? ELSE next_at END,closed=?,closes_at=COALESCE(?,closes_at),error='' WHERE event_id=?",
+				).run(row.data, row.data, time, Number(closed && !wake), wake, row.event_id);
 				if (doc.forum)
 					db.prepare(
 						"UPDATE raid_bot_events SET data=json_set(data,'$.forum',json(?)) WHERE event_id=?",
