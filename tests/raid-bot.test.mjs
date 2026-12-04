@@ -22,9 +22,13 @@ const env = {
 	DISCORD_GUILD_ID: '1550000000000000001',
 	RAID_HELPER_CHANNEL_ID: '1550997172982382723',
 	DISCORD_BOT_TOKEN: 'test.' + 'x'.repeat(60),
-	DISCORD_ROLE_MAP: JSON.stringify({ '1550000000000000900': 'raider' }),
+	DISCORD_ROLE_MAP: JSON.stringify({
+		'1550000000000000900': 'raider',
+		'1550000000000000902': 'raid_leader',
+	}),
 };
-const RAIDER_ROLE = '1550000000000000900';
+const RAIDER_ROLE = '1550000000000000900',
+	LEADER_ROLE = '1550000000000000902';
 const ids = {
 	member: '1550000000000000011',
 	raid_leader: '1550000000000000013',
@@ -1003,6 +1007,86 @@ test('a message Discord keeps refusing waits a minute instead of waking the alar
 		await deliverBotRenders(f.db, env, f.transport);
 		assert.equal(row().removed, 1);
 		assert.equal(nextBotRenderAt(f.db), null);
+	} finally {
+		await f.close();
+	}
+});
+
+test('«/grupo»: a raid leader chooses between the groups forum and the raids channel', async () => {
+	const f = await fixture();
+	try {
+		const connected = await f.request('/api/raid-bot/connect', 'officer', 'POST', {});
+		const group = '1550997172982382999';
+		const config = { ...connected.body.config, enabled: true, groupChannelId: group };
+		assert.equal((await f.request('/api/raid-bot', 'officer', 'PUT', { config })).status, 200);
+		f.discord.members[ids.raid_leader] = [LEADER_ROLE];
+		f.discord.members[ids.member] = [RAIDER_ROLE];
+		const now = new Date().toISOString();
+		f.db
+			.prepare(
+				"INSERT INTO characters(id,user_id,name,class,role,spec,level,source,synced_at,created_at) VALUES('lead1',?,'Lider','Guerrero','Tanque','Protección',60,'battlenet',?,?)",
+			)
+			.run(ids.raid_leader, now, now);
+		const dm = (userId, data, type = 3) => f.interact({ type, user: { id: userId }, data });
+		const pick = (who, answer, values) =>
+			dm(who, {
+				custom_id: answer.body.data.components[0].components[0].custom_id,
+				...(values ? { values } : {}),
+			});
+		const press = (who, answer, label) =>
+			dm(who, {
+				custom_id: answer.body.data.components[0].components.find((b) => b.label === label)
+					.custom_id,
+			});
+		const upTo = async (who) => {
+			let a = await dm(who, { name: 'grupo' }, 2);
+			const first = a.body.data.content;
+			a = await pick(who, a, ['20']);
+			a = await press(who, a, 'Mañana');
+			a = await pick(who, a, ['2300']);
+			a = await pick(who, a, ['60']);
+			return [first, await pick(who, a, ['40'])];
+		};
+
+		// A raider goes straight to the review, in the forum.
+		const [plain, review] = await upTo(ids.member);
+		assert.match(plain, /paso 1 de 5/);
+		assert.match(review.body.data.content, new RegExp(`Revisa tu grupo[\\s\\S]*<#${group}>`));
+
+		// A raid leader gets a sixth step with both channels.
+		const [first, where] = await upTo(ids.raid_leader);
+		assert.match(first, /paso 1 de 6/);
+		assert.match(where.body.data.content, /paso 6 de 6[\s\S]*¿Dónde se publica\?/);
+		const labels = where.body.data.components[0].components.map((b) => b.label);
+		assert.deepEqual(labels, ['🧭 Foro de grupos', '📅 Convocatorias']);
+		const raidReview = await press(ids.raid_leader, where, '📅 Convocatorias');
+		assert.match(
+			raidReview.body.data.content,
+			new RegExp(`<#${env.RAID_HELPER_CHANNEL_ID}> como convocatoria oficial`),
+		);
+		const done = await press(ids.raid_leader, raidReview, 'Publicar');
+		assert.match(done.body.data.content, /Publicado/);
+		await f.sync();
+		const event = f.db
+			.prepare('SELECT * FROM raid_events WHERE organizer_id=?')
+			.get(ids.raid_leader);
+		assert.equal(event.channel_id, env.RAID_HELPER_CHANNEL_ID);
+		assert.equal(event.category, 'Oficial');
+		assert.equal(event.capacity, 40);
+		assert.ok(
+			f.discord.calls.some(
+				(c) =>
+					c.method === 'POST' &&
+					c.path.endsWith(`/channels/${env.RAID_HELPER_CHANNEL_ID}/messages`),
+			),
+		);
+
+		// A raider cannot reach the raids channel by replaying a raid leader's button.
+		const forged = await dm(ids.member, {
+			custom_id: raidReview.body.data.components[0].components.find((b) => b.label === 'Publicar')
+				.custom_id,
+		});
+		assert.match(forged.body.data.content, /Solo los/);
 	} finally {
 		await f.close();
 	}

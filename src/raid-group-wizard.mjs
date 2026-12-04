@@ -6,7 +6,7 @@ import { HttpError } from './domain.mjs';
 import { madridInstant } from './raid-time.mjs';
 import { raiderRoleIds } from './raid-lineup.mjs';
 import { queueEvent } from './raid-events.mjs';
-import { botActive, botRest, botState, GROUP_COMMAND } from './raid-bot.mjs';
+import { botActive, botChannel, botRest, botState, GROUP_COMMAND } from './raid-bot.mjs';
 
 // esES names of the dungeons; the event takes the label as its title.
 export const DUNGEONS = [
@@ -43,6 +43,8 @@ export const MAX_OPEN_GROUPS = 2;
 const LENGTH_MINUTES = 120;
 
 const STEPS = 5;
+// Raid leaders and officers also choose where it goes: the groups forum or the raids channel.
+const LEADS = ['raid_leader', 'officer', 'leader'];
 const reply = (content, components = []) => ({
 	type: 4,
 	data: { content, components, flags: 64, allowed_mentions: { parse: [] } },
@@ -59,14 +61,22 @@ const select = (custom_id, placeholder, options) => ({
 });
 const cancelRow = () => row(button('rg:q', 'Cancelar', 4));
 
-// Progress: when (day-hhmm), level, places and the dungeon (index or «~free text»), last
-// because a free title may hold colons.
-const pack = (step, s) => `rg:${step}:${s.w || '-'}:${s.l || 0}:${s.n || 0}:${s.d ?? ''}`;
+// Progress: when (day-hhmm), level, places, where (t: «-» a raider, «x» a raid leader who
+// has not chosen yet, «g» the groups forum, «r» the raids channel) and the dungeon (index
+// or «~free text»), last because a free title may hold colons.
+const pack = (step, s) =>
+	`rg:${step}:${s.w || '-'}:${s.l || 0}:${s.n || 0}:${s.t || '-'}:${s.d ?? ''}`;
 function unpack(id) {
-	const [, step, w, l, n, ...rest] = id.split(':');
+	const [, step, w, l, n, t, ...rest] = id.split(':');
 	return {
 		step,
-		s: { w: w === '-' ? '' : w, l: Number(l) || 0, n: Number(n) || 0, d: rest.join(':') },
+		s: {
+			w: w === '-' ? '' : w,
+			l: Number(l) || 0,
+			n: Number(n) || 0,
+			t: ['x', 'g', 'r'].includes(t) ? t : '',
+			d: rest.join(':'),
+		},
 	};
 }
 const titleOf = (d = '') =>
@@ -105,7 +115,7 @@ function header(n, s) {
 		s.w && `📅 ${dayName(s.w[0])}${s.w.includes('-') ? ' a las ' + clock(s.w.split('-')[1]) : ''}`,
 		s.l && `⬆️ nivel ${s.l}+`,
 	].filter(Boolean);
-	return `**Nuevo grupo para Buscar-grupo** · paso ${n} de ${STEPS}${done.length ? '\n' + done.join('  ·  ') : ''}\n\n`;
+	return `**Nuevo grupo** · paso ${n} de ${s.t ? STEPS + 1 : STEPS}${done.length ? '\n' + done.join('  ·  ') : ''}\n\n`;
 }
 function askDungeon(s) {
 	return [
@@ -172,11 +182,22 @@ const askPlaces = (s) => [
 		cancelRow(),
 	],
 ];
+const askWhere = (s, groups, raids) => [
+	header(6, s) +
+		`¿Dónde se publica?\n🧭 <#${groups}>: grupos de la comunidad.\n📅 <#${raids}>: convocatorias de raid de la hermandad.`,
+	[
+		row(
+			button(pack('t', { ...s, t: 'g' }), '🧭 Foro de grupos', 1),
+			button(pack('t', { ...s, t: 'r' }), '📅 Convocatorias', 1),
+		),
+		cancelRow(),
+	],
+];
 function summary(s, channel) {
 	return [
 		`**Revisa tu grupo**\n🏰 ${titleOf(s.d)}\n📅 ${dayName(s.w[0])} a las ${clock(s.w.split('-')[1])}\n` +
 			`⬆️ ${s.l ? `nivel ${s.l} o más` : 'cualquier nivel'}\n👥 ${s.n} plazas\n\n` +
-			`Se publicará en <#${channel}> sin mencionar a nadie. Para cancelarlo después, avisa a un oficial.`,
+			`Se publicará en <#${channel}>${s.t === 'r' ? ' como convocatoria oficial' : ' sin mencionar a nadie'}. Para cancelarlo después, avisa a un oficial.`,
 		[
 			row(
 				button(pack('p', s), 'Publicar', 3),
@@ -187,14 +208,20 @@ function summary(s, channel) {
 	];
 }
 
-// Only members of the server with a Raider role. In the private chat Discord does not send
-// the roles, so they are read from the server.
+// Only members of the server with a Raider role (raid leaders and officers too). In the
+// private chat Discord does not send the roles, so they are read from the server.
+// Returns «lead» for raid leaders and officers, true for raiders, false otherwise.
 async function isRaider(env, interaction, transport) {
 	const roles = new Set(raiderRoleIds(env));
-	if (!roles.size) return false;
+	let map = {};
+	try {
+		map = JSON.parse(env.DISCORD_ROLE_MAP || '{}');
+	} catch {
+		map = {};
+	}
+	const id = (interaction.member?.user || interaction.user)?.id;
 	let mine = interaction.member?.roles;
 	if (interaction.guild_id !== env.DISCORD_GUILD_ID || !Array.isArray(mine)) {
-		const id = (interaction.member?.user || interaction.user)?.id;
 		try {
 			mine = (await botRest(env, transport, 'GET', `/guilds/${env.DISCORD_GUILD_ID}/members/${id}`))
 				.roles;
@@ -203,10 +230,17 @@ async function isRaider(env, interaction, transport) {
 			throw e;
 		}
 	}
-	return (mine || []).some((r) => roles.has(r));
+	mine = mine || [];
+	if (
+		(env.DISCORD_LEADER_ID && id === env.DISCORD_LEADER_ID) ||
+		mine.some((r) => LEADS.includes(map[r]))
+	)
+		return 'lead';
+	return mine.some((r) => roles.has(r));
 }
 const notRaider = 'Solo los **Raiders** de Darkness of the Fallen pueden crear grupos con el bot.';
 const groupChannel = (db) => botState(db).config.groupChannelId;
+const raidChannel = (db, env) => botChannel(botState(db).config, env);
 
 // Openings of the wizard: the command, and its menus, buttons and the free-title form.
 export async function groupInteraction(db, env, interaction, transport, now = Date.now()) {
@@ -215,19 +249,27 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 	const channel = groupChannel(db);
 	if (!botActive(db, env) || !/^\d{17,20}$/.test(channel || ''))
 		return reply('Los grupos con el bot aún no están activados. Avisa a un oficial.');
+	const raids = raidChannel(db, env),
+		// The choice of channel only when the raids channel exists and is another one.
+		chooses = async () =>
+			/^\d{17,20}$/.test(raids || '') &&
+			raids !== channel &&
+			(await isRaider(env, interaction, transport)) === 'lead';
 	if (interaction.type === 2) {
-		if (!(await isRaider(env, interaction, transport))) return reply(notRaider);
-		return reply(...askDungeon({}));
+		const who = await isRaider(env, interaction, transport);
+		if (!who) return reply(notRaider);
+		return reply(...askDungeon({ t: who === 'lead' && (await chooses()) ? 'x' : '' }));
 	}
 	const id = String(interaction.data?.custom_id || '');
 	if (id === 'rg:q') return update('Grupo descartado. Usa `/grupo` cuando quieras empezar otro.');
-	if (id === 'rg:r') return update(...askDungeon({}));
+	if (id === 'rg:r') return update(...askDungeon({ t: (await chooses()) ? 'x' : '' }));
 	const { step, s } = unpack(id),
 		value = String(interaction.data?.values?.[0] || '');
 	// The free title comes back from the form.
+	const restart = { t: s.t ? 'x' : '' };
 	if (interaction.type === 5 && step === 'm') {
 		const title = cleanTitle(interaction.data.components?.[0]?.components?.[0]?.value);
-		if (title.length < 2) return update(...askDungeon({}));
+		if (title.length < 2) return update(...askDungeon(restart));
 		return update(...askDay({ ...s, d: '~' + title }));
 	}
 	if (step === 'd') {
@@ -251,10 +293,10 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 					],
 				},
 			};
-		if (!DUNGEONS[Number(value)]) return update(...askDungeon({}));
+		if (!DUNGEONS[Number(value)]) return update(...askDungeon(restart));
 		return update(...askDay({ ...s, d: value }));
 	}
-	if (!titleOf(s.d)) return update(...askDungeon({}));
+	if (!titleOf(s.d)) return update(...askDungeon(restart));
 	if (step === 'a') return update(...askHour(s, now));
 	if (step === 'h') {
 		if (!HOURS.includes(value)) return update(...askHour(s, now));
@@ -269,14 +311,27 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 	if (step === 'n') {
 		const places = Number(value);
 		if (!PLACES.includes(places)) return update(...askPlaces(s));
-		return update(...summary({ ...s, n: places }, channel));
+		if (s.t === 'x') return update(...askWhere({ ...s, n: places }, channel, raids));
+		return update(...summary({ ...s, n: places }, s.t === 'r' ? raids : channel));
 	}
-	if (step === 'p') return publish(db, env, interaction, transport, user, s, channel, now);
+	if (!PLACES.includes(s.n)) return update(...askPlaces(s));
+	if (step === 't') {
+		if (!['g', 'r'].includes(s.t)) return update(...askWhere({ ...s, t: 'x' }, channel, raids));
+		return update(...summary(s, s.t === 'r' ? raids : channel));
+	}
+	if (step === 'p') {
+		// The raids channel only for raid leaders and officers, checked again on publishing.
+		if (s.t === 'r' && !(await chooses())) return update(notRaider);
+		if (s.t === 'x') return update(...askWhere(s, channel, raids));
+		return publish(db, env, interaction, transport, user, s, s.t === 'r' ? raids : channel, now);
+	}
 	return update('Acción no reconocida.');
 }
 
 async function publish(db, env, interaction, transport, user, s, channel, now) {
-	if (!PLACES.includes(s.n) || (s.l && !LEVELS.includes(s.l))) return update(...askDungeon({}));
+	const raid = s.t === 'r';
+	if (!PLACES.includes(s.n) || (s.l && !LEVELS.includes(s.l)))
+		return update(...askDungeon({ t: s.t ? 'x' : '' }));
 	if (!(await isRaider(env, interaction, transport))) return update(notRaider);
 	const member = db.prepare('SELECT * FROM users WHERE id=?').get(user.id);
 	const validated = db
@@ -297,11 +352,14 @@ async function publish(db, env, interaction, transport, user, s, channel, now) {
 			.slice(0, 40);
 	const prior = db.prepare('SELECT event_id FROM raid_jobs WHERE id=?').get(requestId);
 	if (prior) return update(`✅ Ese grupo ya está publicado en <#${channel}>.`);
-	const open = db
-		.prepare(
-			"SELECT COUNT(*) n FROM raid_events WHERE organizer_id=? AND channel_id=? AND state IN ('Abierta','Pendiente de publicación') AND starts_at>?",
-		)
-		.get(user.id, channel, new Date(now).toISOString()).n;
+	// The limit of open groups is for the forum; raid call-ups have none.
+	const open = raid
+		? 0
+		: db
+				.prepare(
+					"SELECT COUNT(*) n FROM raid_events WHERE organizer_id=? AND channel_id=? AND state IN ('Abierta','Pendiente de publicación') AND starts_at>?",
+				)
+				.get(user.id, channel, new Date(now).toISOString()).n;
 	if (open >= MAX_OPEN_GROUPS)
 		return update(
 			`Ya tienes ${open} grupos abiertos en <#${channel}>. Cuando pase alguno podrás crear otro.`,
@@ -320,7 +378,8 @@ async function publish(db, env, interaction, transport, user, s, channel, now) {
 		title: titleOf(s.d),
 		start,
 		end: new Date(Date.parse(start) + LENGTH_MINUTES * 60000).toISOString(),
-		category: 'Voluntaria',
+		// In the raids channel it is one of the guild's raids.
+		category: raid ? 'Oficial' : 'Voluntaria',
 		roster: '',
 		public: false,
 		size: s.n,
