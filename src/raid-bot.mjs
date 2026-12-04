@@ -12,6 +12,7 @@ const API = 'https://discord.com/api/v10';
 const snowflake = (value) => /^\d{17,20}$/.test(String(value || ''));
 // View channel, send messages, embed links, read message history, use external emojis.
 const CHANNEL_PERMISSIONS = 1024 + 2048 + 16384 + 65536 + 262144;
+const MENTION_EVERYONE = 131072n;
 export const botReady = (env) =>
 	typeof env.DISCORD_BOT_TOKEN === 'string' &&
 	/^[\w.-]{50,120}$/.test(env.DISCORD_BOT_TOKEN) &&
@@ -1111,17 +1112,28 @@ export async function connectBot(db, env, { transport = fetch, readAsset }) {
 	const { groupNoticeChannelId: notice, groupNoticeRoles: called = [] } = botState(db).config;
 	if (snowflake(notice))
 		try {
-			const me = await botRest(env, transport, 'GET', '/users/@me');
-			await botRest(env, transport, 'PUT', `/channels/${notice}/permissions/${me.id}`, {
-				type: 1,
-				allow: String(CHANNEL_PERMISSIONS),
-				deny: '0',
-			});
+			const me = await botRest(env, transport, 'GET', '/users/@me'),
+				info = await botRest(env, transport, 'GET', `/channels/${notice}`),
+				// What the server gave the bot by hand there (such as «Mencionar todos los roles»)
+				// is kept: the grant only adds what it lacks.
+				had = BigInt((info?.permission_overwrites || []).find((o) => o.id === me.id)?.allow || 0),
+				need = BigInt(CHANNEL_PERMISSIONS);
+			if ((had & need) !== need)
+				await botRest(env, transport, 'PUT', `/channels/${notice}/permissions/${me.id}`, {
+					type: 1,
+					allow: String(had | need),
+					deny: '0',
+				});
 			const roles = await botRest(env, transport, 'GET', `/guilds/${env.DISCORD_GUILD_ID}/roles`);
-			report.groupNotice = called
-				.map((r) => (Array.isArray(roles) ? roles : []).find((x) => x.id === r) || { id: r })
-				.filter((r) => !r.mentionable)
-				.map((r) => r.name || r.id);
+			// With «Mencionar @everyone, @here y todos los roles» in that channel, the bot
+			// reaches any role; without it, only the mentionable ones.
+			report.groupNotice =
+				had & MENTION_EVERYONE
+					? []
+					: called
+							.map((r) => (Array.isArray(roles) ? roles : []).find((x) => x.id === r) || { id: r })
+							.filter((r) => !r.mentionable)
+							.map((r) => r.name || r.id);
 		} catch (e) {
 			report.groupNotice = botError(e);
 		}

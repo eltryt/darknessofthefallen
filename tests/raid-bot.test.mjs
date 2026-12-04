@@ -75,6 +75,8 @@ async function fixture() {
 		// Forum channels by id, with their tags; and the posts the bot opened.
 		forums: {},
 		threads: {},
+		// Channel permission overwrites set by hand in Discord.
+		overwrites: {},
 	};
 	const transport = async (url, options) => {
 		const path = new URL(url).pathname,
@@ -154,7 +156,11 @@ async function fixture() {
 				type: 15,
 				available_tags: discord.forums[channel[1]],
 			});
-		if (channel) return Response.json({ id: channel[1] });
+		if (channel)
+			return Response.json({
+				id: channel[1],
+				permission_overwrites: discord.overwrites[channel[1]] || [],
+			});
 		return Response.json({}, { status: 404 });
 	};
 	const server = createServer(createApp(db, env, { discordFetch: transport }));
@@ -874,6 +880,24 @@ test('in a forum, each group run is its own post: tagged, renamed and archived a
 			),
 		);
 		assert.deepEqual(again.body.report.groupNotice, ['Aspirante']);
+		// Given «Mencionar todos los roles» by hand in General, the bot reaches both roles,
+		// and syncing again keeps that permission instead of overwriting it.
+		f.discord.overwrites[general] = [
+			{
+				id: '1550000000000000501',
+				type: 1,
+				allow: String(1024 + 2048 + 16384 + 65536 + 262144 + 131072),
+			},
+		];
+		const before = f.discord.calls.length;
+		const third = await f.request('/api/raid-bot/connect', 'officer', 'POST', {});
+		assert.deepEqual(third.body.report.groupNotice, []);
+		assert.ok(
+			!f.discord.calls
+				.slice(before)
+				.some((c) => c.method === 'PUT' && c.path.includes(`/channels/${general}/permissions/`)),
+			'the hand-given permission stays',
+		);
 		assert.deepEqual(again.body.report.groupForum, []);
 		const grant = f.discord.calls.find(
 			(c) => c.method === 'PUT' && c.path.includes(`/channels/${group}/permissions/`),
