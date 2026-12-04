@@ -62,12 +62,30 @@ const select = (custom_id, placeholder, options) => ({
 const cancelRow = () => row(button('rg:q', 'Cancelar', 4));
 
 // Progress: when (day-hhmm), level, places, where (t: «-» a raider, «x» a raid leader who
-// has not chosen yet, «g» the groups forum, «r» the raids channel) and the dungeon (index
-// or «~free text»), last because a free title may hold colons.
+// has not chosen yet, «g» the groups forum, «r» the raids channel), the composition (c: a
+// raid leader's choice, see COMPS) and the dungeon (index or «~free text»), last because
+// a free title may hold colons.
 const pack = (step, s) =>
-	`rg:${step}:${s.w || '-'}:${s.l || 0}:${s.n || 0}:${s.t || '-'}:${s.d ?? ''}`;
+	`rg:${step}:${s.w || '-'}:${s.l || 0}:${s.n || 0}:${s.t || '-'}:${s.c || '-'}:${s.d ?? ''}`;
+// Raid leaders choose how many tanks and healers fit (the rest are DPS), and whether the
+// two tanks must be of different classes. Code: tanks, healers and «d» for different.
+const COMPS = [
+	['n', 'Sin límites de tanques ni sanadores'],
+	['11', '1 tanque · 1 sanador'],
+	['12', '1 tanque · 2 sanadores'],
+	['13', '1 tanque · 3 sanadores'],
+	['22', '2 tanques · 2 sanadores'],
+	['23', '2 tanques · 3 sanadores'],
+	['22d', '2 tanques de clases distintas · 2 sanadores'],
+	['23d', '2 tanques de clases distintas · 3 sanadores'],
+];
+const compLabel = (c) => COMPS.find(([code]) => code === c)?.[1] || '';
+const compOf = (c) =>
+	!c || c === 'n'
+		? null
+		: { tanks: Number(c[0]), healers: Number(c[1]), distinctTanks: c.endsWith('d') };
 function unpack(id) {
-	const [, step, w, l, n, t, ...rest] = id.split(':');
+	const [, step, w, l, n, t, c, ...rest] = id.split(':');
 	return {
 		step,
 		s: {
@@ -75,6 +93,7 @@ function unpack(id) {
 			l: Number(l) || 0,
 			n: Number(n) || 0,
 			t: ['x', 'g', 'r'].includes(t) ? t : '',
+			c: compLabel(c) ? c : '',
 			d: rest.join(':'),
 		},
 	};
@@ -115,7 +134,7 @@ function header(n, s) {
 		s.w && `📅 ${dayName(s.w[0])}${s.w.includes('-') ? ' a las ' + clock(s.w.split('-')[1]) : ''}`,
 		s.l && `⬆️ nivel ${s.l}+`,
 	].filter(Boolean);
-	return `**Nuevo grupo** · paso ${n} de ${s.t ? STEPS + 1 : STEPS}${done.length ? '\n' + done.join('  ·  ') : ''}\n\n`;
+	return `**Nuevo grupo** · paso ${n} de ${s.t ? STEPS + 2 : STEPS}${done.length ? '\n' + done.join('  ·  ') : ''}\n\n`;
 }
 function askDungeon(s) {
 	return [
@@ -193,11 +212,24 @@ const askWhere = (s, groups, raids) => [
 		cancelRow(),
 	],
 ];
+const askComp = (s) => [
+	header(7, s) +
+		'¿Composición? Cuando se llenen los tanques o los sanadores, el bot no dejará apuntarse a más con ese rol (sí como suplente). El resto de plazas son DPS.',
+	[
+		select(
+			pack('c', s),
+			'Elige la composición',
+			COMPS.map(([value, label]) => ({ label, value })),
+		),
+		cancelRow(),
+	],
+];
 function summary(s, channel) {
 	return [
 		`**Revisa tu grupo**\n🏰 ${titleOf(s.d)}\n📅 ${dayName(s.w[0])} a las ${clock(s.w.split('-')[1])}\n` +
-			`⬆️ ${s.l ? `nivel ${s.l} o más` : 'cualquier nivel'}\n👥 ${s.n} plazas\n\n` +
-			`Se publicará en <#${channel}>${s.t === 'r' ? ' como convocatoria oficial' : ' sin mencionar a nadie'}. Para cancelarlo después, avisa a un oficial.`,
+			`⬆️ ${s.l ? `nivel ${s.l} o más` : 'cualquier nivel'}\n👥 ${s.n} plazas\n` +
+			(s.c && s.c !== 'n' ? `🛡️ ${compLabel(s.c)}\n` : '') +
+			`\nSe publicará en <#${channel}>${s.t === 'r' ? ' como convocatoria oficial' : ' sin mencionar a nadie'}. Para cancelarlo después, avisa a un oficial.`,
 		[
 			row(
 				button(pack('p', s), 'Publicar', 3),
@@ -317,12 +349,18 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 	if (!PLACES.includes(s.n)) return update(...askPlaces(s));
 	if (step === 't') {
 		if (!['g', 'r'].includes(s.t)) return update(...askWhere({ ...s, t: 'x' }, channel, raids));
-		return update(...summary(s, s.t === 'r' ? raids : channel));
+		return update(...askComp(s));
+	}
+	if (step === 'c') {
+		if (!['g', 'r'].includes(s.t)) return update(...askWhere({ ...s, t: 'x' }, channel, raids));
+		if (!compLabel(value)) return update(...askComp(s));
+		return update(...summary({ ...s, c: value }, s.t === 'r' ? raids : channel));
 	}
 	if (step === 'p') {
 		// The raids channel only for raid leaders and officers, checked again on publishing.
 		if (s.t === 'r' && !(await chooses())) return update(notRaider);
 		if (s.t === 'x') return update(...askWhere(s, channel, raids));
+		if (s.t && !s.c) return update(...askComp(s));
 		return publish(db, env, interaction, transport, user, s, s.t === 'r' ? raids : channel, now);
 	}
 	return update('Acción no reconocida.');
@@ -385,6 +423,7 @@ async function publish(db, env, interaction, transport, user, s, channel, now) {
 		size: s.n,
 		description: '',
 		minLevel: s.l || null,
+		composition: compOf(s.c),
 		requestId,
 	});
 	return update(

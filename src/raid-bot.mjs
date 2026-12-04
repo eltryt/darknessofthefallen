@@ -334,11 +334,73 @@ const classOf = (doc, name) => doc.classes.find((c) => c.name === name);
 const ordered = (doc) =>
 	[...doc.signUps].sort((a, b) => a.entryTime - b.entryTime || Number(a.id) - Number(b.id));
 
-// Places go in order of arrival: over the event, class or role limit, a sign-up waits in
-// the queue and moves up by itself when someone leaves.
+// Composition of a call-up, chosen when creating it: at most so many tanks and healers
+// (the rest are DPS), and optionally tanks of different classes. The roles are told apart
+// by their icon, so a renamed role in the template still counts.
+const TANK = 'role_tank',
+	HEALER = 'role_healer';
+export function composition(v) {
+	if (!v || typeof v !== 'object') return null;
+	const count = (value, max, what) => {
+		if (value === null || value === undefined || value === '' || value === 0) return null;
+		const n = Number(value);
+		if (!Number.isInteger(n) || n < 1 || n > max)
+			throw new HttpError(400, `El máximo de ${what} debe estar entre 1 y ${max}.`);
+		return n;
+	};
+	const c = {
+		tanks: count(v.tanks, 10, 'tanques'),
+		healers: count(v.healers, 15, 'sanadores'),
+		distinctTanks: v.distinctTanks === true,
+	};
+	return c.tanks || c.healers || c.distinctTanks ? c : null;
+}
+// The template's roles with the call-up's limits, and the roles whose classes may not repeat.
+export function applyComposition(roles, c) {
+	if (!c) return { roles, distinct: [] };
+	const out = roles.map((r) =>
+		r.icon === TANK && c.tanks
+			? { ...r, limit: c.tanks }
+			: r.icon === HEALER && c.healers
+				? { ...r, limit: c.healers }
+				: r,
+	);
+	return {
+		roles: out,
+		distinct: c.distinctTanks ? out.filter((r) => r.icon === TANK).map((r) => r.name) : [],
+	};
+}
+const distinctRoles = (doc) => doc.distinctRoles || [];
+// Why a sign-up may not take a place in this role: the role is full, or one of its classes
+// is already there and the role asks for different classes. Null when it may.
+export function signupBlock(doc, userId, className, specName) {
+	const cls = classOf(doc, className);
+	if (!cls || cls.type === 'default') return null;
+	const role = (cls.specs || []).find((s) => s.name === specName)?.roleName || '',
+		r = doc.roles.find((x) => x.name === role);
+	if (!r) return null;
+	const others = (doc.signUps || []).filter(
+		(s) =>
+			s.userId !== userId &&
+			s.status === 'primary' &&
+			s.roleName === role &&
+			classOf(doc, s.className)?.type !== 'default',
+	);
+	if (r.limit && others.length >= r.limit)
+		return `Ya no quedan plazas de **${r.name}** (${others.length}/${r.limit}). Puedes apuntarte con otra especialización o como suplente.`;
+	if (distinctRoles(doc).includes(role) && others.some((s) => s.className === cls.name))
+		return `Ya hay un **${cls.name}** como ${r.name.toLowerCase()} y en esta convocatoria tienen que ser de clases distintas. Puedes apuntarte con otra especialización o como suplente.`;
+	return null;
+}
+
+// Places go in order of arrival: over the event, class or role limit (or a class repeated
+// in a role that asks for different ones), a sign-up waits in the queue and moves up by
+// itself when someone leaves.
 export function settle(doc) {
 	const limit = Number(doc.advancedSettings?.limit) || Infinity,
+		distinct = distinctRoles(doc),
 		perRole = {},
+		perRoleClass = {},
 		perClass = {};
 	let total = 0;
 	for (const signup of ordered(doc)) {
@@ -354,11 +416,13 @@ export function settle(doc) {
 			fits =
 				total < limit &&
 				(perRole[role] || 0) < roleLimit &&
-				(perClass[signup.className] || 0) < classLimit;
+				(perClass[signup.className] || 0) < classLimit &&
+				!(distinct.includes(role) && perRoleClass[`${role}|${signup.className}`]);
 		target.status = fits ? 'primary' : 'queued';
 		if (fits) {
 			total++;
 			perRole[role] = (perRole[role] || 0) + 1;
+			perRoleClass[`${role}|${signup.className}`] = 1;
 			perClass[signup.className] = (perClass[signup.className] || 0) + 1;
 		}
 	}
@@ -372,6 +436,9 @@ export function applySignup(doc, { userId, name, className, specName }) {
 		wasPlaced = previous && classOf(doc, previous.className)?.type !== 'default';
 	if (cls.type !== 'default' && cls.specs?.length && !spec)
 		throw new HttpError(400, 'Elige una especialización de la plantilla.');
+	// A full role (or a repeated class where they must differ) is refused, not queued.
+	const blocked = signupBlock(doc, userId, cls.name, spec?.name || '');
+	if (blocked) throw new HttpError(409, blocked);
 	const signup = {
 		id: previous?.id ?? String(doc.nextSignup++),
 		userId,
@@ -486,6 +553,10 @@ export function renderMessage(doc, eventId, emojis, origin, closed = false, leve
 		})
 		.join('  ·  ');
 	if (roleLine) lines.push(roleLine);
+	if (distinctRoles(doc).length)
+		lines.push(
+			`-# ${distinctRoles(doc).map(plain).join(', ')}: de clases distintas (no se repite clase).`,
+		);
 	if (all.some(known))
 		lines.push(
 			`-# Al lado de cada nombre, su nivel (se actualiza cada ${LEVELS_EVERY_MS / 3600000} horas)`,
@@ -739,7 +810,11 @@ export function botProvider(db, env, transport = fetch) {
 					closeMinutes: config.closeMinutes,
 				},
 				classes: config.classes,
-				roles: config.roles,
+				...(() => {
+					// The composition chosen when creating it: tank and healer limits.
+					const { roles, distinct } = applyComposition(config.roles, payload.composition);
+					return { roles, ...(distinct.length ? { distinctRoles: distinct } : {}) };
+				})(),
 				look: lookOf(config),
 				...(minLevel(payload.minLevel) ? { minLevel: minLevel(payload.minLevel) } : {}),
 				signUps: [],
@@ -877,7 +952,11 @@ export function applyTemplate(db, config) {
 	for (const row of rows) {
 		const doc = JSON.parse(row.data);
 		doc.classes = config.classes;
-		doc.roles = config.roles;
+		// The call-up keeps its own tank and healer limits (its composition).
+		doc.roles = config.roles.map((r) => {
+			const own = doc.roles?.find((x) => x.name === r.name)?.limit;
+			return own ? { ...r, limit: own } : r;
+		});
 		doc.look = lookOf(config);
 		doc.advancedSettings.closeMinutes = config.closeMinutes;
 		saveDoc(db, row.event_id, doc, true);

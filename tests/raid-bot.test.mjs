@@ -1053,13 +1053,16 @@ test('«/grupo»: a raid leader chooses between the groups forum and the raids c
 		assert.match(plain, /paso 1 de 5/);
 		assert.match(review.body.data.content, new RegExp(`Revisa tu grupo[\\s\\S]*<#${group}>`));
 
-		// A raid leader gets a sixth step with both channels.
+		// A raid leader gets a sixth step with both channels, and a seventh for the composition.
 		const [first, where] = await upTo(ids.raid_leader);
-		assert.match(first, /paso 1 de 6/);
-		assert.match(where.body.data.content, /paso 6 de 6[\s\S]*¿Dónde se publica\?/);
+		assert.match(first, /paso 1 de 7/);
+		assert.match(where.body.data.content, /paso 6 de 7[\s\S]*¿Dónde se publica\?/);
 		const labels = where.body.data.components[0].components.map((b) => b.label);
 		assert.deepEqual(labels, ['🧭 Foro de grupos', '📅 Convocatorias']);
-		const raidReview = await press(ids.raid_leader, where, '📅 Convocatorias');
+		const comp = await press(ids.raid_leader, where, '📅 Convocatorias');
+		assert.match(comp.body.data.content, /paso 7 de 7[\s\S]*¿Composición\?/);
+		const raidReview = await pick(ids.raid_leader, comp, ['23d']);
+		assert.match(raidReview.body.data.content, /🛡️ 2 tanques de clases distintas · 3 sanadores/);
 		assert.match(
 			raidReview.body.data.content,
 			new RegExp(`<#${env.RAID_HELPER_CHANNEL_ID}> como convocatoria oficial`),
@@ -1073,13 +1076,14 @@ test('«/grupo»: a raid leader chooses between the groups forum and the raids c
 		assert.equal(event.channel_id, env.RAID_HELPER_CHANNEL_ID);
 		assert.equal(event.category, 'Oficial');
 		assert.equal(event.capacity, 40);
-		assert.ok(
-			f.discord.calls.some(
-				(c) =>
-					c.method === 'POST' &&
-					c.path.endsWith(`/channels/${env.RAID_HELPER_CHANNEL_ID}/messages`),
-			),
+		const sent = f.discord.calls.find(
+			(c) =>
+				c.method === 'POST' && c.path.endsWith(`/channels/${env.RAID_HELPER_CHANNEL_ID}/messages`),
 		);
+		// The message shows the limits and that tanks must differ.
+		assert.match(sent.body.embeds[0].description, /Tanque \*\*0\/2\*\*/);
+		assert.match(sent.body.embeds[0].description, /Sanador \*\*0\/3\*\*/);
+		assert.match(sent.body.embeds[0].description, /Tanque: de clases distintas/);
 
 		// A raider cannot reach the raids channel by replaying a raid leader's button.
 		const forged = await dm(ids.member, {
@@ -1090,4 +1094,57 @@ test('«/grupo»: a raid leader chooses between the groups forum and the raids c
 	} finally {
 		await f.close();
 	}
+});
+
+test('composition: full tank and healer roles and repeated tank classes are refused', async () => {
+	const { defaultConfig, applyComposition, applySignup, composition, settle } =
+		await import('../src/raid-bot.mjs');
+	const config = defaultConfig();
+	const c = composition({ tanks: 2, healers: 2, distinctTanks: true });
+	const { roles, distinct } = applyComposition(config.roles, c);
+	assert.deepEqual(distinct, ['Tanque']);
+	const doc = settle({
+		advancedSettings: { limit: 10 },
+		classes: config.classes,
+		roles,
+		distinctRoles: distinct,
+		signUps: [],
+		nextSignup: 1,
+	});
+	const tankSpec = (cls) =>
+		config.classes.find((x) => x.name === cls).specs.find((s) => s.roleName === 'Tanque').name;
+	const healSpec = (cls) =>
+		config.classes.find((x) => x.name === cls).specs.find((s) => s.roleName === 'Sanador').name;
+	const sign = (userId, className, specName) => {
+		applySignup(doc, { userId, name: userId, className, specName });
+		settle(doc);
+	};
+	sign('u1', 'Paladín', tankSpec('Paladín'));
+	// A second paladin tank: refused, the tanks must be of different classes.
+	assert.throws(() => sign('u2', 'Paladín', tankSpec('Paladín')), /clases distintas/);
+	sign('u2', 'Guerrero', tankSpec('Guerrero'));
+	// Two tanks: the role is full.
+	assert.throws(
+		() => sign('u3', 'Druida', tankSpec('Druida')),
+		/Ya no quedan plazas de \*\*Tanque\*\* \(2\/2\)/,
+	);
+	sign('u4', 'Sacerdote', healSpec('Sacerdote'));
+	sign('u5', 'Paladín', healSpec('Paladín'));
+	assert.throws(() => sign('u6', 'Druida', healSpec('Druida')), /Sanador/);
+	// DPS fill the rest; and as a bench option anyone may still sign up.
+	sign('u6', 'Mago', config.classes.find((x) => x.name === 'Mago').specs[0].name);
+	sign('u7', 'Suplente', '');
+	assert.equal(doc.signUps.length, 6);
+	// A tank changing spec keeps the place: their own sign-up does not count against them.
+	sign('u1', 'Paladín', tankSpec('Paladín'));
+	// When a tank leaves, the place opens again.
+	doc.signUps = doc.signUps.filter((s) => s.userId !== 'u2');
+	settle(doc);
+	sign('u3', 'Druida', tankSpec('Druida'));
+	assert.equal(
+		doc.signUps.filter((s) => s.roleName === 'Tanque' && s.status === 'primary').length,
+		2,
+	);
+	assert.equal(composition({}), null);
+	assert.throws(() => composition({ tanks: 50 }), /tanques/);
 });

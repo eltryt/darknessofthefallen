@@ -10,7 +10,9 @@ import {
 	botMeta,
 	botReady,
 	botState,
+	composition,
 	minLevel,
+	signupBlock,
 	signupsOpen,
 	underLevel,
 } from './raid-bot.mjs';
@@ -298,6 +300,7 @@ export function queueEvent(db, env, actor, e) {
 				leaderId: e.organizer,
 				templateId: env.RAID_HELPER_TEMPLATE_ID || 'wowforever',
 				...(e.own && e.minLevel ? { minLevel: e.minLevel } : {}),
+				...(e.own && e.composition ? { composition: e.composition } : {}),
 				title: e.title,
 				description: e.own
 					? e.description
@@ -427,6 +430,8 @@ export async function raidEventsApi(ctx) {
 			size,
 			description: own && !description && !group ? botState(db).config.description : description,
 			minLevel: own ? level : null,
+			// How many tanks and healers fit, and tanks of different classes (bot only).
+			composition: own ? composition(v.composition) : null,
 			requestId: v.requestId,
 		});
 		send(202, { id });
@@ -590,6 +595,9 @@ export async function raidEventsApi(ctx) {
 				);
 			if (!cls)
 				throw new HttpError(400, 'Selecciona una clase u opción disponible en la convocatoria.');
+			// A full tank or healer role (or a repeated tank class) is refused at once.
+			const blocked = own && signupBlock(own.doc, target, cls.name, v.specName || '');
+			if (blocked) throw new HttpError(409, blocked.replace(/\*\*/g, ''));
 			if (cls.type !== 'default') {
 				const groupRole = groupRoles[cls.name.toLowerCase()];
 				if (

@@ -81,6 +81,10 @@ export async function mountRaidEvents(host, ctx, { manage = false, mine = false 
 			'Vacío: cualquier nivel. Con un número, el bot no deja apuntarse a quien tenga el personaje por debajo (lo mira en la web, que lo actualiza desde Battle.net).',
 		public:
 			'Muestra la fecha, el tipo y las plazas en la página pública de Raids, sin nombres de jugadores ni enlace de Discord.',
+		composition:
+			'Cuántos tanques y sanadores caben como máximo; el resto de plazas son DPS. Cuando se llena un rol, el bot no deja apuntarse a más con ese rol (sí como suplente).',
+		distinctTanks:
+			'Si ya hay, por ejemplo, un paladín de tanque, el bot no deja apuntarse a otro paladín de tanque.',
 	};
 	const hint = (text) =>
 		`<span class="field-hint" tabindex="0" role="img" aria-label="Ayuda: ${esc(text)}" data-tip="${esc(text)}">?</span>`;
@@ -178,8 +182,12 @@ export async function mountRaidEvents(host, ctx, { manage = false, mine = false 
 										? /* HTML */ `<fieldset class="create-group">
 												<legend>Mensaje de Discord</legend>
 												<div class="form-grid">
-													${result.groupChannel ? field('Dónde se publica', hints.target, `<select name="target"><option value="raid">Convocatoria de raid</option><option value="group">Buscar grupo</option></select>`) : ''}${field('Nivel mínimo', hints.minLevel, `<input name="minLevel" type="number" min="1" max="60" placeholder="Cualquiera" />`)}
+													${result.groupChannel ? field('Dónde se publica', hints.target, `<select name="target"><option value="raid">Convocatoria de raid</option><option value="group">Buscar grupo</option></select>`) : ''}${field('Nivel mínimo', hints.minLevel, `<input name="minLevel" type="number" min="1" max="60" placeholder="Cualquiera" />`)}${field('Máximo de tanques', hints.composition, `<select name="tanks"><option value="">Sin límite</option>${[1, 2, 3, 4].map((n) => `<option value="${n}">${n}</option>`).join('')}</select>`)}${field('Máximo de sanadores', hints.composition, `<select name="healers"><option value="">Sin límite</option>${[1, 2, 3, 4, 5, 6, 8, 10].map((n) => `<option value="${n}">${n}</option>`).join('')}</select>`)}
 												</div>
+												<label class="create-check"
+													><input type="checkbox" name="distinctTanks" />Tanques de clases distintas
+													${hint(hints.distinctTanks)}</label
+												>
 												<label
 													>Texto de la convocatoria (vacío: el de la plantilla del bot)<textarea
 														name="description"
@@ -259,7 +267,7 @@ export async function mountRaidEvents(host, ctx, { manage = false, mine = false 
 				summary.classList.toggle('is-problem', !!problem);
 				summary.textContent =
 					problem ||
-					`Se publicará «${el.title.value.trim() || 'sin nombre'}»: ${when(start)} → ${when(end)}, hora de Madrid · ${el.capacity.value || '?'} plazas · ${el.category.value}${el.roster.value.trim() ? ' · ' + el.roster.value.trim() : ''}${el.target?.value === 'group' ? ' · en Buscar grupo' : ''}${el.minLevel?.value ? ` · solo nivel ${el.minLevel.value}+` : ''}. Inscripciones abiertas hasta el inicio.`;
+					`Se publicará «${el.title.value.trim() || 'sin nombre'}»: ${when(start)} → ${when(end)}, hora de Madrid · ${el.capacity.value || '?'} plazas · ${el.category.value}${el.roster.value.trim() ? ' · ' + el.roster.value.trim() : ''}${el.target?.value === 'group' ? ' · en Buscar grupo' : ''}${el.minLevel?.value ? ` · solo nivel ${el.minLevel.value}+` : ''}${el.tanks?.value ? ` · máx. ${el.tanks.value} ${el.tanks.value === '1' ? 'tanque' : 'tanques'}` : ''}${el.healers?.value ? ` · máx. ${el.healers.value} ${el.healers.value === '1' ? 'sanador' : 'sanadores'}` : ''}${el.distinctTanks?.checked ? ' · tanques de clases distintas' : ''}. Inscripciones abiertas hasta el inicio.`;
 				if (result.configured) submit.disabled = !!problem;
 			};
 			create.addEventListener('input', check);
@@ -276,6 +284,11 @@ export async function mountRaidEvents(host, ctx, { manage = false, mine = false 
 						...Object.fromEntries(fd),
 						capacity: Number(fd.get('capacity')),
 						public: fd.has('public'),
+						composition: {
+							tanks: Number(fd.get('tanks')) || null,
+							healers: Number(fd.get('healers')) || null,
+							distinctTanks: fd.has('distinctTanks'),
+						},
 					},
 					create,
 				);
