@@ -2,10 +2,10 @@ import { classKey, characterLink } from './roster-ui.js';
 import { ClassIcon } from './components.js';
 import { specs } from './specs.js';
 import { buffCoverage } from './raid-buffs.js';
-import { roleKind, roleLabels } from './lineup-board.js';
+import { roleKind } from './lineup-board.js';
 
 // Panel → Simulador de rosters (GM only). The guild's mains on the left and two rosters of
-// 20 on the right, filled by dragging cards or with the +1 / +2 buttons on a phone.
+// 20 on the right, filled by dragging cards or with the R1 / R2 buttons on a phone.
 // It only saves the draft: no messages, no call-ups. The same person may be in both
 // rosters; their card then says so.
 const SLOTS = 20;
@@ -117,37 +117,47 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		schedule();
 	}
 
+	const groupLabels = { tank: 'Tanques', healer: 'Sanadores', melee: 'Melee', ranged: 'Distancia' };
+	const short = (i) => `R${i + 1}`;
+
+	// One player tile. In the list of players it carries an R1 / R2 switch per roster;
+	// inside a roster it can move to the other roster or leave it.
 	function card(p, where) {
 		const k = classKey(p.class),
 			placed = placedIn(p),
 			other = where === null ? -1 : where === 0 ? 1 : 0;
-		const badges = [];
-		if (where === null)
-			placed.forEach(
-				(on, i) => on && badges.push(`<span class="lineup-flag rp-in">R${i + 1}</span>`),
+		const notes = [];
+		if (where !== null && placed[other])
+			notes.push(
+				`<span class="rp-note is-twice" title="También está en ${esc(rosters[other].name)}">También en ${short(other)}</span>`,
 			);
-		else if (placed[other])
-			badges.push(
-				`<span class="lineup-flag rp-twice" title="Esta persona también está en ${esc(rosters[other].name)}">También en ${esc(rosters[other].name)}</span>`,
-			);
-		if (p.level && p.level < 60)
-			badges.push(`<span class="lineup-flag is-muted">Nivel ${p.level}</span>`);
+		if (p.level && p.level < 60) notes.push(`<span class="rp-note">Nv ${p.level}</span>`);
 		const actions =
 			where === null
 				? rosters
 						.map(
 							(r, i) =>
-								`<button type="button" class="rp-btn" data-add="${i}" data-id="${esc(p.id)}" ${placed[i] ? 'disabled' : ''} title="Añadir a ${esc(r.name)}" aria-label="Añadir a ${esc(p.name)} a ${esc(r.name)}">+${i + 1}</button>`,
+								`<button type="button" class="rp-pick${placed[i] ? ' is-on' : ''}" data-toggle="${i}" data-id="${esc(p.id)}" aria-pressed="${placed[i]}" title="${placed[i] ? 'Quitar de' : 'Añadir a'} ${esc(r.name)}">${short(i)}</button>`,
 						)
 						.join('')
-				: `<button type="button" class="rp-btn" data-swap="${where}" data-id="${esc(p.id)}" title="Pasar a ${esc(rosters[other].name)}" aria-label="Pasar a ${esc(p.name)} a ${esc(rosters[other].name)}">⇄</button><button type="button" class="rp-btn" data-remove="${where}" data-id="${esc(p.id)}" title="Quitar de ${esc(rosters[where].name)}" aria-label="Quitar a ${esc(p.name)} de ${esc(rosters[where].name)}">✕</button>`;
-		return `<article class="lineup-card rp-card class-${k}" data-card="${esc(p.id)}" data-from="${where === null ? 'pool' : 'r' + where}">
-			<span class="lineup-handle" data-handle aria-hidden="true">⠿</span>
-			${k !== 'unknown' ? ClassIcon({ className: p.class, size: 'small' }) : '<span class="lineup-noicon">?</span>'}
-			<span class="lineup-who"><strong>${characterLink(p.id, esc(p.name))}</strong><small>${esc([specName(p) || p.class, p.display_name].filter(Boolean).join(' · '))}</small></span>
+				: `<button type="button" class="rp-icon" data-swap="${where}" data-id="${esc(p.id)}" title="Pasar a ${esc(rosters[other].name)}" aria-label="Pasar a ${esc(p.name)} a ${esc(rosters[other].name)}">⇄</button><button type="button" class="rp-icon is-remove" data-remove="${where}" data-id="${esc(p.id)}" title="Quitar de ${esc(rosters[where].name)}" aria-label="Quitar a ${esc(p.name)} de ${esc(rosters[where].name)}">✕</button>`;
+		return `<article class="rp-tile class-${k}${where === null && placed.some(Boolean) ? ' is-placed' : ''}" data-card="${esc(p.id)}" data-from="${where === null ? 'pool' : 'r' + where}">
+			<span class="rp-grip" data-handle aria-hidden="true">⠿</span>
+			<span class="rp-avatar">${k !== 'unknown' ? ClassIcon({ className: p.class, size: 'small' }) : '?'}</span>
+			<span class="rp-who"><strong>${characterLink(p.id, esc(p.name))}</strong><small>${esc(specName(p) || p.class)}${where === null && p.display_name ? ` · ${esc(p.display_name)}` : ''}</small>${notes.length ? `<span class="rp-notes">${notes.join('')}</span>` : ''}</span>
 			<span class="rp-actions">${actions}</span>
-			<span class="lineup-flags"><span class="lineup-role role-${kind(p)}">${roleLabels[kind(p)]}</span>${badges.join('')}</span>
 		</article>`;
+	}
+
+	// Players of a list grouped under Tanques / Sanadores / Melee / Distancia.
+	function grouped(list, where) {
+		return Object.keys(groupLabels)
+			.map((key) => {
+				const g = list.filter((p) => kind(p) === key);
+				if (!g.length) return '';
+				return `<div class="rp-group rp-r-${key}"><h5><span>${groupLabels[key]}</span><b>${g.length}</b></h5><div class="rp-grid">${g.map((p) => card(p, where)).join('')}</div></div>`;
+			})
+			.join('');
 	}
 
 	function summary(list) {
@@ -157,48 +167,51 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 			roles[kind(p)]++;
 			classes[p.class] = (classes[p.class] || 0) + 1;
 		}
-		const coverage = buffCoverage(
+		const raid = buffCoverage(
 			list,
 			(p) => classKey(p.class),
 			(p) => (p.spec === 'archery' ? 'marksmanship' : p.spec),
-		);
-		return `<div class="rp-summary">
-			<p class="lineup-count">${Object.entries(roleLabels)
-				.map(([key, label]) => `${label} <b>${roles[key]}</b>`)
-				.join(' · ')}</p>
+		).raid;
+		const missing = raid.filter((b) => !b.covered);
+		return `<div class="rp-stats">${Object.keys(groupLabels)
+			.map(
+				(key) => `<span class="rp-stat rp-r-${key}"><b>${roles[key]}</b>${groupLabels[key]}</span>`,
+			)
+			.join('')}</div>
 			<div class="rp-classes">${classOrder
-				.filter((c) => classes[c])
 				.map(
 					(c) =>
-						`<span class="class-${classKey(c)}" title="${esc(c)}">${ClassIcon({ className: c, size: 'small' })}<b>${classes[c]}</b></span>`,
+						`<span class="class-${classKey(c)}${classes[c] ? '' : ' is-zero'}" title="${esc(c)}: ${classes[c] || 0}">${ClassIcon({ className: c, size: 'small' })}<b>${classes[c] || 0}</b></span>`,
 				)
 				.join('')}</div>
-			<div class="rp-buffs">${coverage.raid
-				.map(
-					(b) =>
-						`<span class="buff-chip ${b.covered ? 'is-on' : 'is-off'} class-${b.classKey}" title="${esc(b.name + (b.covered ? (b.detail ? ' · ' + b.detail : ' · cubierto') : ' · falta'))}">${esc(b.name)}</span>`,
-				)
-				.join('')}</div>
-		</div>`;
+			<p class="rp-buffline ${missing.length ? 'is-missing' : 'is-ok'}">${
+				missing.length
+					? `<span>Faltan buffs:</span> ${missing.map((b) => `<span class="rp-buff class-${b.classKey}" title="${esc(b.name)}">${esc(b.name)}</span>`).join('')}`
+					: `<span>✓ Todos los buffs de banda (${raid.length})</span>`
+			}</p>`;
 	}
 
 	function rosterZone(i) {
 		const r = rosters[i],
-			list = r.ids.map((id) => players.get(id));
-		return `<section class="lineup-zone rp-roster ${list.length >= SLOTS ? 'is-full' : ''}" data-zone="r${i}">
-			<header>
+			list = r.ids.map((id) => players.get(id)),
+			free = SLOTS - list.length;
+		return `<section class="rp-roster${free <= 0 ? ' is-full' : ''}" data-zone="r${i}">
+			<header class="rp-rhead">
+				<span class="rp-tag">${short(i)}</span>
 				<label class="rp-name"><span class="visually-hidden">Nombre del roster ${i + 1}</span><input data-name="${i}" value="${esc(r.name)}" maxlength="40" /></label>
-				<span>${list.length} / ${SLOTS}</span>
+				<span class="rp-count"><b>${list.length}</b>/${SLOTS}</span>
+				<span class="rp-meter" aria-hidden="true"><span style="width:${(list.length / SLOTS) * 100}%"></span></span>
 			</header>
 			${summary(list)}
-			<div class="lineup-cards">${list.map((p) => card(p, i)).join('')}${'<span class="lineup-free">Hueco libre</span>'.repeat(Math.max(0, SLOTS - list.length))}</div>
-			<footer class="rp-foot"><button type="button" class="secondary" data-clear="${i}" ${list.length ? '' : 'disabled'}>Vaciar ${esc(r.name)}</button></footer>
+			<div class="rp-groups">${grouped(list, i)}</div>
+			<div class="rp-drop">${free > 0 ? `<b>+ ${free}</b> ${free === 1 ? 'hueco libre' : 'huecos libres'} · arrastra aquí` : 'Roster completo'}</div>
+			<footer class="rp-foot"><button type="button" class="secondary" data-clear="${i}" ${list.length ? '' : 'disabled'}>Vaciar</button></footer>
 		</section>`;
 	}
 
 	function poolList() {
-		const q = filter.text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 		const plain = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+		const q = plain(filter.text);
 		return [...players.values()]
 			.filter(
 				(p) =>
@@ -219,9 +232,9 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		const list = poolList();
 		const el = target.querySelector('[data-pool-cards]');
 		el.innerHTML = list.length
-			? list.map((p) => card(p, null)).join('')
-			: '<p class="lineup-empty">Nadie con estos filtros</p>';
-		target.querySelector('[data-pool-count]').textContent = `${list.length} / ${players.size}`;
+			? grouped(list, null)
+			: '<p class="rp-empty">Nadie con estos filtros</p>';
+		target.querySelector('[data-pool-count]').textContent = `${list.length} de ${players.size}`;
 		bindCards(el);
 	}
 
@@ -248,9 +261,13 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 	}
 
 	function bindCards(root) {
-		root
-			.querySelectorAll('[data-add]')
-			.forEach((b) => (b.onclick = () => add(Number(b.dataset.add), b.dataset.id)));
+		root.querySelectorAll('[data-toggle]').forEach((b) => {
+			b.onclick = () => {
+				const i = Number(b.dataset.toggle);
+				if (rosters[i].ids.includes(b.dataset.id)) remove(i, b.dataset.id);
+				else add(i, b.dataset.id);
+			};
+		});
 		root
 			.querySelectorAll('[data-remove]')
 			.forEach((b) => (b.onclick = () => remove(Number(b.dataset.remove), b.dataset.id)));
@@ -338,34 +355,36 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 	const classes = [...new Set([...players.values()].map((p) => p.class))].sort(
 		(a, b) => classOrder.indexOf(a) - classOrder.indexOf(b),
 	);
-	target.innerHTML = `<div class="lineup rp">
-		<div class="lineup-head">
+	target.innerHTML = `<div class="rp">
+		<header class="rp-top">
 			<div>
-				<p class="eyebrow">Solo para el GM</p>
+				<p class="eyebrow">Solo para el GM · borrador</p>
 				<h3>Simulador de rosters</h3>
-				<p>Arrastra a los jugadores a cada roster, o usa +1 y +2. Es solo un borrador: no avisa a nadie ni crea convocatorias.</p>
+				<p>Arrastra jugadores a un roster o pulsa <b>R1</b> / <b>R2</b> en su tarjeta. No avisa a nadie ni crea convocatorias.</p>
 			</div>
-			<span class="lineup-bot is-ready" data-planner-status role="status"></span>
-		</div>
-		<div class="lineup-board rp-board">
-			<section class="lineup-zone is-pool rp-pool" data-zone="pool">
-				<header><h4>Jugadores · mains</h4><span data-pool-count></span></header>
+			<span class="rp-status" data-planner-status role="status"></span>
+		</header>
+		<div class="rp-board">
+			<section class="rp-pool" data-zone="pool">
+				<header class="rp-phead"><h4>Jugadores</h4><span data-pool-count></span></header>
 				<div class="rp-filters">
-					<label><span class="visually-hidden">Buscar</span><input type="search" data-filter-text placeholder="Buscar personaje o jugador" /></label>
+					<label class="rp-search"><span class="visually-hidden">Buscar</span><input type="search" data-filter-text placeholder="Buscar personaje o jugador" /></label>
 					<div class="rp-roles" role="group" aria-label="Rol">
-						${[['all', 'Todos'], ...Object.entries(roleLabels)]
+						${[['all', 'Todos'], ...Object.entries(groupLabels)]
 							.map(
 								([k, l]) =>
-									`<button type="button" class="secondary" data-filter-role="${k}" aria-pressed="${k === 'all'}">${l}</button>`,
+									`<button type="button" class="rp-seg rp-r-${k}" data-filter-role="${k}" aria-pressed="${k === 'all'}">${l}</button>`,
 							)
 							.join('')}
 					</div>
-					<label><span class="visually-hidden">Clase</span><select data-filter-class><option value="">Todas las clases</option>${classes
-						.map((c) => `<option>${esc(c)}</option>`)
-						.join('')}</select></label>
-					<label class="rp-check"><input type="checkbox" data-filter-full /> Ocultar quien ya está en los dos</label>
+					<div class="rp-filter-row">
+						<label><span class="visually-hidden">Clase</span><select data-filter-class><option value="">Todas las clases</option>${classes
+							.map((c) => `<option>${esc(c)}</option>`)
+							.join('')}</select></label>
+						<label class="rp-check"><input type="checkbox" data-filter-full /> Ocultar los que están en los dos</label>
+					</div>
 				</div>
-				<div class="lineup-cards rp-pool-cards" data-pool-cards></div>
+				<div class="rp-pool-cards" data-pool-cards></div>
 			</section>
 			<div class="rp-rosters" data-rosters></div>
 		</div>
