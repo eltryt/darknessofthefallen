@@ -9,6 +9,7 @@ import { gmCasesApi } from './gm-cases.mjs';
 import { rosterPlannerApi } from './roster-planner.mjs';
 import { exportRecovery } from './recovery.mjs';
 import { backupApi } from './backup-api.mjs';
+import { raidsFeedApi } from './raids-feed-api.mjs';
 import { pushApi, pushReady, enqueuePush } from './push-notifications.mjs';
 import { lootRulesApi } from './loot-rules.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -419,6 +420,7 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 			}
 			// Token-authenticated, so it runs before cookie sessions and the browser-origin check.
 			if (await backupApi({ db, req, path, method, env, send, throttle })) return;
+			if (await raidsFeedApi({ db, req, path, method, env, send, throttle })) return;
 			// Signed by Discord (Ed25519), so it also runs before sessions and the origin check.
 			if (path === '/api/discord/interactions' && method === 'POST') {
 				const answer = await raidBotInteraction(db, env, req, discordFetch);

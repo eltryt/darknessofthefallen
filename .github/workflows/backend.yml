@@ -73,6 +73,19 @@ jobs:
           BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Configure the read-only raids API key when its secret is present
+        continue-on-error: true
+        shell: bash
+        run: |
+          if [ -n "$RAIDS_API_KEY" ]; then
+            node scripts/configure-raids-api.mjs
+          else
+            echo 'Raids API key not configured; /api/v1/raids stays disabled.'
+          fi
+        env:
+          RAIDS_API_KEY: ${{ secrets.RAIDS_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
       - name: Configure Battle.net sign-in when its secrets are present
         # A problem here must not block the site deploy; the profile button stays disabled.
         continue-on-error: true

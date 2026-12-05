@@ -6,6 +6,7 @@ import { openDatabase } from '../src/db.mjs';
 import { createApp } from '../src/app.mjs';
 import { issueSession } from '../src/auth.mjs';
 import { syncRaidEvents } from '../src/raid-sync.mjs';
+import { raidsFeedReady } from '../src/raids-feed-api.mjs';
 import {
 	applySignup,
 	botIcons,
@@ -219,6 +220,7 @@ async function fixture() {
 	const sync = () => syncRaidEvents(db, env, transport, { force: true });
 	return {
 		db,
+		address,
 		discord,
 		transport,
 		request,
@@ -1169,4 +1171,42 @@ test('composition: full tank and healer roles and repeated tank classes are refu
 	);
 	assert.equal(composition({}), null);
 	assert.throws(() => composition({ tanks: 50 }), /tanques/);
+});
+
+test('the read-only raids API answers only with its key and shows no Discord IDs', async () => {
+	const key = 'k'.repeat(40);
+	env.RAIDS_API_KEY = key;
+	const f = await fixture();
+	try {
+		const { id } = await published(f);
+		assert.match((await f.press(ids.member, `rs:a:${id}`)).body.data.content, /Apuntado/);
+		const get = (headers = {}, method = 'GET') =>
+			fetch(f.address + '/api/v1/raids', { method, headers });
+		// Without the secret installed the route does not exist.
+		assert.equal(raidsFeedReady({}), false);
+		assert.equal((await get()).status, 401);
+		assert.equal((await get({ Authorization: 'Bearer ' + 'x'.repeat(40) })).status, 401);
+		assert.equal((await get({ Authorization: 'Bearer ' + key }, 'POST')).status, 405);
+		const ok = await get({ 'X-API-Key': key });
+		assert.equal(ok.status, 200);
+		assert.equal(ok.headers.get('access-control-allow-origin'), '*');
+		const data = await ok.json();
+		const raid = data.raids.find((r) => r.id === id);
+		assert.equal(raid.title, 'Núcleo de Magma');
+		assert.equal(raid.state, 'Abierta');
+		assert.ok(raid.startsAt && raid.endsAt);
+		assert.deepEqual(raid.signups, [
+			{
+				character: 'Merlina',
+				class: 'Mago',
+				spec: 'Escarcha',
+				role: 'DPS distancia',
+				response: 'Confirmado',
+			},
+		]);
+		assert.doesNotMatch(JSON.stringify(data), new RegExp(ids.member));
+	} finally {
+		delete env.RAIDS_API_KEY;
+		await f.close();
+	}
 });
