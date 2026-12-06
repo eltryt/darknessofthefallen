@@ -371,11 +371,25 @@ export function applyComposition(roles, c) {
 	};
 }
 const distinctRoles = (doc) => doc.distinctRoles || [];
+// Published in the groups channel (older ones are known by their forum post).
+export const isGroupRun = (doc) => Boolean(doc.group || doc.forum);
 // Why a sign-up may not take a place in this role: the role is full, or one of its classes
 // is already there and the role asks for different classes. Null when it may.
 export function signupBlock(doc, userId, className, specName) {
 	const cls = classOf(doc, className);
 	if (!cls || cls.type === 'default') return null;
+	// A full group run takes no one else: there is no queue, only «Suplente».
+	const limit = Number(doc.advancedSettings?.limit) || 0;
+	if (isGroupRun(doc) && limit) {
+		const placed = (doc.signUps || []).filter(
+			(s) =>
+				s.userId !== userId &&
+				s.status === 'primary' &&
+				classOf(doc, s.className)?.type !== 'default',
+		).length;
+		if (placed >= limit)
+			return `El grupo está completo (${placed}/${limit}). Puedes apuntarte como **Suplente**.`;
+	}
 	const role = (cls.specs || []).find((s) => s.name === specName)?.roleName || '',
 		r = doc.roles.find((x) => x.name === role);
 	if (!r) return null;
@@ -822,6 +836,7 @@ export function botProvider(db, env, transport = fetch) {
 				})(),
 				look: lookOf(config),
 				...(minLevel(payload.minLevel) ? { minLevel: minLevel(payload.minLevel) } : {}),
+				...(group ? { group: true } : {}),
 				signUps: [],
 				nextSignup: 1,
 			});

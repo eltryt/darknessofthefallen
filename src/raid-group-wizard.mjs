@@ -34,6 +34,11 @@ export const DUNGEONS = [
 ];
 const LEVELS = [15, 20, 25, 30, 35, 40, 45, 50, 52, 54, 55, 56, 57, 58, 59, 60];
 const PLACES = [5, 10, 20, 40];
+// Lower and Upper are runs of 10 at most: whoever comes after signs up as a substitute.
+const placesFor = (s) =>
+	/Roca Negra (inferior|superior)|LBRS|UBRS/.test(titleOf(s.d))
+		? PLACES.filter((n) => n <= 10)
+		: PLACES;
 // Discord menus take 25 options: every hour from 12:00 and every half hour from 16:00 to
 // 02:00. Times before 06:00 are the small hours of that day's night.
 const HOURS = [
@@ -216,7 +221,7 @@ const askPlaces = (s) => [
 		select(
 			pack('n', s),
 			'Elige las plazas',
-			PLACES.map((n) => ({ label: `${n} jugadores`, value: String(n) })),
+			placesFor(s).map((n) => ({ label: `${n} jugadores`, value: String(n) })),
 		),
 		cancelRow(),
 	],
@@ -362,11 +367,11 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 	}
 	if (step === 'n') {
 		const places = Number(value);
-		if (!PLACES.includes(places)) return update(...askPlaces(s));
+		if (!placesFor(s).includes(places)) return update(...askPlaces(s));
 		if (s.t === 'x') return update(...askWhere({ ...s, n: places }, channel, raids));
 		return update(...summary({ ...s, n: places }, s.t === 'r' ? raids : channel));
 	}
-	if (!PLACES.includes(s.n)) return update(...askPlaces(s));
+	if (!placesFor(s).includes(s.n)) return update(...askPlaces(s));
 	if (step === 't') {
 		if (!['g', 'r'].includes(s.t)) return update(...askWhere({ ...s, t: 'x' }, channel, raids));
 		return update(...askComp(s));
@@ -388,7 +393,7 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 
 async function publish(db, env, interaction, transport, user, s, channel, now) {
 	const raid = s.t === 'r';
-	if (!PLACES.includes(s.n) || (s.l && !LEVELS.includes(s.l)))
+	if (!placesFor(s).includes(s.n) || (s.l && !LEVELS.includes(s.l)))
 		return update(...askDungeon({ t: s.t ? 'x' : '' }));
 	if (!(await isRaider(env, interaction, transport))) return update(notRaider);
 	const member = db.prepare('SELECT * FROM users WHERE id=?').get(user.id);

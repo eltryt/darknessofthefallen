@@ -530,6 +530,12 @@ test('«/grupo»: a raider builds a group run step by step in the private chat',
 		const level = await pick(hour, ['2230']);
 		assert.match(level.body.data.content, /mañana a las 22:30/);
 		const places = await pick(level, ['55']);
+		// Lower and Upper: 10 places at most.
+		assert.deepEqual(
+			places.body.data.components[0].components[0].options.map((o) => o.value),
+			['5', '10'],
+		);
+		assert.match((await pick(places, ['20'])).body.data.content, /¿Cuántas plazas\?/);
 		const review = await pick(places, ['5']);
 		assert.match(
 			review.body.data.content,
@@ -554,6 +560,10 @@ test('«/grupo»: a raider builds a group run step by step in the private chat',
 		assert.equal(event.organizer_id, ids.member);
 		assert.equal(event.category, 'Voluntaria');
 		assert.equal(event.capacity, 5);
+		const botDoc = JSON.parse(
+			f.db.prepare('SELECT data FROM raid_bot_events WHERE event_id=?').get(event.id).data,
+		);
+		assert.equal(botDoc.group, true);
 
 		// «Otra»: a form asks for the name, then the steps go on.
 		const other = await pick(start, ['o']);
@@ -1189,6 +1199,49 @@ test('composition: full tank and healer roles and repeated tank classes are refu
 	);
 	assert.equal(composition({}), null);
 	assert.throws(() => composition({ tanks: 50 }), /tanques/);
+});
+
+test('a full group run sends newcomers to «Suplente»; official raids keep their queue', () => {
+	const config = defaultConfig();
+	const mage = config.classes.find((x) => x.name === 'Mago').specs[0].name;
+	const make = (extra) =>
+		settle({
+			advancedSettings: { limit: 2 },
+			classes: config.classes,
+			roles: config.roles,
+			signUps: [],
+			nextSignup: 1,
+			...extra,
+		});
+	const sign = (doc, userId, className = 'Mago', specName = mage) => {
+		applySignup(doc, { userId, name: userId, className, specName });
+		settle(doc);
+	};
+	const group = make({ group: true });
+	sign(group, 'u1');
+	sign(group, 'u2');
+	assert.throws(() => sign(group, 'u3'), /El grupo está completo \(2\/2\)[\s\S]*Suplente/);
+	// As a substitute, no limit; and those inside may still change spec.
+	sign(group, 'u3', 'Suplente', '');
+	sign(group, 'u4', 'Suplente', '');
+	sign(group, 'u1');
+	assert.equal(group.signUps.length, 4);
+	// Someone leaves: the place is free for whoever presses «Apuntarme» first.
+	group.signUps = group.signUps.filter((s) => s.userId !== 'u2');
+	settle(group);
+	sign(group, 'u5');
+	assert.equal(group.signUps.find((s) => s.userId === 'u3').className, 'Suplente');
+	// Older group runs are known by their forum post.
+	const old = make({ forum: { state: 'open' } });
+	sign(old, 'u1');
+	sign(old, 'u2');
+	assert.throws(() => sign(old, 'u3'), /completo/);
+	// An official raid still queues.
+	const raid = make({});
+	sign(raid, 'u1');
+	sign(raid, 'u2');
+	sign(raid, 'u3');
+	assert.equal(raid.signUps.find((s) => s.userId === 'u3').status, 'queued');
 });
 
 test('the read-only raids API answers only with its key and shows no Discord IDs', async () => {
