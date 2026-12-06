@@ -34,10 +34,19 @@ export const DUNGEONS = [
 ];
 const LEVELS = [15, 20, 25, 30, 35, 40, 45, 50, 52, 54, 55, 56, 57, 58, 59, 60];
 const PLACES = [5, 10, 20, 40];
-const HOURS = Array.from({ length: 24 }, (_, i) => {
-	const h = 12 + Math.floor(i / 2);
-	return `${h}${i % 2 ? '30' : '00'}`;
-});
+// Discord menus take 25 options: every hour from 12:00 and every half hour from 16:00 to
+// 02:00. Times before 06:00 are the small hours of that day's night.
+const HOURS = [
+	'1200',
+	'1300',
+	'1400',
+	'1500',
+	...Array.from({ length: 21 }, (_, i) => {
+		const h = (16 + Math.floor(i / 2)) % 24;
+		return `${String(h).padStart(2, '0')}${i % 2 ? '30' : '00'}`;
+	}),
+];
+const smallHours = (hhmm) => Number(hhmm.slice(0, 2)) < 6;
 // Open group runs one raider may have at once.
 export const MAX_OPEN_GROUPS = 2;
 const LENGTH_MINUTES = 120;
@@ -121,12 +130,23 @@ function dayOf(offset, now = Date.now()) {
 	d.setUTCDate(d.getUTCDate() + offset);
 	return d.toISOString().slice(0, 10);
 }
-const startOf = (w, now) => {
+const madridHour = (time) =>
+	Number(
+		new Intl.DateTimeFormat('en-GB', {
+			timeZone: 'Europe/Madrid',
+			hour: '2-digit',
+			hourCycle: 'h23',
+		}).format(time),
+	);
+// «Hoy a la 01:00» is tonight, after midnight; past midnight it is the night already running.
+export const startOf = (w, now) => {
 	const [day, hhmm] = w.split('-');
-	return madridInstant(`${dayOf(Number(day), now)}T${hhmm.slice(0, 2)}:${hhmm.slice(2)}`);
+	const offset = Number(day) + (smallHours(hhmm) && !(day === '0' && madridHour(now) < 6) ? 1 : 0);
+	return madridInstant(`${dayOf(offset, now)}T${hhmm.slice(0, 2)}:${hhmm.slice(2)}`);
 };
 const dayName = (day) => (day === '0' ? 'hoy' : 'mañana');
-const clock = (hhmm) => `${hhmm.slice(0, 2)}:${hhmm.slice(2)}`;
+const clock = (hhmm) =>
+	`${hhmm.slice(0, 2)}:${hhmm.slice(2)}${smallHours(hhmm) ? ' (de madrugada)' : ''}`;
 
 function header(n, s) {
 	const done = [

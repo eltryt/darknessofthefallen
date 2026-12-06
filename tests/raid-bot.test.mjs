@@ -7,6 +7,7 @@ import { createApp } from '../src/app.mjs';
 import { issueSession } from '../src/auth.mjs';
 import { syncRaidEvents } from '../src/raid-sync.mjs';
 import { raidsFeedReady } from '../src/raids-feed-api.mjs';
+import { startOf } from '../src/raid-group-wizard.mjs';
 import {
 	applySignup,
 	botIcons,
@@ -521,6 +522,11 @@ test('«/grupo»: a raider builds a group run step by step in the private chat',
 		const tomorrow = day.body.data.components[0].components.find((b) => b.label === 'Mañana');
 		const hour = await dm(ids.member, { custom_id: tomorrow.custom_id });
 		assert.match(hour.body.data.content, /¿A qué hora\?/);
+		// Late groups too: up to 02:00, marked as the small hours.
+		const hourOptions = hour.body.data.components[0].components[0].options;
+		assert.equal(hourOptions.length, 25);
+		assert.equal(hourOptions.at(-1).label, '02:00 (de madrugada)');
+		assert.ok(hourOptions.some((o) => o.value === '0100'));
 		const level = await pick(hour, ['2230']);
 		assert.match(level.body.data.content, /mañana a las 22:30/);
 		const places = await pick(level, ['55']);
@@ -585,6 +591,18 @@ test('«/grupo»: a raider builds a group run step by step in the private chat',
 	} finally {
 		await f.close();
 	}
+});
+
+test('«/grupo»: times after midnight belong to that night', () => {
+	// Saturday 5 Dec, 23:00 in Madrid: «hoy a la 01:00» is Sunday 01:00, «mañana» Monday 01:00.
+	const evening = Date.parse('2026-12-05T22:00:00Z');
+	assert.equal(startOf('0-0100', evening), '2026-12-06T00:00:00.000Z');
+	assert.equal(startOf('1-0100', evening), '2026-12-07T00:00:00.000Z');
+	assert.equal(startOf('0-2230', evening), '2026-12-05T21:30:00.000Z');
+	// Already past midnight (00:12): «hoy a la 01:00» is the night still running.
+	const late = Date.parse('2026-12-05T23:12:00Z');
+	assert.equal(startOf('0-0100', late), '2026-12-06T00:00:00.000Z');
+	assert.equal(startOf('0-1200', late), '2026-12-06T11:00:00.000Z');
 });
 
 test('a full raid queues sign-ups and promotes them when a place frees up', async () => {
