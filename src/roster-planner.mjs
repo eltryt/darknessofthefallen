@@ -7,12 +7,15 @@ import { specs } from '../public/specs.js';
 // (planner.manage) sees it. Each roster keeps its 20 slots in order (null = empty slot).
 export const PLANNER_ROSTERS = 2;
 export const PLANNER_SLOTS = 20;
+// Each roster also keeps a bench (banquillo) of substitutes.
+export const PLANNER_BENCH = 10;
 const NAME_LENGTH = 40;
 
 const emptyPlan = () => ({
 	rosters: Array.from({ length: PLANNER_ROSTERS }, (_, i) => ({
 		name: `Roster ${i + 1}`,
 		slots: Array(PLANNER_SLOTS).fill(null),
+		bench: Array(PLANNER_BENCH).fill(null),
 	})),
 	updatedAt: null,
 });
@@ -41,6 +44,7 @@ function readPlan(db, valid) {
 		if (!s) return;
 		r.name = typeof s.name === 'string' && s.name.trim() ? s.name : r.name;
 		r.slots = r.slots.map((_, j) => (valid.has(s.slots?.[j]) ? s.slots[j] : null));
+		r.bench = r.bench.map((_, j) => (valid.has(s.bench?.[j]) ? s.bench[j] : null));
 	});
 	return plan;
 }
@@ -54,8 +58,13 @@ export function validatePlan(input, list) {
 			const name = typeof r?.name === 'string' ? r.name.trim().slice(0, NAME_LENGTH) : '';
 			if (!Array.isArray(r?.slots) || r.slots.length !== PLANNER_SLOTS)
 				throw new HttpError(400, `Cada roster tiene ${PLANNER_SLOTS} huecos.`);
+			// Plans saved before the bench existed have none: an empty bench.
+			const bench = r.bench ?? Array(PLANNER_BENCH).fill(null);
+			if (!Array.isArray(bench) || bench.length !== PLANNER_BENCH)
+				throw new HttpError(400, `Cada banquillo tiene ${PLANNER_BENCH} huecos.`);
+			// A person is once per roster, counting its bench.
 			const seen = new Set();
-			const slots = r.slots.map((id) => {
+			const check = (id) => {
 				if (id === null) return null;
 				const p = byId.get(id);
 				if (!p) throw new HttpError(400, 'Ese personaje ya no está en el roster de la web.');
@@ -63,8 +72,9 @@ export function validatePlan(input, list) {
 					throw new HttpError(400, `${p.name} está dos veces en el mismo roster.`);
 				seen.add(p.user_id);
 				return id;
-			});
-			return { name: name || `Roster ${i + 1}`, slots };
+			};
+			const slots = r.slots.map(check);
+			return { name: name || `Roster ${i + 1}`, slots, bench: bench.map(check) };
 		}),
 	};
 }

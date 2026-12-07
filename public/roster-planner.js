@@ -9,6 +9,7 @@ import { roleKind } from './lineup-board.js';
 // It only saves the draft: no messages, no call-ups. The same person may be in both
 // rosters; their card then says so.
 const SLOTS = 20;
+const BENCH = 10;
 const roleOrder = { tank: 0, healer: 1, melee: 2, ranged: 3 };
 const classOrder = [
 	'Guerrero',
@@ -89,10 +90,12 @@ export function editCharacterRole(c, { api, esc, toast }) {
 export async function mountRosterPlanner(target, { api, esc, toast }) {
 	const data = await api('/api/roster-planner');
 	const players = new Map(data.players.map((p) => [p.id, p]));
-	// Each roster is kept as a list of character ids (no gaps), sorted by role then class.
+	// Each roster keeps its starters (ids) and its bench as lists of character ids with no
+	// gaps, sorted by role then class. Zones: 'pool', 'r0'/'r1' (starters), 'b0'/'b1' (bench).
 	const rosters = data.plan.rosters.map((r) => ({
 		name: r.name,
 		ids: r.slots.filter((id) => id && players.has(id)),
+		bench: (r.bench || []).filter((id) => id && players.has(id)),
 	}));
 	const filter = { text: '', role: 'all', cls: '', hideFull: false };
 	let saving = null,
@@ -112,9 +115,19 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 				x.name.localeCompare(y.name, 'es')
 			);
 		});
-	rosters.forEach((r) => sortIds(r.ids));
-	const inRoster = (i, userId) => rosters[i].ids.some((id) => players.get(id).user_id === userId);
-	const placedIn = (p) => rosters.map((_, i) => inRoster(i, p.user_id));
+	const sortAll = () =>
+		rosters.forEach((r) => {
+			sortIds(r.ids);
+			sortIds(r.bench);
+		});
+	sortAll();
+	const zoneList = (zone) => rosters[Number(zone.slice(1))][zone[0] === 'r' ? 'ids' : 'bench'];
+	const zoneLimit = (zone) => (zone[0] === 'r' ? SLOTS : BENCH);
+	const has = (list, userId) => list.some((id) => players.get(id).user_id === userId);
+	// Where this person is in roster i: 'starter', 'bench' or null.
+	const spot = (i, userId) =>
+		has(rosters[i].ids, userId) ? 'starter' : has(rosters[i].bench, userId) ? 'bench' : null;
+	const placedIn = (p) => rosters.map((_, i) => spot(i, p.user_id));
 
 	// Saves a moment after the last change; a change during a save is sent right after it.
 	let timer = null;
@@ -135,6 +148,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 				rosters: rosters.map((r) => ({
 					name: r.name,
 					slots: Array.from({ length: SLOTS }, (_, j) => r.ids[j] ?? null),
+					bench: Array.from({ length: BENCH }, (_, j) => r.bench[j] ?? null),
 				})),
 			};
 			const res = await api('/api/roster-planner', 'PUT', body);
@@ -161,19 +175,39 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 				: 'Sin cambios todavía');
 	}
 
-	function add(i, id) {
+	// Moves a card between the list of players, the rosters and their benches.
+	function moveTo(id, from, to) {
+		if (from === to) return;
 		const p = players.get(id);
 		if (!p) return;
-		const r = rosters[i];
-		if (r.ids.includes(id)) return;
-		if (inRoster(i, p.user_id)) return toast(`${p.name} ya está en ${r.name} con otro personaje.`);
-		if (r.ids.length >= SLOTS) return toast(`${r.name} ya tiene ${SLOTS} jugadores.`);
-		r.ids.push(id);
-		sortIds(r.ids);
+		if (to !== 'pool') {
+			const i = Number(to.slice(1)),
+				r = rosters[i],
+				list = zoneList(to),
+				sameRoster = from !== 'pool' && Number(from.slice(1)) === i;
+			if (list.includes(id)) return;
+			if (!sameRoster && spot(i, p.user_id)) return toast(`${p.name} ya está en ${r.name}.`);
+			if (list.length >= zoneLimit(to))
+				return toast(
+					to[0] === 'r'
+						? `${r.name} ya tiene ${SLOTS} jugadores.`
+						: `El banquillo de ${r.name} ya tiene ${BENCH} jugadores.`,
+				);
+		}
+		if (from !== 'pool') {
+			const i = Number(from.slice(1)),
+				key = from[0] === 'r' ? 'ids' : 'bench';
+			rosters[i][key] = rosters[i][key].filter((x) => x !== id);
+		}
+		if (to !== 'pool') zoneList(to).push(id);
+		sortAll();
 		changed();
 	}
-	function remove(i, id) {
-		rosters[i].ids = rosters[i].ids.filter((x) => x !== id);
+	// Takes this person out of roster i, starters or bench.
+	function leave(i, p) {
+		const r = rosters[i];
+		r.ids = r.ids.filter((x) => players.get(x).user_id !== p.user_id);
+		r.bench = r.bench.filter((x) => players.get(x).user_id !== p.user_id);
 		changed();
 	}
 	function changed() {
@@ -184,44 +218,76 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 	const groupLabels = { tank: 'Tanques', healer: 'Sanadores', melee: 'Melee', ranged: 'Distancia' };
 	const short = (i) => `R${i + 1}`;
 
-	// One player tile. In the list of players it carries an R1 / R2 switch per roster;
-	// inside a roster it can move to the other roster or leave it.
-	function card(p, where) {
+	// One player tile. In the list of players it carries an R1 / R2 switch per roster (B1 / B2
+	// when on that bench); in a roster it moves to the bench, to the other roster or out.
+	function card(p, zone) {
 		const k = classKey(p.class),
 			placed = placedIn(p),
-			other = where === null ? -1 : where === 0 ? 1 : 0;
+			i = zone === null ? -1 : Number(zone.slice(1)),
+			other = i === 0 ? 1 : 0,
+			onBench = zone?.[0] === 'b';
 		const notes = [];
-		if (where !== null && placed[other])
+		if (zone !== null && placed[other])
 			notes.push(
-				`<span class="rp-note is-twice" title="También está en ${esc(rosters[other].name)}">También en ${short(other)}</span>`,
+				`<span class="rp-note is-twice" title="También está en ${esc(rosters[other].name)}${placed[other] === 'bench' ? ' (banquillo)' : ''}">${placed[other] === 'bench' ? `Banquillo ${short(other)}` : `También en ${short(other)}`}</span>`,
 			);
 		if (p.level && p.level < 60) notes.push(`<span class="rp-note">Nv ${p.level}</span>`);
+		const button = (attrs, label, title, cls = '') =>
+			`<button type="button" class="rp-icon${cls}" ${attrs} data-id="${esc(p.id)}" title="${esc(title)}" aria-label="${esc(title)}: ${esc(p.name)}">${label}</button>`;
 		const edit = `<button type="button" class="rp-icon" data-edit="${esc(p.id)}" title="Cambiar rol o rama" aria-label="Cambiar el rol de ${esc(p.name)}">✎</button>`;
-		const actions =
-			where === null
-				? edit +
-					rosters
-						.map(
-							(r, i) =>
-								`<button type="button" class="rp-pick${placed[i] ? ' is-on' : ''}" data-toggle="${i}" data-id="${esc(p.id)}" aria-pressed="${placed[i]}" title="${placed[i] ? 'Quitar de' : 'Añadir a'} ${esc(r.name)}">${short(i)}</button>`,
+		let actions;
+		if (zone === null)
+			actions =
+				edit +
+				rosters
+					.map((r, j) => {
+						const at = placed[j];
+						const title = at
+							? `Quitar de ${r.name}${at === 'bench' ? ' (banquillo)' : ''}`
+							: `Añadir a ${r.name}`;
+						return `<button type="button" class="rp-pick${at === 'starter' ? ' is-on' : at === 'bench' ? ' is-bench' : ''}" data-toggle="${j}" data-id="${esc(p.id)}" aria-pressed="${!!at}" title="${esc(title)}">${at === 'bench' ? `B${j + 1}` : short(j)}</button>`;
+					})
+					.join('');
+		else
+			actions =
+				edit +
+				(onBench
+					? button(
+							`data-move="r${i}" data-from="${zone}"`,
+							'⤒',
+							`Subir a titulares de ${rosters[i].name}`,
 						)
-						.join('')
-				: `${edit}<button type="button" class="rp-icon" data-swap="${where}" data-id="${esc(p.id)}" title="Pasar a ${esc(rosters[other].name)}" aria-label="Pasar a ${esc(p.name)} a ${esc(rosters[other].name)}">⇄</button><button type="button" class="rp-icon is-remove" data-remove="${where}" data-id="${esc(p.id)}" title="Quitar de ${esc(rosters[where].name)}" aria-label="Quitar a ${esc(p.name)} de ${esc(rosters[where].name)}">✕</button>`;
-		return `<article class="rp-tile class-${k}${where === null && placed.some(Boolean) ? ' is-placed' : ''}" data-card="${esc(p.id)}" data-from="${where === null ? 'pool' : 'r' + where}">
+					: button(
+							`data-move="b${i}" data-from="${zone}"`,
+							'⤓',
+							`Bajar al banquillo de ${rosters[i].name}`,
+						) +
+						button(
+							`data-move="r${other}" data-from="${zone}"`,
+							'⇄',
+							`Pasar a ${rosters[other].name}`,
+						)) +
+				button(
+					`data-move="pool" data-from="${zone}"`,
+					'✕',
+					`Quitar de ${rosters[i].name}`,
+					' is-remove',
+				);
+		return `<article class="rp-tile class-${k}${zone === null && placed.some(Boolean) ? ' is-placed' : ''}" data-card="${esc(p.id)}" data-from="${zone === null ? 'pool' : zone}">
 			<span class="rp-grip" data-handle aria-hidden="true">⠿</span>
 			<span class="rp-avatar">${k !== 'unknown' ? ClassIcon({ className: p.class, size: 'small' }) : '?'}</span>
-			<span class="rp-who"><strong>${characterLink(p.id, esc(p.name))}</strong><small>${esc(specName(p) || p.class)}${where === null && p.display_name ? ` · ${esc(p.display_name)}` : ''}</small>${notes.length ? `<span class="rp-notes">${notes.join('')}</span>` : ''}</span>
+			<span class="rp-who"><strong>${characterLink(p.id, esc(p.name))}</strong><small>${esc(specName(p) || p.class)}${zone === null && p.display_name ? ` · ${esc(p.display_name)}` : ''}</small>${notes.length ? `<span class="rp-notes">${notes.join('')}</span>` : ''}</span>
 			<span class="rp-actions">${actions}</span>
 		</article>`;
 	}
 
 	// Players of a list grouped under Tanques / Sanadores / Melee / Distancia.
-	function grouped(list, where) {
+	function grouped(list, zone) {
 		return Object.keys(groupLabels)
 			.map((key) => {
 				const g = list.filter((p) => kind(p) === key);
 				if (!g.length) return '';
-				return `<div class="rp-group rp-r-${key}"><h5><span>${groupLabels[key]}</span><b>${g.length}</b></h5><div class="rp-grid">${g.map((p) => card(p, where)).join('')}</div></div>`;
+				return `<div class="rp-group rp-r-${key}"><h5><span>${groupLabels[key]}</span><b>${g.length}</b></h5><div class="rp-grid">${g.map((p) => card(p, zone)).join('')}</div></div>`;
 			})
 			.join('');
 	}
@@ -257,6 +323,19 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 			}</p>`;
 	}
 
+	// The bench: substitutes by role, outside the 20 and the counts above.
+	function benchZone(i) {
+		const list = rosters[i].bench.map((id) => players.get(id)),
+			roles = Object.keys(groupLabels)
+				.map((key) => [key, list.filter((p) => kind(p) === key).length])
+				.filter(([, n]) => n);
+		return `<section class="rp-bench${list.length >= BENCH ? ' is-full' : ''}" data-zone="b${i}">
+			<header><h5>Banquillo</h5>${roles.map(([key, n]) => `<span class="rp-chip rp-r-${key}">${n} ${groupLabels[key]}</span>`).join('')}<span class="rp-bench-count">${list.length}/${BENCH}</span></header>
+			${list.length ? `<div class="rp-grid">${list.map((p) => card(p, `b${i}`)).join('')}</div>` : ''}
+			<div class="rp-drop is-bench">${list.length ? (list.length < BENCH ? 'Arrastra aquí más suplentes' : 'Banquillo completo') : 'Arrastra aquí a los suplentes, o pulsa ⤓ en un titular'}</div>
+		</section>`;
+	}
+
 	function rosterZone(i) {
 		const r = rosters[i],
 			list = r.ids.map((id) => players.get(id)),
@@ -269,9 +348,10 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 				<span class="rp-meter" aria-hidden="true"><span style="width:${(list.length / SLOTS) * 100}%"></span></span>
 			</header>
 			${summary(list)}
-			<div class="rp-groups">${grouped(list, i)}</div>
+			<div class="rp-groups">${grouped(list, `r${i}`)}</div>
 			<div class="rp-drop">${free > 0 ? `<b>+ ${free}</b> ${free === 1 ? 'hueco libre' : 'huecos libres'} · arrastra aquí` : 'Roster completo'}</div>
-			<footer class="rp-foot"><button type="button" class="secondary" data-clear="${i}" ${list.length ? '' : 'disabled'}>Vaciar</button></footer>
+			${benchZone(i)}
+			<footer class="rp-foot"><button type="button" class="secondary" data-clear="${i}" ${list.length || r.bench.length ? '' : 'disabled'}>Vaciar</button></footer>
 		</section>`;
 	}
 
@@ -318,8 +398,11 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		board.querySelectorAll('[data-clear]').forEach((b) => {
 			b.onclick = () => {
 				const r = rosters[Number(b.dataset.clear)];
-				if (!confirm(`¿Vaciar ${r.name}? Se quitan sus ${r.ids.length} jugadores.`)) return;
+				const n = r.ids.length + r.bench.length;
+				if (!confirm(`¿Vaciar ${r.name}? Se quitan sus ${n} jugadores, banquillo incluido.`))
+					return;
 				r.ids = [];
+				r.bench = [];
 				changed();
 			};
 		});
@@ -329,47 +412,26 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 	function bindCards(root) {
 		root.querySelectorAll('[data-toggle]').forEach((b) => {
 			b.onclick = () => {
-				const i = Number(b.dataset.toggle);
-				if (rosters[i].ids.includes(b.dataset.id)) remove(i, b.dataset.id);
-				else add(i, b.dataset.id);
+				const i = Number(b.dataset.toggle),
+					p = players.get(b.dataset.id);
+				if (spot(i, p.user_id)) leave(i, p);
+				else moveTo(p.id, 'pool', `r${i}`);
 			};
 		});
-		root
-			.querySelectorAll('[data-remove]')
-			.forEach((b) => (b.onclick = () => remove(Number(b.dataset.remove), b.dataset.id)));
+		root.querySelectorAll('[data-move]').forEach((b) => {
+			b.onclick = () => moveTo(b.dataset.id, b.dataset.from, b.dataset.move);
+		});
 		root.querySelectorAll('[data-edit]').forEach((b) => {
 			b.onclick = async () => {
 				const p = players.get(b.dataset.edit);
 				const saved = await editCharacterRole(p, { api, esc, toast });
 				if (!saved) return;
 				Object.assign(p, { role: saved.role, spec: saved.spec });
-				rosters.forEach((r) => sortIds(r.ids));
+				sortAll();
 				render();
 			};
 		});
-		root.querySelectorAll('[data-swap]').forEach((b) => {
-			b.onclick = () =>
-				moveTo(b.dataset.id, `r${b.dataset.swap}`, `r${b.dataset.swap === '0' ? 1 : 0}`);
-		});
 		root.querySelectorAll('[data-card]').forEach((el) => el.addEventListener('pointerdown', start));
-	}
-
-	// Moves a card between the list of players and the rosters.
-	function moveTo(id, from, to) {
-		if (from === to) return;
-		const p = players.get(id);
-		if (to === 'pool') return from !== 'pool' && remove(Number(from.slice(1)), id);
-		const i = Number(to.slice(1));
-		if (rosters[i].ids.includes(id)) return;
-		if (inRoster(i, p.user_id))
-			return toast(`${p.name} ya está en ${rosters[i].name} con otro personaje.`);
-		if (rosters[i].ids.length >= SLOTS)
-			return toast(`${rosters[i].name} ya tiene ${SLOTS} jugadores.`);
-		if (from !== 'pool')
-			rosters[Number(from.slice(1))].ids = rosters[Number(from.slice(1))].ids.filter(
-				(x) => x !== id,
-			);
-		add(i, id);
 	}
 
 	// Pointer-based drag as in the raid lineup: the mouse drags the whole card, touch uses
@@ -436,7 +498,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 			<div>
 				<p class="eyebrow">Solo para el GM · borrador</p>
 				<h3>Simulador de rosters</h3>
-				<p>Arrastra jugadores a un roster o pulsa <b>R1</b> / <b>R2</b> en su tarjeta. No avisa a nadie ni crea convocatorias.</p>
+				<p>Arrastra jugadores a un roster o a su banquillo, o pulsa <b>R1</b> / <b>R2</b> en su tarjeta. Todo se guarda solo y sigue ahí cuando vuelvas. No avisa a nadie ni crea convocatorias.</p>
 			</div>
 			<span class="rp-status" data-planner-status role="status"></span>
 		</header>

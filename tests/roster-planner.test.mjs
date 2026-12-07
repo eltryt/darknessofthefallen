@@ -153,3 +153,52 @@ test('the GM changes the role and spec of any member, nobody else can', async ()
 		await f.close();
 	}
 });
+
+test('each roster keeps a bench; nobody is a starter and a substitute of the same roster', async () => {
+	const f = await fixture();
+	try {
+		const slots = empty(),
+			bench = Array(10).fill(null),
+			twoBench = Array(10).fill(null);
+		slots[0] = 'a1';
+		bench[0] = 'l1';
+		twoBench[0] = 'a1';
+		const ok = await f.call('gm', 'PUT', {
+			rosters: [
+				{ name: 'A', slots, bench },
+				{ name: 'B', slots: empty(), bench: twoBench },
+			],
+		});
+		assert.equal(ok.status, 200);
+		const r = await f.call('gm');
+		assert.deepEqual(
+			r.body.plan.rosters.map((x) => [x.slots.filter(Boolean), x.bench.filter(Boolean)]),
+			[
+				[['a1'], ['l1']],
+				[[], ['a1']],
+			],
+		);
+		// Starter and substitute in the same roster, or a bench of the wrong size: refused.
+		const clash = Array(10).fill(null);
+		clash[0] = 'a1';
+		const bad = async (b) =>
+			(
+				await f.call('gm', 'PUT', {
+					rosters: [
+						{ slots, bench: b },
+						{ slots: empty(), bench: Array(10).fill(null) },
+					],
+				})
+			).status;
+		assert.equal(await bad(clash), 400);
+		assert.equal(await bad(Array(11).fill(null)), 400);
+		// A plan sent without benches (saved before they existed) still saves, benches empty.
+		const old = await f.call('gm', 'PUT', {
+			rosters: [{ slots }, { slots: empty() }],
+		});
+		assert.equal(old.status, 200);
+		assert.deepEqual(old.body.plan.rosters[0].bench, Array(10).fill(null));
+	} finally {
+		await f.close();
+	}
+});

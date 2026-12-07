@@ -12945,7 +12945,8 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 .rp-drop b {
 	color: #cdb48c;
 }
-.rp-roster.is-over .rp-drop {
+.rp-roster.is-over > .rp-drop,
+.rp-bench.is-over .rp-drop {
 	border-color: #e1bf8a;
 	background: #e1bf8a10;
 	color: #f0d7ae;
@@ -12976,8 +12977,12 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 		max-height: 55vh;
 	}
 }
+.rp-roster .rp-bench .rp-grid {
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 135px), 1fr));
+}
 @media (hover: none), (max-width: 600px) {
-	.rp-roster .rp-grid {
+	.rp-roster .rp-grid,
+	.rp-roster .rp-bench .rp-grid {
 		grid-template-columns: minmax(0, 1fr);
 	}
 }
@@ -13132,4 +13137,63 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 	display: flex;
 	justify-content: flex-end;
 	gap: 8px;
+}
+/* Simulador de rosters: each roster's bench (banquillo), under its 20 starters. */
+.rp-bench {
+	margin: 14px 14px 0;
+	padding: 10px 10px 12px;
+	border: 1px solid #ffffff14;
+	border-radius: 11px;
+	background: repeating-linear-gradient(135deg, #ffffff05 0 8px, transparent 8px 16px), #0f0e11;
+	transition:
+		border-color 0.15s ease,
+		box-shadow 0.15s ease;
+}
+.rp-bench.is-over {
+	border-color: #e1bf8a;
+	box-shadow: 0 0 0 3px #e1bf8a33;
+}
+.rp-bench > header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 8px;
+}
+.rp-bench h5 {
+	margin: 0 4px 0 2px;
+	font:
+		700 11px/1 system-ui,
+		sans-serif;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: #cdb48c;
+}
+.rp-chip {
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--rp-role) 16%, transparent);
+	font-size: 11px;
+	color: var(--rp-role);
+}
+.rp-bench-count {
+	margin-left: auto;
+	font-size: 12px;
+	color: #8f877c;
+}
+.rp-bench .rp-tile {
+	opacity: 0.88;
+}
+.rp-bench .rp-tile:hover {
+	opacity: 1;
+}
+.rp-bench .rp-drop {
+	margin: 8px 0 0;
+	padding: 10px;
+	font-size: 12px;
+}
+.rp-pick.is-bench {
+	border-color: #d9a54a;
+	background: #d9a54a22;
+	color: #f0cf8a;
 }
