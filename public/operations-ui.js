@@ -6,6 +6,7 @@ import { rosterCards, characterLink } from './roster-ui.js';
 import { mountAttendanceSheet } from './attendance-sheet.js';
 import { mountWishlistAdmin } from './wishlist-rules-ui.js';
 import { mountLootDistribution } from './loot-distribute.js';
+import { editCharacterRole } from './roster-planner.js';
 const rankLabel = (rank) =>
 	({
 		visitor: 'Visitante',
@@ -966,6 +967,7 @@ export async function operationTab(tab, el, ctx) {
 							rankLabel,
 							editable: permitted('roster.manage'),
 							sheetLinks: permitted('armory.read'),
+							roleEdit: permitted('character.role'),
 						}),
 				},
 			);
@@ -976,7 +978,14 @@ export async function operationTab(tab, el, ctx) {
 				el.querySelector('#roster-role').dispatchEvent(new Event('change'));
 			};
 		});
-		el.querySelector('#roster-table').addEventListener('click', (event) => {
+		el.querySelector('#roster-table').addEventListener('click', async (event) => {
+			// GM: change the role and spec in a small window, then reload the roster.
+			const roleButton = event.target.closest('[data-roster-role-edit]');
+			if (roleButton) {
+				const c = rows.find((r) => r.id === roleButton.dataset.rosterRoleEdit);
+				if (c && (await editCharacterRole(c, ctx))) await refresh();
+				return;
+			}
 			const button = event.target.closest('[data-roster-edit]');
 			if (!button) return;
 			const picker = el.querySelector('[data-manual-pick]');

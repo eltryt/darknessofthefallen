@@ -1,4 +1,6 @@
-import { HttpError } from './domain.mjs';
+import { HttpError, classKeys, combatRoles } from './domain.mjs';
+import { audit } from './database-core.mjs';
+import { specs } from '../public/specs.js';
 
 // Panel → Simulador de rosters: the GM drafts two 20-player rosters from the guild's mains.
 // A scratch plan only: it never messages anyone, never creates call-ups and only the GM
@@ -67,7 +69,38 @@ export function validatePlan(input, list) {
 	};
 }
 
+// The GM corrects the role and spec of any member's character (e.g. a paladin who signed
+// up as healer but tanks for the guild). The owner can still edit it from their profile.
+export function changeRole(db, actor, id, input) {
+	const c = db.prepare('SELECT * FROM characters WHERE id=? AND archived_at IS NULL').get(id);
+	if (!c) throw new HttpError(404, 'Personaje no encontrado.');
+	if (!combatRoles.includes(input?.role)) throw new HttpError(400, 'Rol no válido.');
+	const spec = typeof input.spec === 'string' ? input.spec : '';
+	if (spec && !Object.hasOwn(specs[classKeys[c.class]] || {}, spec))
+		throw new HttpError(400, `Esa rama no es de ${c.class}.`);
+	if (c.role === input.role && (c.spec || '') === spec) return c;
+	db.prepare('UPDATE characters SET role=?,spec=?,updated_at=? WHERE id=?').run(
+		input.role,
+		spec,
+		new Date().toISOString(),
+		id,
+	);
+	audit(db, actor.id, 'character.role', id, {
+		name: c.name,
+		before: { role: c.role, spec: c.spec },
+		after: { role: input.role, spec },
+	});
+	return { ...c, role: input.role, spec };
+}
+
 export async function rosterPlannerApi({ db, path, method, user, body, send, requirePermission }) {
+	const role = /^\/api\/roster\/([^/]+)\/role$/.exec(path);
+	if (role && method === 'PATCH') {
+		requirePermission('character.role');
+		const c = changeRole(db, user, decodeURIComponent(role[1]), await body());
+		send(200, { id: c.id, role: c.role, spec: c.spec });
+		return true;
+	}
 	if (path !== '/api/roster-planner') return false;
 	if (method === 'GET') {
 		requirePermission('planner.manage');

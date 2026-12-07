@@ -12995,3 +12995,141 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 		transition: none;
 	}
 }
+/* Simulador y Panel → Roster: the GM changes a character's spec and role. */
+.rp-pool [data-edit] {
+	width: 26px;
+	height: 26px;
+}
+@media (hover: hover) {
+	.rp-pool [data-edit] {
+		opacity: 0;
+		transition: opacity 0.12s ease;
+	}
+	.rp-pool .rp-tile:hover [data-edit],
+	.rp-pool [data-edit]:focus-visible {
+		opacity: 1;
+	}
+}
+.panel-role-edit {
+	min-height: 26px;
+	margin-left: 6px;
+	padding: 2px 10px;
+	font-size: 12px;
+}
+.rp-dialog {
+	width: min(440px, calc(100vw - 24px));
+	padding: 0;
+	border: 1px solid #ffffff1f;
+	border-radius: 14px;
+	background: linear-gradient(180deg, #1c191e, #121014);
+	color: #f3e6cf;
+	box-shadow: 0 30px 80px #000c;
+}
+.rp-dialog::backdrop {
+	background: #000a;
+	backdrop-filter: blur(3px);
+}
+.rp-dialog-box {
+	display: grid;
+	gap: 14px;
+	padding: 18px;
+}
+.rp-dialog-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+.rp-dialog-head .rp-avatar {
+	width: 42px;
+	height: 42px;
+}
+.rp-dialog-head .rp-avatar img {
+	width: 36px;
+	height: 36px;
+}
+.rp-dialog-box h4 {
+	margin: 0;
+	font:
+		400 22px Georgia,
+		serif;
+	color: var(--class-color, #f0d7ae);
+}
+.rp-dialog-head small {
+	color: #8f877c;
+}
+.rp-dialog-box .eyebrow {
+	margin: 0;
+}
+.rp-specs {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.rp-specs legend,
+.rp-role-select {
+	margin-bottom: 6px;
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: #b9b0a3;
+}
+.rp-specs label {
+	position: relative;
+	cursor: pointer;
+}
+.rp-specs input {
+	position: absolute;
+	opacity: 0;
+}
+.rp-specs label span {
+	display: grid;
+	gap: 2px;
+	padding: 10px 12px;
+	border: 1px solid #ffffff1f;
+	border-radius: 10px;
+	background: #0e0d10;
+	transition:
+		border-color 0.12s ease,
+		background 0.12s ease;
+}
+.rp-specs label span small {
+	font-size: 11px;
+	color: #8f877c;
+}
+.rp-specs label:hover span {
+	border-color: #a68a5b;
+}
+.rp-specs input:checked + span {
+	border-color: #e1bf8a;
+	background: #e1bf8a1c;
+	box-shadow: 0 0 0 2px #e1bf8a33;
+}
+.rp-specs input:focus-visible + span {
+	outline: 2px solid #e1bf8a;
+	outline-offset: 2px;
+}
+.rp-role-select {
+	display: grid;
+	gap: 6px;
+}
+.rp-role-select select {
+	min-height: 38px;
+	border-radius: 8px;
+	text-transform: none;
+	letter-spacing: 0;
+	font-weight: 400;
+}
+.rp-dialog-note {
+	margin: 0;
+	font-size: 12px;
+	color: #8f877c;
+}
+.rp-dialog-foot {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}

@@ -7,6 +7,7 @@ const actions = {
 	'system.usage': 'Consumo de lecturas de la base de datos',
 	'character.created': 'Creó un personaje',
 	'character.updated': 'Editó un personaje',
+	'character.role': 'Cambió el rol de un personaje',
 	'character.main': 'Cambió su personaje principal',
 	'application.created': 'Nueva candidatura',
 	'application.updated': 'Revisó una candidatura',

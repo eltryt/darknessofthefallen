@@ -22,6 +22,70 @@ const classOrder = [
 	'Druida',
 ];
 
+const combatRoles = ['Tanque', 'Sanador', 'DPS melee', 'DPS distancia'];
+
+// GM only: corrects a character's spec and role. Picking a spec also picks its usual role;
+// the role can still be changed (e.g. a feral druid who tanks). Resolves with the saved
+// { role, spec }, or null if the dialog is closed without saving.
+export function editCharacterRole(c, { api, esc, toast }) {
+	const list = Object.entries(specs[classKey(c.class)] || {});
+	const dialog = document.createElement('dialog');
+	dialog.className = 'rp-dialog';
+	dialog.setAttribute('aria-label', `Cambiar el rol de ${c.name}`);
+	dialog.innerHTML = `<form method="dialog" class="rp-dialog-box">
+		<div class="rp-dialog-head class-${classKey(c.class)}">
+			<span class="rp-avatar">${ClassIcon({ className: c.class, size: 'small' })}</span>
+			<div><p class="eyebrow">Cambiar rol</p><h4>${esc(c.name)}</h4><small>${esc(c.class)}${c.display_name ? ` · ${esc(c.display_name)}` : ''}</small></div>
+		</div>
+		${
+			list.length
+				? `<fieldset class="rp-specs"><legend>Rama</legend>${list
+						.map(
+							([key, s]) =>
+								`<label><input type="radio" name="spec" value="${esc(key)}" data-category="${esc(s.category)}" ${c.spec === key ? 'checked' : ''} /><span><b>${esc(s.name)}</b><small>${esc(s.category)}</small></span></label>`,
+						)
+						.join('')}</fieldset>`
+				: ''
+		}
+		<label class="rp-role-select">Rol en la hermandad<select name="role">${combatRoles
+			.map((r) => `<option ${r === c.role ? 'selected' : ''}>${r}</option>`)
+			.join('')}</select></label>
+		<p class="rp-dialog-note">El jugador puede volver a cambiarlo desde su perfil.</p>
+		<div class="rp-dialog-foot"><button type="button" class="secondary" value="cancel" data-cancel>Cancelar</button><button type="submit" value="save">Guardar</button></div>
+	</form>`;
+	document.body.append(dialog);
+	const form = dialog.querySelector('form');
+	form.querySelectorAll('input[name=spec]').forEach((input) => {
+		input.onchange = () => (form.role.value = input.dataset.category);
+	});
+	return new Promise((resolve) => {
+		let result = null;
+		dialog.querySelector('[data-cancel]').onclick = () => dialog.close();
+		form.onsubmit = async (e) => {
+			e.preventDefault();
+			const body = {
+				role: form.role.value,
+				spec: form.querySelector('input[name=spec]:checked')?.value || '',
+			};
+			const button = form.querySelector('[type=submit]');
+			button.disabled = true;
+			try {
+				result = await api(`/api/roster/${encodeURIComponent(c.id)}/role`, 'PATCH', body);
+				toast(`${c.name}: ${result.role}`);
+				dialog.close();
+			} catch (err) {
+				toast(err.message);
+				button.disabled = false;
+			}
+		};
+		dialog.onclose = () => {
+			dialog.remove();
+			resolve(result);
+		};
+		dialog.showModal();
+	});
+}
+
 export async function mountRosterPlanner(target, { api, esc, toast }) {
 	const data = await api('/api/roster-planner');
 	const players = new Map(data.players.map((p) => [p.id, p]));
@@ -132,15 +196,17 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 				`<span class="rp-note is-twice" title="También está en ${esc(rosters[other].name)}">También en ${short(other)}</span>`,
 			);
 		if (p.level && p.level < 60) notes.push(`<span class="rp-note">Nv ${p.level}</span>`);
+		const edit = `<button type="button" class="rp-icon" data-edit="${esc(p.id)}" title="Cambiar rol o rama" aria-label="Cambiar el rol de ${esc(p.name)}">✎</button>`;
 		const actions =
 			where === null
-				? rosters
+				? edit +
+					rosters
 						.map(
 							(r, i) =>
 								`<button type="button" class="rp-pick${placed[i] ? ' is-on' : ''}" data-toggle="${i}" data-id="${esc(p.id)}" aria-pressed="${placed[i]}" title="${placed[i] ? 'Quitar de' : 'Añadir a'} ${esc(r.name)}">${short(i)}</button>`,
 						)
 						.join('')
-				: `<button type="button" class="rp-icon" data-swap="${where}" data-id="${esc(p.id)}" title="Pasar a ${esc(rosters[other].name)}" aria-label="Pasar a ${esc(p.name)} a ${esc(rosters[other].name)}">⇄</button><button type="button" class="rp-icon is-remove" data-remove="${where}" data-id="${esc(p.id)}" title="Quitar de ${esc(rosters[where].name)}" aria-label="Quitar a ${esc(p.name)} de ${esc(rosters[where].name)}">✕</button>`;
+				: `${edit}<button type="button" class="rp-icon" data-swap="${where}" data-id="${esc(p.id)}" title="Pasar a ${esc(rosters[other].name)}" aria-label="Pasar a ${esc(p.name)} a ${esc(rosters[other].name)}">⇄</button><button type="button" class="rp-icon is-remove" data-remove="${where}" data-id="${esc(p.id)}" title="Quitar de ${esc(rosters[where].name)}" aria-label="Quitar a ${esc(p.name)} de ${esc(rosters[where].name)}">✕</button>`;
 		return `<article class="rp-tile class-${k}${where === null && placed.some(Boolean) ? ' is-placed' : ''}" data-card="${esc(p.id)}" data-from="${where === null ? 'pool' : 'r' + where}">
 			<span class="rp-grip" data-handle aria-hidden="true">⠿</span>
 			<span class="rp-avatar">${k !== 'unknown' ? ClassIcon({ className: p.class, size: 'small' }) : '?'}</span>
@@ -271,6 +337,16 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		root
 			.querySelectorAll('[data-remove]')
 			.forEach((b) => (b.onclick = () => remove(Number(b.dataset.remove), b.dataset.id)));
+		root.querySelectorAll('[data-edit]').forEach((b) => {
+			b.onclick = async () => {
+				const p = players.get(b.dataset.edit);
+				const saved = await editCharacterRole(p, { api, esc, toast });
+				if (!saved) return;
+				Object.assign(p, { role: saved.role, spec: saved.spec });
+				rosters.forEach((r) => sortIds(r.ids));
+				render();
+			};
+		});
 		root.querySelectorAll('[data-swap]').forEach((b) => {
 			b.onclick = () =>
 				moveTo(b.dataset.id, `r${b.dataset.swap}`, `r${b.dataset.swap === '0' ? 1 : 0}`);

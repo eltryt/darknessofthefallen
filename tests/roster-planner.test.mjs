@@ -27,9 +27,9 @@ async function fixture() {
 		('v1','vis','Visitante','Pícaro','DPS melee',1,'2026-12-01');`);
 	const server = createServer(createApp(db, { APP_ORIGIN: ORIGIN }));
 	await new Promise((r) => server.listen(0, '127.0.0.1', r));
-	const call = async (who, method = 'GET', value) => {
+	const call = async (who, method = 'GET', value, path = '/api/roster-planner') => {
 		const s = sessions[who];
-		const r = await fetch(`http://127.0.0.1:${server.address().port}/api/roster-planner`, {
+		const r = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
 			method,
 			headers: {
 				Origin: ORIGIN,
@@ -124,6 +124,31 @@ test('characters archived after saving leave an empty slot', async () => {
 		f.db.prepare("UPDATE characters SET archived_at='2026-12-02' WHERE id='l1'").run();
 		const r = await f.call('gm');
 		assert.deepEqual(r.body.plan.rosters[0].slots.filter(Boolean), ['a1']);
+	} finally {
+		await f.close();
+	}
+});
+
+test('the GM changes the role and spec of any member, nobody else can', async () => {
+	const f = await fixture();
+	const role = (who, value) => f.call(who, 'PATCH', value, '/api/roster/l1/role');
+	try {
+		assert.equal((await role('off', { role: 'Tanque', spec: 'protection' })).status, 403);
+		assert.equal((await role('leo', { role: 'Tanque', spec: 'protection' })).status, 403);
+		assert.equal((await role('gm', { role: 'Tanque', spec: 'feral' })).status, 400);
+		assert.equal((await role('gm', { role: 'Bardo', spec: '' })).status, 400);
+		const r = await role('gm', { role: 'Tanque', spec: 'protection' });
+		assert.equal(r.status, 200);
+		assert.deepEqual(
+			{ ...f.db.prepare("SELECT role,spec FROM characters WHERE id='l1'").get() },
+			{ role: 'Tanque', spec: 'protection' },
+		);
+		const log = f.db.prepare("SELECT action,actor_id FROM audit WHERE target='l1'").get();
+		assert.equal(log.action, 'character.role');
+		assert.equal(
+			(await f.call('gm', 'PATCH', { role: 'Tanque' }, '/api/roster/nadie/role')).status,
+			404,
+		);
 	} finally {
 		await f.close();
 	}
