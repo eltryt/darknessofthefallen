@@ -41,6 +41,7 @@ import raidRemindersSchema from '../migrations/028_raid_reminders.sql';
 import raidBotLevelsSchema from '../migrations/029_raid_bot_levels.sql';
 import rosterPlannerSchema from '../migrations/030_roster_planner.sql';
 import { botReady, deliverBotRenders, nextBotRenderAt } from './raid-bot.mjs';
+import { departuresReady, nextDeparturesAt, syncDiscordDepartures } from './discord-departures.mjs';
 import { deliverRouletteDMs, nextRouletteDMAt } from './roulette.mjs';
 import { deliverPush, nextPushAt, pushReady } from './push-notifications.mjs';
 import { deliverCallups, dmReady, nextCallupAt } from './raid-lineup.mjs';
@@ -258,6 +259,8 @@ export class Guild extends DurableObject {
 			const due = nextBattlenetSyncAt(this.db);
 			if (due !== null) await this.arm(Math.max(Date.now() + 60000, due));
 		}
+		if (departuresReady(this.env))
+			await this.arm(Math.max(Date.now() + 60000, nextDeparturesAt(this.db)));
 		if (this.env.RECRUITMENT_NOTIFICATIONS_ENABLED !== 'true') return;
 		const webhook = this.env.DISCORD_RECRUITMENT_WEBHOOK;
 		if (!webhook || !/^https:\/\/discord\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(webhook)) return;
@@ -301,6 +304,7 @@ export class Guild extends DurableObject {
 				);
 			}
 			if (battlenetReady(this.env)) check('battlenet', nextBattlenetSyncAt(this.db));
+			if (departuresReady(this.env)) check('departures', nextDeparturesAt(this.db));
 		} catch (e) {
 			due.push('error ' + (e?.message || e));
 		}
@@ -335,6 +339,7 @@ export class Guild extends DurableObject {
 			['callups', () => deliverCallups(this.db, { ...this.env, APP_ORIGIN: origin || '' })],
 			['roulette-dm', () => deliverRouletteDMs(this.db, { ...this.env, APP_ORIGIN: origin || '' })],
 			['battlenet', () => syncBattlenet(this.db, this.env)],
+			['departures', () => syncDiscordDepartures(this.db, this.env)],
 		];
 		this.usage.alarms++;
 		for (const [name, step] of steps) {

@@ -25,7 +25,6 @@ import {
 	characterInput,
 	armoryInput,
 	armoryValues,
-	publicCharacter,
 	attendanceMetrics,
 	classKeys,
 } from './domain.mjs';
@@ -33,6 +32,7 @@ import { isValidSpecForClass } from '../public/specs.js';
 import { armoryApi } from './armory.mjs';
 import { achievementsApi, publicGuildAchievements } from './achievements.mjs';
 import { journeyApi } from './journey.mjs';
+import { publicRoster, raiderListUsers } from './raider-list.mjs';
 import { pvpBoardApi } from './pvp-board.mjs';
 import { progressEditApi } from './progress-edit.mjs';
 import { rouletteApi } from './roulette.mjs';
@@ -448,13 +448,9 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 			if (path === '/api/public' && method === 'GET')
 				return send(200, {
 					settings: s,
-					characters: db
-						.prepare(
-							'SELECT id,name,surname,class,role FROM characters WHERE archived_at IS NULL ORDER BY name',
-						)
-						.all()
-						// The id links to the armory sheet, which asks to sign in first.
-						.map((c) => ({ id: c.id, ...publicCharacter(c) })),
+					// Players of the «Lista de Raiders», each main with its alts folded under it.
+					// The id links to the armory sheet, which asks to sign in first.
+					characters: publicRoster(db),
 					progress: publicProgress(db),
 					guildAchievements: publicGuildAchievements(db),
 					raids: db
@@ -951,13 +947,16 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 			}
 			if (path === '/api/roster' && method === 'GET') {
 				requirePermission('roster.read');
+				const list = raiderListUsers(db);
 				return send(
 					200,
 					db
 						.prepare(
 							'SELECT c.*,u.display_name,u.rank FROM characters c JOIN users u ON u.id=c.user_id WHERE c.archived_at IS NULL ORDER BY c.is_main DESC,c.name',
 						)
-						.all(),
+						.all()
+						// in_list: the player answered the «Lista de Raiders» (everyone if it does not exist).
+						.map((c) => ({ ...c, in_list: !list || list.has(c.user_id) })),
 				);
 			}
 			if (path === '/api/applications' && method === 'POST') {

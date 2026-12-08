@@ -866,8 +866,18 @@ export async function operationTab(tab, el, ctx) {
 	}
 	if (tab === 'roster') {
 		const rows = await api('/api/roster'),
-			mains = rows.filter((r) => r.is_main),
+			listed = rows.filter((r) => r.in_list !== false),
+			mains = listed.filter((r) => r.is_main),
 			t = data.settings.rosterTargets;
+		// Each player's lead character: the main, or the first one if none is marked.
+		const leads = new Set(),
+			seen = new Set();
+		for (const r of [...rows].sort((a, b) => b.is_main - a.is_main))
+			if (!seen.has(r.user_id)) {
+				seen.add(r.user_id);
+				leads.add(r.id);
+			}
+		const altsOf = (row) => rows.filter((r) => r.user_id === row.user_id && r.id !== row.id);
 		el.innerHTML = /* HTML */ `<div class="grid">
 				${[
 					['Tanques', 'Tanque', t.tanks],
@@ -886,13 +896,19 @@ export async function operationTab(tab, el, ctx) {
 					.join('')}
 			</div>
 			<p class="notice">
-				Composición por Mains registrados, no por inscripciones. La disponibilidad se muestra tal
-				como la indica cada miembro.
+				Se ven los apuntados a la Lista de Raiders, cada uno con su main y los alters plegados. La
+				composición cuenta sus mains. Quien sale del Discord se archiva solo cada día.
 			</p>
 			<div class="filters">
 				<label
-					>Tipo<select id="roster-main">
+					>Jugadores<select id="roster-list">
+						<option value="1">Lista de Raiders</option>
 						<option value="">Todos</option>
+					</select></label
+				><label
+					>Tipo<select id="roster-main">
+						<option value="fold">Mains (alters plegados)</option>
+						<option value="">Todos sueltos</option>
 						<option value="1">Main</option>
 						<option value="0">Alter</option>
 					</select></label
@@ -922,12 +938,13 @@ export async function operationTab(tab, el, ctx) {
 				/></label>
 			</div>
 			<div class="roster-quick-filters" role="group" aria-label="Filtrar por rol">
-				${['', 'Tanque', 'Sanador', 'DPS melee', 'DPS distancia'].map((role) => `<button type="button" class="secondary" data-roster-role="${esc(role)}" aria-pressed="${!role}">${esc(role || 'Todos')} <span>${rows.filter((r) => !role || r.role === role).length}</span></button>`).join('')}
+				${['', 'Tanque', 'Sanador', 'DPS melee', 'DPS distancia'].map((role) => `<button type="button" class="secondary" data-roster-role="${esc(role)}" aria-pressed="${!role}">${esc(role || 'Todos')} <span>${mains.filter((r) => !role || r.role === role).length}</span></button>`).join('')}
 			</div>
 			<div id="roster-table"></div>`;
 		const filter = () => {
 			const initialQuery = el.querySelector('#roster-table [data-search]')?.value || '';
-			const main = el.querySelector('#roster-main').value,
+			const onList = el.querySelector('#roster-list').value,
+				main = el.querySelector('#roster-main').value,
 				role = el.querySelector('#roster-role').value,
 				rank = el.querySelector('#roster-rank').value,
 				klass = el.querySelector('#roster-class').value,
@@ -940,7 +957,8 @@ export async function operationTab(tab, el, ctx) {
 				['Personaje', 'Clase / rol', 'Main / Alter', 'Disponibilidad', 'Miembro / rango'],
 				rows.filter(
 					(r) =>
-						(!main || String(r.is_main) === main) &&
+						(!onList || r.in_list !== false) &&
+						(main === 'fold' ? leads.has(r.id) : !main || String(r.is_main) === main) &&
 						(!role || r.role === role) &&
 						(!rank || r.rank === rank) &&
 						(!klass || r.class === klass) &&
@@ -968,6 +986,7 @@ export async function operationTab(tab, el, ctx) {
 							editable: permitted('roster.manage'),
 							sheetLinks: permitted('armory.read'),
 							roleEdit: permitted('character.role'),
+							altsOf: main === 'fold' ? altsOf : null,
 						}),
 				},
 			);

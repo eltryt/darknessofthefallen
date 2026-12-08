@@ -176,7 +176,8 @@ async function runJob(db, env, provider, job) {
 				409,
 				'La convocatoria cambió en Discord. Revisa los cambios antes de volver a editar.',
 			);
-	} else {
+	} else if (!(job.kind === 'remove_signup' && job.actor_id === 'system')) {
+		// The daily check of who left Discord removes their sign-ups as «system».
 		if (
 			!can(actor, 'community.read') ||
 			restricted(current) ||

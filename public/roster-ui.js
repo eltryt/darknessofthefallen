@@ -35,6 +35,7 @@ export function rosterCards(
 		editable = false,
 		sheetLinks = false,
 		roleEdit = false,
+		altsOf = null,
 	} = {},
 ) {
 	const roleOrder = ['Tanque', 'Sanador', 'DPS melee', 'DPS distancia'];
@@ -51,6 +52,18 @@ export function rosterCards(
 			? `<span class="roster-alt-of">Alter de <b>${esc(mains.get(row.user_id) || row.display_name || '—')}</b>${mains.has(row.user_id) && row.display_name ? ' · ' + esc(row.display_name) : ''}</span>`
 			: '';
 
+	// Folded view: the main's card lists the player's alts, each linking to its sheet.
+	const foldedAlts = (row) => {
+		const alts = altsOf ? altsOf(row) : [];
+		return alts.length
+			? `<div class="roster-alts"><span>Alters</span><ul>${alts.map((a) => `<li class="class-${classKey(a.class)}">${ClassIcon({ className: a.class, size: 'small' })}${characterLink(a.id, esc(a.name))}<small>${esc(a.class)} · ${esc(a.role)}</small>${roleEdit ? `<button type="button" class="roster-alt-role" data-roster-role-edit="${esc(a.id)}">Cambiar rol</button>` : ''}</li>`).join('')}</ul></div>`
+			: '';
+	};
+	const altBadge = (row) => {
+		const n = altsOf ? altsOf(row).length : 0;
+		return n ? `<span class="roster-alt-count">+${n} ${n === 1 ? 'alter' : 'alters'}</span>` : '';
+	};
+
 	return /* HTML */ `<div class="roster-board">
 		${roles
 			.map((role) => {
@@ -64,7 +77,7 @@ export function rosterCards(
 						${members
 							.map((row) => {
 								const identity = `<span class="class-emblem" aria-hidden="true">${row.spec ? ClassWithSpecIcon({ className: row.class, specId: row.spec }) : ClassIcon({ className: row.class })}</span><span class="roster-player-info"><strong class="class-name">${characterLink(row.id, esc(row.name) + (privateDetails && row.surname ? ' ' + esc(row.surname) : ''))}</strong><span>${esc(row.class)}${privateDetails ? ' · ' + esc(rankLabel(row.rank)) : ''}</span>${altOf(row)}</span>`;
-								return `<li class="roster-player class-${classKey(row.class)}">${privateDetails ? `<details class="roster-profile"><summary>${identity}<span class="roster-main-badge">${row.is_main ? 'Main' : 'Alter'}</span><span class="roster-expand" aria-hidden="true">⌄</span></summary><div class="roster-profile-body"><dl><dt>Jugador</dt><dd>${esc(row.display_name || row.name)}</dd><dt>Disponibilidad</dt><dd>${esc(row.availability || 'Por confirmar')}</dd>${row.pvp_rank != null ? `<dt>PvP</dt><dd>${esc(pvpRankText(row))}${row.honorable_kills != null ? ` · ${esc(row.honorable_kills.toLocaleString('es-ES'))} muertes con honor` : ''}</dd>` : ''}<dt>Registro</dt><dd>${row.source === 'staff' ? 'Manual · sin cuenta web' : 'Cuenta de Discord'}</dd></dl>${sheetLinks ? `<a class="button secondary" href="/armeria?personaje=${encodeURIComponent(row.id)}">Ficha de armería</a>` : ''}${roleEdit ? `<button type="button" class="secondary" data-roster-role-edit="${esc(row.id)}">Cambiar rol</button>` : ''}${editable ? `<button type="button" class="secondary" data-roster-edit="${esc(row.id)}">Editar personaje</button>` : ''}</div></details>` : `<div class="roster-public-identity">${identity}</div>`}</li>`;
+								return `<li class="roster-player class-${classKey(row.class)}">${privateDetails ? `<details class="roster-profile"><summary>${identity}${altBadge(row)}<span class="roster-main-badge">${row.is_main ? 'Main' : 'Alter'}</span><span class="roster-expand" aria-hidden="true">⌄</span></summary><div class="roster-profile-body"><dl><dt>Jugador</dt><dd>${esc(row.display_name || row.name)}</dd><dt>Disponibilidad</dt><dd>${esc(row.availability || 'Por confirmar')}</dd>${row.pvp_rank != null ? `<dt>PvP</dt><dd>${esc(pvpRankText(row))}${row.honorable_kills != null ? ` · ${esc(row.honorable_kills.toLocaleString('es-ES'))} muertes con honor` : ''}</dd>` : ''}<dt>Registro</dt><dd>${row.source === 'staff' ? 'Manual · sin cuenta web' : 'Cuenta de Discord'}</dd></dl>${foldedAlts(row)}${sheetLinks ? `<a class="button secondary" href="/armeria?personaje=${encodeURIComponent(row.id)}">Ficha de armería</a>` : ''}${roleEdit ? `<button type="button" class="secondary" data-roster-role-edit="${esc(row.id)}">Cambiar rol</button>` : ''}${editable ? `<button type="button" class="secondary" data-roster-edit="${esc(row.id)}">Editar personaje</button>` : ''}</div></details>` : `<div class="roster-public-identity">${identity}</div>`}</li>`;
 							})
 							.join('')}
 					</ul>

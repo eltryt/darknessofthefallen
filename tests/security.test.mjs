@@ -145,7 +145,7 @@ test('all six roles are checked against server endpoints and direct panel URLs',
 		await f.close();
 	}
 });
-test('public roster contains exactly id name class and role; never internal metadata', async () => {
+test('public roster contains exactly id name class role and alts; never internal metadata', async () => {
 	const f = await fixture();
 	try {
 		await f.request('/api/characters', 'member', 'POST', {
@@ -157,7 +157,16 @@ test('public roster contains exactly id name class and role; never internal meta
 		});
 		const r = await f.request('/api/public');
 		// The id only links to the armory sheet, which needs a signed-in account.
-		assert.deepEqual(Object.keys(r.body.characters[0]).sort(), ['class', 'id', 'name', 'role']);
+		// Each player's alts are folded under the main, with the same public fields.
+		assert.deepEqual(Object.keys(r.body.characters[0]).sort(), [
+			'alts',
+			'class',
+			'id',
+			'name',
+			'role',
+		]);
+		for (const alt of r.body.characters.flatMap((c) => c.alts))
+			assert.deepEqual(Object.keys(alt).sort(), ['class', 'id', 'name', 'role']);
 		assert.ok(!JSON.stringify(r.body).includes('SECRET'));
 	} finally {
 		await f.close();

@@ -1,9 +1,9 @@
 import { ClassIcon } from './components.js';
 import { classKey, characterHref } from './roster-ui.js';
 
-// Public roster: the guild's composition at a glance (roles and classes, each a filter),
-// a search box and every character as a card in its class colour, grouped by role.
-// Public data only: name, class and role.
+// Public roster: the players of the «Lista de Raiders» at a glance (roles and classes of
+// their mains, each a filter), a search box and one card per player in the main's class
+// colour, grouped by role, with the alts folded under it. Public data only: name, class, role.
 const roles = [
 	['Tanque', 'Tanques', 'role_tank'],
 	['Sanador', 'Sanadores', 'role_healer'],
@@ -26,21 +26,32 @@ export function mountRosterBoard(host, characters, { esc }) {
 	const total = characters.length;
 	const pct = (n) => (total ? Math.round((n / total) * 100) : 0);
 
+	const alts = (c) => c.alts || [];
 	function card(c) {
-		return `<li><a class="rb-card class-${classKey(c.class)}" href="${characterHref(c.id)}">${ClassIcon({ className: c.class })}<span class="rb-name"><strong>${esc(c.name)}</strong><small>${esc(c.class)}</small></span></a></li>`;
+		const folded = alts(c).length
+			? `<details class="rb-alts"><summary>${alts(c).length} ${alts(c).length === 1 ? 'alter' : 'alters'}</summary><ul>${alts(
+					c,
+				)
+					.map(
+						(a) =>
+							`<li><a class="class-${classKey(a.class)}" href="${characterHref(a.id)}">${ClassIcon({ className: a.class, size: 'small' })}<span>${esc(a.name)}</span><small>${esc(a.class)}</small></a></li>`,
+					)
+					.join('')}</ul></details>`
+			: '';
+		return `<li><a class="rb-card class-${classKey(c.class)}" href="${characterHref(c.id)}">${ClassIcon({ className: c.class })}<span class="rb-name"><strong>${esc(c.name)}</strong><small>${esc(c.class)}</small></span></a>${folded}</li>`;
 	}
 	function list() {
 		const q = normal(state.q.trim());
 		const rows = characters.filter(
 			(c) =>
-				(!q || normal(c.name).includes(q)) &&
+				(!q || [c, ...alts(c)].some((x) => normal(x.name).includes(q))) &&
 				(!state.cls || c.class === state.cls) &&
 				(!state.role || c.role === state.role),
 		);
 		host.querySelector('[data-count]').textContent =
 			rows.length === total
-				? `${total} ${total === 1 ? 'personaje' : 'personajes'}`
-				: `${rows.length} de ${total} personajes`;
+				? `${total} ${total === 1 ? 'jugador' : 'jugadores'}`
+				: `${rows.length} de ${total} jugadores`;
 		host.querySelector('[data-clear]').hidden = !(state.q || state.cls || state.role);
 		const groups = roles
 			.map(([role, label, icon]) => [label, icon, rows.filter((c) => c.role === role)])
@@ -59,8 +70,8 @@ export function mountRosterBoard(host, characters, { esc }) {
 					)
 					.join('')
 			: total
-				? '<div class="empty"><h3>No encontramos personajes con esos filtros</h3><p>Prueba otra clase o rol, o quita los filtros.</p></div>'
-				: '<div class="empty"><h3>El roster está por abrirse</h3><p>Los personajes aparecerán cuando los miembros los registren. Aquí verás su nombre, clase y rol.</p></div>';
+				? '<div class="empty"><h3>No encontramos jugadores con esos filtros</h3><p>Prueba otra clase o rol, o quita los filtros.</p></div>'
+				: '<div class="empty"><h3>El roster está por abrirse</h3><p>Aquí aparecerán los apuntados a la Lista de Raiders, con su personaje principal y sus alters.</p></div>';
 		host
 			.querySelectorAll('[data-role]')
 			.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.role === state.role)));
@@ -71,7 +82,7 @@ export function mountRosterBoard(host, characters, { esc }) {
 
 	host.innerHTML = /* HTML */ `<div class="rb">
 		<section class="rb-stats" aria-label="Composición de la hermandad">
-			<div class="rb-total"><strong>${total}</strong><small>Personajes</small></div>
+			<div class="rb-total"><strong>${total}</strong><small>Raiders</small></div>
 			${roles
 				.map(([role, label, icon]) => {
 					const n = characters.filter((c) => c.role === role).length;

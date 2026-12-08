@@ -12388,6 +12388,65 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 	color: var(--muted);
 	font-size: 12px;
 }
+.rb-cards > li {
+	display: grid;
+	align-content: start;
+	gap: 4px;
+}
+/* A player's alts, folded under the main's card. */
+.rb-alts summary {
+	width: fit-content;
+	padding: 2px 10px;
+	border-radius: 999px;
+	color: var(--muted);
+	font-size: 12px;
+	cursor: pointer;
+	list-style: none;
+}
+.rb-alts summary::-webkit-details-marker {
+	display: none;
+}
+.rb-alts summary::before {
+	content: '▸ ';
+}
+.rb-alts[open] summary::before {
+	content: '▾ ';
+}
+.rb-alts summary:hover {
+	color: #e9e1d4;
+}
+.rb-alts ul {
+	display: grid;
+	gap: 2px;
+	margin: 2px 0 0 12px;
+	padding: 0 0 0 10px;
+	border-left: 1px solid #ffffff1a;
+	list-style: none;
+}
+.rb-alts a {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 3px 6px;
+	border-radius: 8px;
+	color: var(--class-color, #e9e1d4);
+	font-size: 13px;
+	text-decoration: none;
+}
+.rb-alts a:hover,
+.rb-alts a:focus-visible {
+	background: #ffffff0d;
+}
+.rb-alts a img {
+	width: 20px;
+	height: 20px;
+	border-radius: 5px;
+}
+.rb-alts small {
+	margin-left: auto;
+	color: var(--muted);
+	font-size: 11px;
+}
 @media (max-width: 800px) {
 	.rb-stats {
 		grid-template-columns: 1fr 1fr;
@@ -13196,4 +13255,67 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 	border-color: #d9a54a;
 	background: #d9a54a22;
 	color: #f0cf8a;
+}
+/* Panel → Roster, folded view: how many alts a main has, and the list inside its card. */
+.roster-alt-count {
+	flex: 0 0 auto;
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: #ffffff0f;
+	color: var(--muted);
+	font-size: 11px;
+	white-space: nowrap;
+}
+.roster-alts {
+	display: grid;
+	gap: 4px;
+	margin-top: 10px;
+	padding-top: 8px;
+	border-top: 1px solid #ffffff12;
+}
+.roster-alts > span {
+	color: var(--muted);
+	font-size: 11px;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+.roster-alts ul {
+	display: grid;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.roster-alts li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	color: var(--class-color, inherit);
+	font-size: 13px;
+}
+.roster-alts li img {
+	width: 20px;
+	height: 20px;
+	border-radius: 5px;
+}
+.roster-alts li small {
+	color: var(--muted);
+}
+.roster-alts .roster-alt-role {
+	display: inline-block;
+	flex: 0 0 auto;
+	width: auto;
+	min-height: 0;
+	margin: 0 0 0 auto;
+	padding: 2px 8px;
+	border: 1px solid #ffffff1f;
+	border-radius: 6px;
+	background: none;
+	color: var(--muted);
+	font-size: 11px;
+	cursor: pointer;
+}
+.roster-alts .roster-alt-role:hover {
+	color: #fff;
 }
