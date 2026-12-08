@@ -1287,9 +1287,19 @@ test('«/grupo»: the raid of 10 comes ready-made and the call-up shows what the
 	try {
 		const connected = await f.request('/api/raid-bot/connect', 'officer', 'POST', {});
 		const group = '1550997172982382999';
+		const ten = '1550997172982383010';
 		f.discord.members[ids.member] = [RAIDER_ROLE];
-		const config = { ...connected.body.config, enabled: true, groupChannelId: group };
+		const config = {
+			...connected.body.config,
+			enabled: true,
+			groupChannelId: group,
+			raid10ChannelId: ten,
+		};
 		assert.equal((await f.request('/api/raid-bot', 'officer', 'PUT', { config })).status, 200);
+		assert.equal(
+			(await f.request('/api/raid-bot/connect', 'officer', 'POST', {})).body.report.raid10Channel,
+			'ok',
+		);
 		const dm = (data, type = 3) => f.interact({ type, user: { id: ids.member }, data });
 		const pick = (answer, values) =>
 			dm({ custom_id: answer.body.data.components[0].components[0].custom_id, values });
@@ -1321,12 +1331,41 @@ test('«/grupo»: the raid of 10 comes ready-made and the call-up shows what the
 		);
 		assert.equal(doc.utility, true);
 		assert.equal(doc.minLevel, 60);
+		assert.equal(doc.group, true);
 		assert.equal(doc.roles.find((r) => r.name === 'Tanque').limit, 2);
 		assert.equal(doc.roles.find((r) => r.name === 'Sanador').limit, 2);
 		const post = f.discord.calls.find(
-			(c) => c.method === 'POST' && c.path.endsWith(`/channels/${group}/messages`),
+			(c) => c.method === 'POST' && c.path.endsWith(`/channels/${ten}/messages`),
 		);
 		assert.match(post.body.embeds[0].description, /🧊 Ralentizar ❌[\s\S]*Falta: ralentizar/);
+
+		// A raid leader chooses between Busco grupo 10 and the raids channel, then the review.
+		f.discord.members[ids.raid_leader] = [LEADER_ROLE];
+		const lead = (data, type = 3) => f.interact({ type, user: { id: ids.raid_leader }, data });
+		let a = await lead({ name: 'grupo' }, 2);
+		a = await lead({
+			custom_id: a.body.data.components[0].components[0].custom_id,
+			values: ['r10'],
+		});
+		assert.match(a.body.data.content, /paso 2 de 4/);
+		a = await lead({
+			custom_id: a.body.data.components[0].components.find((b) => b.label === 'Mañana').custom_id,
+		});
+		a = await lead({
+			custom_id: a.body.data.components[0].components[0].custom_id,
+			values: ['2330'],
+		});
+		assert.match(a.body.data.content, new RegExp(`paso 4 de 4[\\s\\S]*🔟 <#${ten}>`));
+		const where = a.body.data.components[0].components.map((b) => b.label);
+		assert.deepEqual(where, ['🔟 Busco grupo 10', '📅 Convocatorias']);
+		a = await lead({
+			custom_id: a.body.data.components[0].components.find((b) => b.label === '🔟 Busco grupo 10')
+				.custom_id,
+		});
+		assert.match(
+			a.body.data.content,
+			new RegExp(`Revisa tu grupo[\\s\\S]*2 tanques · 2 sanadores[\\s\\S]*<#${ten}>`),
+		);
 	} finally {
 		await f.close();
 	}

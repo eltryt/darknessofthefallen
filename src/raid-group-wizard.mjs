@@ -243,12 +243,16 @@ const askPlaces = (s) => [
 		cancelRow(),
 	],
 ];
-const askWhere = (s, groups, raids) => [
+// «ten»: the groups channel is Busco grupo 10 (a raid of 10 with that channel set).
+const askWhere = (s, groups, raids, ten = false) => [
 	header(isRaid10(s) ? 4 : 6, s) +
-		`¿Dónde se publica?\n🧭 <#${groups}>: grupos de la comunidad.\n📅 <#${raids}>: convocatorias de raid de la hermandad.`,
+		(ten
+			? `¿Dónde se publica?\n🔟 <#${groups}>: grupos de la raid de 10.`
+			: `¿Dónde se publica?\n🧭 <#${groups}>: grupos de la comunidad.`) +
+		`\n📅 <#${raids}>: convocatorias de raid de la hermandad.`,
 	[
 		row(
-			button(pack('t', { ...s, t: 'g' }), '🧭 Foro de grupos', 1),
+			button(pack('t', { ...s, t: 'g' }), ten ? '🔟 Busco grupo 10' : '🧭 Foro de grupos', 1),
 			button(pack('t', { ...s, t: 'r' }), '📅 Convocatorias', 1),
 		),
 		cancelRow(),
@@ -376,6 +380,9 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 		return update(...askDay({ ...s, d: value }));
 	}
 	if (!titleOf(s.d)) return update(...askDungeon(restart));
+	// The raid of 10 goes to Busco grupo 10 when that channel is set; the rest to Buscar grupo.
+	const raid10 = botState(db).config.raid10ChannelId,
+		groups = isRaid10(s) && /^\d{17,20}$/.test(raid10 || '') ? raid10 : channel;
 	if (step === 'a') return update(...askHour(s, now));
 	if (step === 'h') {
 		if (!HOURS.includes(value)) return update(...askHour(s, now));
@@ -383,8 +390,8 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 		// The raid of 10 comes with its level and places: next, where or the review.
 		if (isRaid10(s)) {
 			const ready = { ...timed, l: 60, n: 10 };
-			if (s.t) return update(...askWhere({ ...ready, t: 'x' }, channel, raids));
-			return update(...summary(ready, channel));
+			if (s.t) return update(...askWhere({ ...ready, t: 'x' }, groups, raids, groups !== channel));
+			return update(...summary(ready, groups));
 		}
 		return update(...askLevel(timed));
 	}
@@ -397,26 +404,29 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 	if (step === 'n') {
 		const places = Number(value);
 		if (!placesFor(s).includes(places)) return update(...askPlaces(s));
-		if (s.t === 'x') return update(...askWhere({ ...s, n: places }, channel, raids));
-		return update(...summary({ ...s, n: places }, s.t === 'r' ? raids : channel));
+		if (s.t === 'x')
+			return update(...askWhere({ ...s, n: places }, groups, raids, groups !== channel));
+		return update(...summary({ ...s, n: places }, s.t === 'r' ? raids : groups));
 	}
 	if (!placesFor(s).includes(s.n)) return update(...askPlaces(s));
 	if (step === 't') {
-		if (!['g', 'r'].includes(s.t)) return update(...askWhere({ ...s, t: 'x' }, channel, raids));
-		if (isRaid10(s)) return update(...summary(s, s.t === 'r' ? raids : channel));
+		if (!['g', 'r'].includes(s.t))
+			return update(...askWhere({ ...s, t: 'x' }, groups, raids, groups !== channel));
+		if (isRaid10(s)) return update(...summary(s, s.t === 'r' ? raids : groups));
 		return update(...askComp(s));
 	}
 	if (step === 'c') {
-		if (!['g', 'r'].includes(s.t)) return update(...askWhere({ ...s, t: 'x' }, channel, raids));
+		if (!['g', 'r'].includes(s.t))
+			return update(...askWhere({ ...s, t: 'x' }, groups, raids, groups !== channel));
 		if (!compLabel(value)) return update(...askComp(s));
-		return update(...summary({ ...s, c: value }, s.t === 'r' ? raids : channel));
+		return update(...summary({ ...s, c: value }, s.t === 'r' ? raids : groups));
 	}
 	if (step === 'p') {
 		// The raids channel only for raid leaders and officers, checked again on publishing.
 		if (s.t === 'r' && !(await chooses())) return update(notRaider);
-		if (s.t === 'x') return update(...askWhere(s, channel, raids));
+		if (s.t === 'x') return update(...askWhere(s, groups, raids, groups !== channel));
 		if (s.t && !s.c && !isRaid10(s)) return update(...askComp(s));
-		return publish(db, env, interaction, transport, user, s, s.t === 'r' ? raids : channel, now);
+		return publish(db, env, interaction, transport, user, s, s.t === 'r' ? raids : groups, now);
 	}
 	return update('Acción no reconocida.');
 }

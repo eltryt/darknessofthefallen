@@ -11,6 +11,7 @@ import {
 	botProvider,
 	botReady,
 	botState,
+	groupChannels,
 } from './raid-bot.mjs';
 const stamp = () => new Date().toISOString();
 const snowflake = (value) => /^\d{17,20}$/.test(String(value || ''));
@@ -147,10 +148,10 @@ async function runJob(db, env, provider, job) {
 	const payload = JSON.parse(job.payload),
 		actor = db.prepare('SELECT * FROM users WHERE id=?').get(job.actor_id);
 	if (job.kind === 'create') {
-		// Raiders publish their own group runs («/grupo») in the Buscar grupo channel.
+		// Raiders publish their own group runs («/grupo») in Buscar grupo or Busco grupo 10.
 		const groupRun =
 			row.provider === 'bot' &&
-			row.channel_id === botState(db).config.groupChannelId &&
+			groupChannels(botState(db).config).includes(row.channel_id) &&
 			row.organizer_id === actor?.id &&
 			can(actor, 'community.read');
 		if (!groupRun && (!can(actor, 'attendance.manage') || !canManageEvent(actor, row)))

@@ -43,6 +43,8 @@ export function defaultConfig() {
 		channelId: '',
 		// Channel of the group runs (Buscar grupo), chosen per event when creating it.
 		groupChannelId: '',
+		// Channel of the raids of 10 (Busco grupo 10): «/grupo» publishes them there.
+		raid10ChannelId: '',
 		// A new group run is announced here, calling these roles.
 		groupNoticeChannelId: '',
 		groupNoticeRoles: [],
@@ -177,6 +179,7 @@ export function cleanConfig(v) {
 		enabled: v.enabled === true,
 		channelId: id(v.channelId, 'canal'),
 		groupChannelId: id(v.groupChannelId, 'canal de grupos'),
+		raid10ChannelId: id(v.raid10ChannelId, 'canal de la raid de 10'),
 		groupNoticeChannelId: id(v.groupNoticeChannelId, 'canal del aviso de grupos'),
 		groupNoticeRoles: [
 			...new Set(
@@ -413,6 +416,9 @@ export function applyComposition(roles, c) {
 const distinctRoles = (doc) => doc.distinctRoles || [];
 // Published in the groups channel (older ones are known by their forum post).
 export const isGroupRun = (doc) => Boolean(doc.group || doc.forum);
+// The channels of group runs: Buscar grupo and, if set, Busco grupo 10.
+export const groupChannels = (config) =>
+	[config.groupChannelId, config.raid10ChannelId].filter(snowflake);
 // Why a sign-up may not take a place in this role: the role is full, or one of its classes
 // is already there and the role asks for different classes. Null when it may.
 export function signupBlock(doc, userId, className, specName) {
@@ -850,7 +856,7 @@ export function botProvider(db, env, transport = fetch) {
 					.get(eventId),
 				// The channel was chosen when the event was created (raids or group runs).
 				channel = snowflake(event?.channel_id) ? event.channel_id : botChannel(config, env),
-				group = channel === config.groupChannelId && channel !== botChannel(config, env);
+				group = groupChannels(config).includes(channel) && channel !== botChannel(config, env);
 			if (!snowflake(channel))
 				throw new HttpError(409, 'Falta indicar el canal de Discord de las convocatorias.');
 			let forum = null;
@@ -1281,6 +1287,23 @@ export async function connectBot(db, env, { transport = fetch, readAsset }) {
 			}
 		} catch (e) {
 			report.groupChannel = botError(e);
+		}
+	// Busco grupo 10: the bot may publish there too (and write in its posts if it is a forum).
+	const raid10 = botState(db).config.raid10ChannelId;
+	if (snowflake(raid10))
+		try {
+			const me = await botRest(env, transport, 'GET', '/users/@me');
+			const info = await botRest(env, transport, 'GET', `/channels/${raid10}`);
+			await botRest(env, transport, 'PUT', `/channels/${raid10}/permissions/${me.id}`, {
+				type: 1,
+				allow: String(
+					BigInt(CHANNEL_PERMISSIONS) + BigInt(info?.type === FORUM ? SEND_IN_THREADS : 0),
+				),
+				deny: '0',
+			});
+			report.raid10Channel = 'ok';
+		} catch (e) {
+			report.raid10Channel = botError(e);
 		}
 	// Where new group runs are announced: the bot may write there, and the roles it calls
 	// must be mentionable (otherwise Discord shows the name without notifying anyone).
