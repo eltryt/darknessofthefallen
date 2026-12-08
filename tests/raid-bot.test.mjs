@@ -1281,3 +1281,90 @@ test('the read-only raids API answers only with its key and shows no Discord IDs
 		await f.close();
 	}
 });
+
+test('«/grupo»: the raid of 10 comes ready-made and the call-up shows what the group covers', async () => {
+	const f = await fixture();
+	try {
+		const connected = await f.request('/api/raid-bot/connect', 'officer', 'POST', {});
+		const group = '1550997172982382999';
+		f.discord.members[ids.member] = [RAIDER_ROLE];
+		const config = { ...connected.body.config, enabled: true, groupChannelId: group };
+		assert.equal((await f.request('/api/raid-bot', 'officer', 'PUT', { config })).status, 200);
+		const dm = (data, type = 3) => f.interact({ type, user: { id: ids.member }, data });
+		const pick = (answer, values) =>
+			dm({ custom_id: answer.body.data.components[0].components[0].custom_id, values });
+		const start = await dm({ name: 'grupo' }, 2);
+		const options = start.body.data.components[0].components[0].options;
+		assert.ok(options.length <= 25);
+		assert.equal(options[0].label, '⚔️ Raid de 10 · Barrow Deeps');
+		const day = await pick(start, [options[0].value]);
+		assert.match(day.body.data.content, /paso 2 de 3[\s\S]*¿Qué día\?/);
+		const hour = await dm({
+			custom_id: day.body.data.components[0].components.find((b) => b.label === 'Mañana').custom_id,
+		});
+		// After the time, straight to the review: level 60, 10 places, 2 tanks and 2 healers.
+		const review = await pick(hour, ['2300']);
+		assert.match(
+			review.body.data.content,
+			/Revisa tu grupo[\s\S]*Raid de 10 · Barrow Deeps[\s\S]*nivel 60 o más[\s\S]*10 plazas[\s\S]*2 tanques · 2 sanadores · 6 DPS[\s\S]*ralentizar/,
+		);
+		const done = await dm({
+			custom_id: review.body.data.components[0].components.find((b) => b.label === 'Publicar')
+				.custom_id,
+		});
+		assert.match(done.body.data.content, /Publicado/);
+		await f.sync();
+		const event = f.db.prepare("SELECT * FROM raid_events WHERE title LIKE 'Raid de 10%'").get();
+		assert.equal(event.capacity, 10);
+		const doc = JSON.parse(
+			f.db.prepare('SELECT data FROM raid_bot_events WHERE event_id=?').get(event.id).data,
+		);
+		assert.equal(doc.utility, true);
+		assert.equal(doc.minLevel, 60);
+		assert.equal(doc.roles.find((r) => r.name === 'Tanque').limit, 2);
+		assert.equal(doc.roles.find((r) => r.name === 'Sanador').limit, 2);
+		const post = f.discord.calls.find(
+			(c) => c.method === 'POST' && c.path.endsWith(`/channels/${group}/messages`),
+		);
+		assert.match(post.body.embeds[0].description, /🧊 Ralentizar ❌[\s\S]*Falta: ralentizar/);
+	} finally {
+		await f.close();
+	}
+});
+
+test('raid of 10: the call-up marks slow, curses, poisons and a DPS who can heal', () => {
+	const config = defaultConfig();
+	const doc = {
+		title: 'Raid de 10',
+		startTime: 1796850000,
+		classes: config.classes,
+		roles: config.roles,
+		look: {},
+		utility: true,
+		advancedSettings: { limit: 10 },
+		signUps: [],
+		nextSignup: 1,
+	};
+	const add = (name, className, specName) =>
+		applySignup(doc, { userId: name, name, className, specName });
+	const text = () => renderMessage(settle(doc), 'e1', {}, '').embeds[0].description;
+	add('Muro', 'Guerrero', 'Protección');
+	add('Luz', 'Sacerdote', 'Sagrado');
+	// A warrior slows (Hamstring); a holy priest is a healer, not a DPS who heals.
+	assert.match(
+		text(),
+		/🧊 Ralentizar ✅ {2}· {2}🧿 Maldiciones ❌ {2}· {2}🧪 Venenos ❌ {2}· {2}💚 DPS que cura ❌/,
+	);
+	assert.match(
+		text(),
+		/Falta: maldiciones \(mago o druida\); venenos \(druida, chamán o paladín\)/,
+	);
+	add('Rayo', 'Chamán', 'Elemental');
+	add('Hielo', 'Mago', 'Escarcha');
+	assert.match(text(), /Maldiciones ✅[\s\S]*Venenos ✅[\s\S]*DPS que cura ✅/);
+	assert.doesNotMatch(text(), /Falta:/);
+	// Substitutes bring nothing until they take a place.
+	doc.signUps = doc.signUps.filter((s) => s.userId === 'Muro');
+	add('Banco', 'Suplente', '');
+	assert.match(text(), /Maldiciones ❌/);
+});

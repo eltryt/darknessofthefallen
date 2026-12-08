@@ -32,13 +32,21 @@ export const DUNGEONS = [
 	'Scholomance',
 	'Stratholme',
 ];
+// The guild's raid of 10, ready-made: level 60, 10 places, 2 tanks and 2 healers, and the
+// call-up shows whether the group can slow, remove curses and cure poisons.
+export const RAID10 = 'r10';
+const RAID10_TITLE = 'Raid de 10 · Barrow Deeps';
+const RAID10_COMP = { tanks: 2, healers: 2, utility: true };
+const isRaid10 = (s) => s.d === RAID10;
 const LEVELS = [15, 20, 25, 30, 35, 40, 45, 50, 52, 54, 55, 56, 57, 58, 59, 60];
 const PLACES = [5, 10, 20, 40];
 // Lower and Upper are runs of 10 at most: whoever comes after signs up as a substitute.
 const placesFor = (s) =>
-	/Roca Negra (inferior|superior)|LBRS|UBRS/.test(titleOf(s.d))
-		? PLACES.filter((n) => n <= 10)
-		: PLACES;
+	isRaid10(s)
+		? [10]
+		: /Roca Negra (inferior|superior)|LBRS|UBRS/.test(titleOf(s.d))
+			? PLACES.filter((n) => n <= 10)
+			: PLACES;
 // Discord menus take 25 options: every hour from 12:00 and every half hour from 16:00 to
 // 02:00. Times before 06:00 are the small hours of that day's night.
 const HOURS = [
@@ -113,7 +121,13 @@ function unpack(id) {
 	};
 }
 const titleOf = (d = '') =>
-	d.startsWith('~') ? d.slice(1) : /^\d+$/.test(d) ? DUNGEONS[Number(d)] || '' : '';
+	d === RAID10
+		? RAID10_TITLE
+		: d.startsWith('~')
+			? d.slice(1)
+			: /^\d+$/.test(d)
+				? DUNGEONS[Number(d)] || ''
+				: '';
 const cleanTitle = (value) =>
 	String(value || '')
 		.replace(/[\r\n]+/g, ' ')
@@ -159,13 +173,16 @@ function header(n, s) {
 		s.w && `📅 ${dayName(s.w[0])}${s.w.includes('-') ? ' a las ' + clock(s.w.split('-')[1]) : ''}`,
 		s.l && `⬆️ nivel ${s.l}+`,
 	].filter(Boolean);
-	return `**Nuevo grupo** · paso ${n} de ${s.t ? STEPS + 2 : STEPS}${done.length ? '\n' + done.join('  ·  ') : ''}\n\n`;
+	// The raid of 10 skips the level, the places and the composition.
+	const total = isRaid10(s) ? (s.t ? 4 : 3) : s.t ? STEPS + 2 : STEPS;
+	return `**Nuevo grupo** · paso ${n} de ${total}${done.length ? '\n' + done.join('  ·  ') : ''}\n\n`;
 }
 function askDungeon(s) {
 	return [
 		header(1, s) + '¿Qué mazmorra?',
 		[
 			select(pack('d', s), 'Elige la mazmorra', [
+				{ label: `⚔️ ${RAID10_TITLE}`, value: RAID10 },
 				...DUNGEONS.map((name, i) => ({ label: name, value: String(i) })),
 				{ label: 'Otra (la escribo yo)', value: 'o' },
 			]),
@@ -227,7 +244,7 @@ const askPlaces = (s) => [
 	],
 ];
 const askWhere = (s, groups, raids) => [
-	header(6, s) +
+	header(isRaid10(s) ? 4 : 6, s) +
 		`¿Dónde se publica?\n🧭 <#${groups}>: grupos de la comunidad.\n📅 <#${raids}>: convocatorias de raid de la hermandad.`,
 	[
 		row(
@@ -253,7 +270,11 @@ function summary(s, channel) {
 	return [
 		`**Revisa tu grupo**\n🏰 ${titleOf(s.d)}\n📅 ${dayName(s.w[0])} a las ${clock(s.w.split('-')[1])}\n` +
 			`⬆️ ${s.l ? `nivel ${s.l} o más` : 'cualquier nivel'}\n👥 ${s.n} plazas\n` +
-			(s.c && s.c !== 'n' ? `🛡️ ${compLabel(s.c)}\n` : '') +
+			(isRaid10(s)
+				? '🛡️ 2 tanques · 2 sanadores · 6 DPS\n🧪 La convocatoria mostrará si el grupo puede ralentizar, quitar maldiciones y curar venenos, y si algún DPS puede curar.\n'
+				: s.c && s.c !== 'n'
+					? `🛡️ ${compLabel(s.c)}\n`
+					: '') +
 			`\nSe publicará en <#${channel}>${s.t === 'r' ? ' como convocatoria oficial' : ' sin mencionar a nadie'}. Para cancelarlo después, avisa a un oficial.`,
 		[
 			row(
@@ -350,6 +371,7 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 					],
 				},
 			};
+		if (value === RAID10) return update(...askDay({ ...s, d: RAID10 }));
 		if (!DUNGEONS[Number(value)]) return update(...askDungeon(restart));
 		return update(...askDay({ ...s, d: value }));
 	}
@@ -357,7 +379,14 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 	if (step === 'a') return update(...askHour(s, now));
 	if (step === 'h') {
 		if (!HOURS.includes(value)) return update(...askHour(s, now));
-		return update(...askLevel({ ...s, w: `${s.w[0]}-${value}` }));
+		const timed = { ...s, w: `${s.w[0]}-${value}` };
+		// The raid of 10 comes with its level and places: next, where or the review.
+		if (isRaid10(s)) {
+			const ready = { ...timed, l: 60, n: 10 };
+			if (s.t) return update(...askWhere({ ...ready, t: 'x' }, channel, raids));
+			return update(...summary(ready, channel));
+		}
+		return update(...askLevel(timed));
 	}
 	if (!/^[01]-\d{4}$/.test(s.w)) return update(...askDay(s));
 	if (step === 'l') {
@@ -374,6 +403,7 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 	if (!placesFor(s).includes(s.n)) return update(...askPlaces(s));
 	if (step === 't') {
 		if (!['g', 'r'].includes(s.t)) return update(...askWhere({ ...s, t: 'x' }, channel, raids));
+		if (isRaid10(s)) return update(...summary(s, s.t === 'r' ? raids : channel));
 		return update(...askComp(s));
 	}
 	if (step === 'c') {
@@ -385,7 +415,7 @@ export async function groupInteraction(db, env, interaction, transport, now = Da
 		// The raids channel only for raid leaders and officers, checked again on publishing.
 		if (s.t === 'r' && !(await chooses())) return update(notRaider);
 		if (s.t === 'x') return update(...askWhere(s, channel, raids));
-		if (s.t && !s.c) return update(...askComp(s));
+		if (s.t && !s.c && !isRaid10(s)) return update(...askComp(s));
 		return publish(db, env, interaction, transport, user, s, s.t === 'r' ? raids : channel, now);
 	}
 	return update('Acción no reconocida.');
@@ -448,7 +478,7 @@ async function publish(db, env, interaction, transport, user, s, channel, now) {
 		size: s.n,
 		description: '',
 		minLevel: s.l || null,
-		composition: compOf(s.c),
+		composition: isRaid10(s) ? RAID10_COMP : compOf(s.c),
 		requestId,
 	});
 	return update(

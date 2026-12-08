@@ -352,8 +352,48 @@ export function composition(v) {
 		tanks: count(v.tanks, 10, 'tanques'),
 		healers: count(v.healers, 15, 'sanadores'),
 		distinctTanks: v.distinctTanks === true,
+		// The raid of 10: the call-up shows whether the group covers its needs (see UTILITIES).
+		...(v.utility === true ? { utility: true } : {}),
 	};
-	return c.tanks || c.healers || c.distinctTanks ? c : null;
+	return c.tanks || c.healers || c.distinctTanks || c.utility ? c : null;
+}
+// What the raid of 10 asks of a group (WoW Forever raid podcast, Dec 2026): slow, remove
+// curses and cure poisons, and a DPS who can heal for the hard bosses. Classes as in Classic:
+// Frostbolt, Frost Shock, Concussive Shot, Hamstring, Crippling Poison, Mind Flay (shadow);
+// Remove Curse; Cure Poison and Purify. The spec decides only for the shadow priest.
+export const UTILITIES = [
+	{
+		icon: '🧊',
+		name: 'Ralentizar',
+		classes: ['Mago', 'Chamán', 'Cazador', 'Guerrero', 'Pícaro'],
+		specs: ['Sacerdote|Sombras'],
+		who: 'mago, chamán, cazador, guerrero, pícaro o sacerdote sombra',
+	},
+	{ icon: '🧿', name: 'Maldiciones', classes: ['Mago', 'Druida'], who: 'mago o druida' },
+	{
+		icon: '🧪',
+		name: 'Venenos',
+		classes: ['Druida', 'Chamán', 'Paladín'],
+		who: 'druida, chamán o paladín',
+	},
+	{
+		icon: '💚',
+		name: 'DPS que cura',
+		dps: ['Sacerdote', 'Druida', 'Chamán', 'Paladín'],
+		who: 'sacerdote, druida, chamán o paladín de DPS',
+	},
+];
+// Which of them the placed sign-ups cover.
+export function utilityCover(signUps) {
+	return UTILITIES.map((u) => ({
+		...u,
+		ok: signUps.some((s) =>
+			u.dps
+				? u.dps.includes(s.className) && /^DPS/i.test(s.roleName || '')
+				: u.classes.includes(s.className) ||
+					(u.specs || []).includes(`${s.className}|${s.specName}`),
+		),
+	}));
 }
 // The template's roles with the call-up's limits, and the roles whose classes may not repeat.
 export function applyComposition(roles, c) {
@@ -570,6 +610,16 @@ export function renderMessage(doc, eventId, emojis, origin, closed = false, leve
 		})
 		.join('  ·  ');
 	if (roleLine) lines.push(roleLine);
+	// The raid of 10: what the group covers, and who could bring what is missing.
+	if (doc.utility) {
+		const cover = utilityCover(active);
+		lines.push(cover.map((u) => `${u.icon} ${u.name} ${u.ok ? '✅' : '❌'}`).join('  ·  '));
+		const missing = cover.filter((u) => !u.ok);
+		if (missing.length)
+			lines.push(
+				`-# Falta: ${missing.map((u) => `${u.name.toLowerCase()} (${u.who})`).join('; ')}.`,
+			);
+	}
 	if (distinctRoles(doc).length)
 		lines.push(
 			`-# ${distinctRoles(doc).map(plain).join(', ')}: de clases distintas (no se repite clase).`,
@@ -835,6 +885,7 @@ export function botProvider(db, env, transport = fetch) {
 					return { roles, ...(distinct.length ? { distinctRoles: distinct } : {}) };
 				})(),
 				look: lookOf(config),
+				...(payload.composition?.utility ? { utility: true } : {}),
 				...(minLevel(payload.minLevel) ? { minLevel: minLevel(payload.minLevel) } : {}),
 				...(group ? { group: true } : {}),
 				signUps: [],
