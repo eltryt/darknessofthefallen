@@ -6,7 +6,7 @@ import { mobileArt } from '../public/art-variants.js';
 import { slotIconSources, catalogGroups } from '../public/armory-catalog.js';
 import { gmApi, enqueueGM, gmReady } from './gm-notifications.mjs';
 import { gmCasesApi } from './gm-cases.mjs';
-import { rosterPlannerApi } from './roster-planner.mjs';
+import { canPlan, rosterPlannerApi } from './roster-planner.mjs';
 import { exportRecovery } from './recovery.mjs';
 import { backupApi } from './backup-api.mjs';
 import { raidsFeedApi } from './raids-feed-api.mjs';
@@ -594,8 +594,9 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 				return send(200, {
 					user: user ? { id: user.id, name: user.display_name, rank: user.rank } : null,
 					csrf: user?.csrf,
-					permissions: Object.keys((await import('./domain.mjs')).permissions).filter((p) =>
-						can(user, p),
+					// The roster simulator can also be opened by members the GM lets in.
+					permissions: Object.keys((await import('./domain.mjs')).permissions).filter(
+						(p) => can(user, p) || (p === 'planner.manage' && canPlan(db, user)),
 					),
 					battlenet: battlenetReady(env),
 				});

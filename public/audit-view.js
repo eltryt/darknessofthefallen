@@ -8,6 +8,7 @@ const actions = {
 	'character.created': 'Creó un personaje',
 	'character.updated': 'Editó un personaje',
 	'character.role': 'Cambió el rol de un personaje',
+	'planner.access': 'Cambió quién abre el simulador de rosters',
 	'character.main': 'Cambió su personaje principal',
 	'application.created': 'Nueva candidatura',
 	'application.updated': 'Revisó una candidatura',

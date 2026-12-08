@@ -234,7 +234,9 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		if (p.level && p.level < 60) notes.push(`<span class="rp-note">Nv ${p.level}</span>`);
 		const button = (attrs, label, title, cls = '') =>
 			`<button type="button" class="rp-icon${cls}" ${attrs} data-id="${esc(p.id)}" title="${esc(title)}" aria-label="${esc(title)}: ${esc(p.name)}">${label}</button>`;
-		const edit = `<button type="button" class="rp-icon" data-edit="${esc(p.id)}" title="Cambiar rol o rama" aria-label="Cambiar el rol de ${esc(p.name)}">✎</button>`;
+		const edit = !data.canEditRoles
+			? ''
+			: `<button type="button" class="rp-icon" data-edit="${esc(p.id)}" title="Cambiar rol o rama" aria-label="Cambiar el rol de ${esc(p.name)}">✎</button>`;
 		let actions;
 		if (zone === null)
 			actions =
@@ -496,12 +498,13 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 	target.innerHTML = `<div class="rp">
 		<header class="rp-top">
 			<div>
-				<p class="eyebrow">Solo para el GM · borrador</p>
+				<p class="eyebrow">${data.access ? 'Solo para el GM' : 'Acceso dado por el GM'} · borrador</p>
 				<h3>Simulador de rosters</h3>
 				<p>Arrastra jugadores a un roster o a su banquillo, o pulsa <b>R1</b> / <b>R2</b> en su tarjeta. Todo se guarda solo y sigue ahí cuando vuelvas. No avisa a nadie ni crea convocatorias.</p>
 			</div>
 			<span class="rp-status" data-planner-status role="status"></span>
 		</header>
+		${data.access ? '<details class="rp-access" data-access></details>' : ''}
 		<div class="rp-board">
 			<section class="rp-pool" data-zone="pool">
 				<header class="rp-phead"><h4>Jugadores</h4><span data-pool-count></span></header>
@@ -549,6 +552,44 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		renderPool();
 	};
 	target.querySelector('.rp-board').addEventListener('dragstart', (e) => e.preventDefault());
+	// GM only: who else may open the simulator (they see and edit the same plan).
+	const accessBox = target.querySelector('[data-access]');
+	function renderAccess() {
+		if (!accessBox) return;
+		const names = new Map(data.candidates.map((u) => [u.id, u.name]));
+		const inside = data.access.filter((id) => names.has(id));
+		accessBox.innerHTML = `<summary>Quién más puede abrirlo <b>${inside.length}</b></summary>
+			<p>Pueden ver y mover los rosters como tú. Solo tú das o quitas este acceso.</p>
+			<ul class="rp-access-list">${
+				inside
+					.map(
+						(id) =>
+							`<li><span>${esc(names.get(id))}</span><button type="button" class="rp-icon" data-access-remove="${esc(id)}" title="Quitar acceso" aria-label="Quitar acceso a ${esc(names.get(id))}">✕</button></li>`,
+					)
+					.join('') || '<li class="rp-access-empty">Nadie más, solo tú.</li>'
+			}</ul>
+			<label class="rp-access-add"><span class="visually-hidden">Dar acceso a</span><select data-access-add><option value="">Dar acceso a…</option>${data.candidates
+				.filter((u) => !inside.includes(u.id))
+				.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`)
+				.join('')}</select></label>`;
+		accessBox.querySelector('[data-access-add]').onchange = (e) =>
+			e.target.value && setAccess([...inside, e.target.value]);
+		accessBox.querySelectorAll('[data-access-remove]').forEach((b) => {
+			b.onclick = () => setAccess(inside.filter((id) => id !== b.dataset.accessRemove));
+		});
+	}
+	async function setAccess(ids) {
+		try {
+			const r = await api('/api/roster-planner/access', 'PUT', { access: ids });
+			data.access = r.access;
+			toast('Acceso al simulador actualizado.');
+		} catch (e) {
+			toast(e.message || 'No se pudo cambiar el acceso.');
+		}
+		renderAccess();
+		accessBox.open = true;
+	}
+	renderAccess();
 	render();
 	status();
 }

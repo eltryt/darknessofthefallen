@@ -1,4 +1,4 @@
-import { HttpError, classKeys, combatRoles } from './domain.mjs';
+import { HttpError, can, classKeys, combatRoles } from './domain.mjs';
 import { audit } from './database-core.mjs';
 import { specs } from '../public/specs.js';
 
@@ -30,6 +30,39 @@ function players(db) {
 			ORDER BY c.name`,
 		)
 		.all();
+}
+
+// Besides the GM, the members the GM lets in (stored with the plan). They open and edit
+// the simulator; giving or taking that access stays with the GM.
+function savedData(db) {
+	const row = db.prepare('SELECT data FROM roster_plans WHERE id=1').get();
+	return row ? JSON.parse(row.data) : null;
+}
+export function plannerAccess(db) {
+	const ids = savedData(db)?.access;
+	return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
+}
+export function canPlan(db, user) {
+	if (!user) return false;
+	if (can(user, 'planner.manage')) return true;
+	return user.rank !== 'visitor' && plannerAccess(db).includes(user.id);
+}
+function writeData(db, data, user) {
+	const now = new Date().toISOString();
+	db.prepare(
+		`INSERT INTO roster_plans(id,data,updated_at,updated_by) VALUES(1,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+	).run(JSON.stringify(data), now, user.id);
+	return now;
+}
+// Members who could be let in: anyone with a web account above visitor, GM aside.
+function candidates(db) {
+	return db
+		.prepare(
+			"SELECT id,display_name AS name,rank FROM users WHERE rank<>'visitor' ORDER BY display_name",
+		)
+		.all()
+		.filter((u) => !can(u, 'planner.manage'));
 }
 
 // The saved plan; characters archived or no longer main since then show as empty slots.
@@ -111,22 +144,44 @@ export async function rosterPlannerApi({ db, path, method, user, body, send, req
 		send(200, { id: c.id, role: c.role, spec: c.spec });
 		return true;
 	}
-	if (path !== '/api/roster-planner') return false;
-	if (method === 'GET') {
+	if (path === '/api/roster-planner/access' && method === 'PUT') {
 		requirePermission('planner.manage');
-		const list = players(db);
-		send(200, { players: list, plan: readPlan(db, new Set(list.map((p) => p.id))) });
+		const ids = (await body())?.access;
+		if (!Array.isArray(ids) || ids.length > 30) throw new HttpError(400, 'Lista no válida.');
+		const allowed = new Map(candidates(db).map((u) => [u.id, u]));
+		const access = [...new Set(ids)].filter((id) => allowed.has(id));
+		const before = plannerAccess(db);
+		writeData(db, { ...(savedData(db) || emptyPlan()), access }, user);
+		audit(db, user.id, 'planner.access', 'roster_plans', {
+			before: before.map((id) => allowed.get(id)?.name || id),
+			after: access.map((id) => allowed.get(id).name),
+		});
+		send(200, { access });
+		return true;
+	}
+	if (path !== '/api/roster-planner') return false;
+	const requirePlanner = () => {
+		requirePermission('community.read');
+		if (!canPlan(db, user)) throw new HttpError(403, 'Tu rango no permite esta acción.');
+	};
+	if (method === 'GET') {
+		requirePlanner();
+		const list = players(db),
+			gm = can(user, 'planner.manage');
+		send(200, {
+			players: list,
+			plan: readPlan(db, new Set(list.map((p) => p.id))),
+			canEditRoles: can(user, 'character.role'),
+			// Only the GM sees and changes who else may open the simulator.
+			...(gm ? { access: plannerAccess(db), candidates: candidates(db) } : {}),
+		});
 		return true;
 	}
 	if (method === 'PUT') {
-		requirePermission('planner.manage');
+		requirePlanner();
 		const list = players(db);
 		const plan = validatePlan(await body(), list);
-		const now = new Date().toISOString();
-		db.prepare(
-			`INSERT INTO roster_plans(id,data,updated_at,updated_by) VALUES(1,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
-		).run(JSON.stringify(plan), now, user.id);
+		const now = writeData(db, { ...plan, access: plannerAccess(db) }, user);
 		send(200, { plan: { ...plan, updatedAt: now } });
 		return true;
 	}

@@ -13319,3 +13319,51 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 .roster-alts .roster-alt-role:hover {
 	color: #fff;
 }
+/* Simulador de rosters: the GM chooses who else may open it. */
+.rp-access {
+	padding: 10px 14px;
+	border: 1px solid var(--rp-line);
+	border-radius: 12px;
+	background: var(--rp-card);
+}
+.rp-access summary {
+	cursor: pointer;
+	color: #e9e1d4;
+	font-weight: 600;
+}
+.rp-access summary b {
+	margin-left: 6px;
+	padding: 0 8px;
+	border-radius: 999px;
+	background: #ffffff14;
+	font-size: 12px;
+}
+.rp-access p {
+	margin: 8px 0;
+	color: var(--muted);
+	font-size: 13px;
+}
+.rp-access-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 10px;
+	padding: 0;
+	list-style: none;
+}
+.rp-access-list li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 4px 2px 10px;
+	border: 1px solid #ffffff1f;
+	border-radius: 999px;
+	font-size: 13px;
+}
+.rp-access-list .rp-access-empty {
+	padding: 2px 10px;
+	color: var(--muted);
+}
+.rp-access-add select {
+	max-width: 260px;
+}

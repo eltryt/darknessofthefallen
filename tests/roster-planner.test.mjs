@@ -202,3 +202,49 @@ test('each roster keeps a bench; nobody is a starter and a substitute of the sam
 		await f.close();
 	}
 });
+
+test('the GM lets a member open the simulator; only the GM changes who', async () => {
+	const f = await fixture();
+	try {
+		assert.equal((await f.call('ana')).status, 403);
+		// Only the GM sees and changes the access list.
+		const gm = await f.call('gm');
+		assert.deepEqual(gm.body.access, []);
+		assert.ok(gm.body.candidates.some((u) => u.id === 'ana'));
+		assert.equal(
+			(await f.call('off', 'PUT', { access: ['off'] }, '/api/roster-planner/access')).status,
+			403,
+		);
+		const r = await f.call(
+			'gm',
+			'PUT',
+			{ access: ['ana', 'vis', 'gm'] },
+			'/api/roster-planner/access',
+		);
+		// Visitors and the GM themself are not on the list.
+		assert.deepEqual(r.body.access, ['ana']);
+		const me = await f.call('ana', 'GET', undefined, '/api/me');
+		assert.ok(me.body.permissions.includes('planner.manage'));
+		assert.ok(!me.body.permissions.includes('character.role'));
+		const ana = await f.call('ana');
+		assert.equal(ana.status, 200);
+		assert.equal(ana.body.canEditRoles, false);
+		assert.equal(ana.body.access, undefined);
+		// She edits the shared plan; saving keeps the access list.
+		const plan = ana.body.plan;
+		plan.rosters[0].slots[0] = 'l1';
+		assert.equal((await f.call('ana', 'PUT', plan)).status, 200);
+		assert.deepEqual((await f.call('gm')).body.access, ['ana']);
+		assert.equal((await f.call('gm')).body.plan.rosters[0].slots[0], 'l1');
+		assert.equal(
+			(await f.call('ana', 'PUT', { access: [] }, '/api/roster-planner/access')).status,
+			403,
+		);
+		// Taken away again.
+		await f.call('gm', 'PUT', { access: [] }, '/api/roster-planner/access');
+		assert.equal((await f.call('ana')).status, 403);
+		assert.ok(f.db.prepare("SELECT 1 FROM audit WHERE action='planner.access'").get());
+	} finally {
+		await f.close();
+	}
+});
