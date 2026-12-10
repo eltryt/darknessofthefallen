@@ -1074,22 +1074,24 @@ async function announceGroup(env, transport, config, doc, threadId) {
 // ended, archived and locked. Returns when to look again, or null.
 async function updatePost(env, transport, row, doc, closed) {
 	const forum = doc.forum;
-	if (forum.archived) return null;
 	const ended =
-			Date.now() >= doc.endTime * 1000 ||
-			!['Abierta', 'Pendiente de publicación'].includes(row.state),
-		state = closed ? 'closed' : isFull(doc) ? 'full' : 'open',
+		Date.now() >= doc.endTime * 1000 ||
+		!['Abierta', 'Pendiente de publicación'].includes(row.state);
+	if (forum.archived && ended) return null;
+	const state = closed ? 'closed' : isFull(doc) ? 'full' : 'open',
 		name = threadName(doc),
 		patch = {};
 	if (state !== forum.state && forum.tags?.[state]) patch.applied_tags = tagsFor(forum, state);
 	if (name !== forum.name) patch.name = name;
 	if (ended) Object.assign(patch, { archived: true, locked: true });
+	// An ended event moved to a future date: its post opens again.
+	else if (forum.archived) Object.assign(patch, { archived: false, locked: false });
 	if (Object.keys(patch).length)
 		try {
 			await botRest(env, transport, 'PATCH', `/channels/${row.channel_id}`, patch);
 		} catch (e) {
-			// Without «Gestionar hilos» the post is archived but stays unlocked.
-			if (!(ended && e.status === 403)) throw e;
+			// Without «Gestionar hilos» the post is archived (or opened) but its lock stays.
+			if (e.status !== 403 || !('locked' in patch)) throw e;
 			const { locked, ...rest } = patch;
 			await botRest(env, transport, 'PATCH', `/channels/${row.channel_id}`, rest);
 		}

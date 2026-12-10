@@ -543,9 +543,12 @@ export async function raidEventsApi(ctx) {
 			'La convocatoria aún no se ha publicado en Discord. Espera un par de minutos y vuelve a intentarlo.',
 		);
 	const own = row.provider === 'bot' ? botEvent(db, row.id) : null;
+	// A finished event of the bot can be moved to a future date: it opens again with the
+	// same message and its sign-ups.
+	const reopen = !action && method === 'PATCH' && own && row.state === 'Finalizada';
 	if (
-		row.state !== 'Abierta' ||
-		Date.parse(row.starts_at) <= Date.now() ||
+		(row.state !== 'Abierta' && !reopen) ||
+		(Date.parse(row.starts_at) <= Date.now() && !reopen) ||
 		// The bot's template may close sign-ups some time before the start.
 		(own && action === 'signup' && !signupsOpen(own.doc))
 	)
@@ -639,6 +642,8 @@ export async function raidEventsApi(ctx) {
 			const start = madridInstant(v.start),
 				end = madridInstant(v.end);
 			if (end <= start) throw new HttpError(400, 'El fin debe ser posterior al inicio.');
+			if (reopen && Date.parse(start) <= Date.now())
+				throw new HttpError(400, 'Para reabrirla, ponle una fecha futura.');
 			const roleLimits = v.roleLimits || [];
 			if (!Array.isArray(roleLimits) || roleLimits.length > 30)
 				throw new HttpError(400, 'Límites de roles no válidos.');

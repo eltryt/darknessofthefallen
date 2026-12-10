@@ -1018,6 +1018,41 @@ test('in a forum, each group run is its own post: tagged, renamed and archived a
 		);
 		assert.equal(await deliverBotRenders(f.db, env, f.transport), 0);
 
+		// Moved to a future date, the finished run opens again: same post, same sign-ups.
+		const ago = (s) => new Date((now + s) * 1000).toISOString();
+		f.db
+			.prepare("UPDATE raid_events SET state='Finalizada',starts_at=?,ends_at=? WHERE id=?")
+			.run(ago(-7200), ago(-60), id);
+		let ended = (await f.request('/api/events/' + id, 'raid_leader')).body;
+		const move = (when) =>
+			f.request('/api/events/' + id, 'raid_leader', 'PATCH', {
+				title: 'Lower + UBRS',
+				start: when,
+				end: when.replace('T23:00', 'T23:59'),
+				capacity: 1,
+				revision: ended.revision,
+				requestId: randomUUID(),
+			});
+		assert.equal((await move('2020-01-01T23:00')).status, 400, 'a past date is refused');
+		const later = start();
+		assert.equal((await move(later)).status, 202);
+		await f.sync();
+		ended = (await f.request('/api/events/' + id, 'raid_leader')).body;
+		assert.equal(ended.state, 'Abierta');
+		assert.equal(ended.job, null);
+		assert.equal(ended.signups.length, 1);
+		assert.ok(await deliverBotRenders(f.db, env, f.transport));
+		assert.equal(post.archived, false);
+		assert.equal(post.locked, false);
+		assert.ok(
+			f.discord.messages.get(threadId).components[0].components.some((b) => !b.disabled),
+			'the buttons work again',
+		);
+		assert.doesNotMatch(
+			f.discord.messages.get(threadId).embeds[0].description,
+			/Inscripciones cerradas/,
+		);
+
 		// Without «Gestionar hilos» the post cannot be deleted: it is marked cancelled instead.
 		f.discord.fail = 403;
 		await botProvider(f.db, env, f.transport).remove(threadId);

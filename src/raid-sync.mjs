@@ -185,7 +185,10 @@ async function runJob(db, env, provider, job) {
 		)
 			throw new HttpError(403, 'Ya no tienes permiso para cambiar esta inscripción.');
 	}
-	if (row.state !== 'Abierta') throw new HttpError(409, 'Esta convocatoria ya no está abierta.');
+	// Moving a finished event of the bot to a future date opens it again.
+	const reopen = job.kind === 'update' && row.provider === 'bot' && row.state === 'Finalizada';
+	if (row.state !== 'Abierta' && !reopen)
+		throw new HttpError(409, 'Esta convocatoria ya no está abierta.');
 	if (job.kind === 'cancel') {
 		await provider.remove(row.external_id);
 		try {
