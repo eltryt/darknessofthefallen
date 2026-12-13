@@ -828,6 +828,7 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 					body: () => body(req),
 					send,
 					requirePermission,
+					env,
 				})
 			)
 				return;

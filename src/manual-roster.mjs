@@ -2,8 +2,26 @@ import { importRoster } from './roster-import.mjs';
 import { randomUUID } from 'node:crypto';
 import { characterInput, text, HttpError } from './domain.mjs';
 import { audit, transaction } from './database-core.mjs';
+import { addFromArmory } from './battlenet.mjs';
 const normalize = (value) => value.normalize('NFKC').trim().toLocaleLowerCase('es');
-export async function manualRosterApi({ db, user, path, method, body, send, requirePermission }) {
+export async function manualRosterApi({
+	db,
+	user,
+	path,
+	method,
+	body,
+	send,
+	requirePermission,
+	env = {},
+	fetcher = fetch,
+}) {
+	// A member's character read from the Forever armory, by their Discord id.
+	if (path === '/api/roster/armory') {
+		requirePermission('roster.manage');
+		if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');
+		send(201, await addFromArmory(db, env, user, await body(), fetcher));
+		return true;
+	}
 	if (path === '/api/roster/import') {
 		requirePermission('roster.manage');
 		if (method !== 'POST') throw new HttpError(405, 'Método no permitido.');

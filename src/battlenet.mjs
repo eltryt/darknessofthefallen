@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { HttpError, classes } from './domain.mjs';
+import { HttpError, classes, combatRoles } from './domain.mjs';
 import { token, hash, cookies } from './auth.mjs';
 import { gameVersions } from '../public/armory-catalog.js';
 import { audit, transaction } from './database-core.mjs';
@@ -233,6 +233,136 @@ export function importCharacters(db, user, profile) {
 		audit(db, user.id, 'character.battlenet_import', user.id, result);
 	});
 	return result;
+}
+
+// The armory's "name-surname" from a link to the Forever armory or the name as typed.
+export function armorySlug(value) {
+	let s = String(value || '').trim();
+	const m = /armory\/character\/([^/?#]+)/.exec(s);
+	if (m) s = m[1];
+	try {
+		s = decodeURIComponent(s);
+	} catch {
+		/* keep it as typed */
+	}
+	s = s.normalize('NFC').toLocaleLowerCase('es').replace(/\s+/g, '-');
+	if (!/^[\p{L}\p{M}']{2,40}-[\p{L}\p{M}' -]{1,40}$/u.test(s))
+		throw new HttpError(
+			400,
+			'Pega el enlace del personaje en el armory de Forever o escribe «nombre-apellido».',
+		);
+	return s;
+}
+
+// An officer adds a member's character from the Forever armory, before the member has
+// signed in: the account is keyed by their Discord id, so it becomes theirs when they
+// sign in with Discord. The character is linked like an imported one and refreshed
+// every hour.
+export async function addFromArmory(db, env, actor, input, fetcher = fetch) {
+	if (!battlenetReady(env))
+		throw new HttpError(503, 'La conexión con Battle.net está pendiente de configuración.');
+	const discordId = String(input?.discordId || '').trim();
+	if (!/^\d{17,20}$/.test(discordId))
+		throw new HttpError(400, 'El ID de Discord son 17 a 20 cifras.');
+	const slug = armorySlug(input?.character);
+	const role = input?.role ? String(input.role) : '';
+	const spec = String(input?.spec || '')
+		.trim()
+		.slice(0, 80);
+	const r = await fetcher('https://oauth.battle.net/token', {
+		method: 'POST',
+		headers: {
+			Authorization: 'Basic ' + btoa(`${env.BLIZZARD_CLIENT_ID}:${env.BLIZZARD_CLIENT_SECRET}`),
+			'Content-Type': 'application/x-www-form-urlencoded',
+		},
+		body: new URLSearchParams({ grant_type: 'client_credentials' }),
+		signal: AbortSignal.timeout(10000),
+	});
+	if (!r.ok) throw new HttpError(502, 'Blizzard no ha respondido. Prueba en un minuto.');
+	const { access_token: access } = await r.json();
+	const p = await fetcher(
+		`${API}/profile/wow/character/${encodeURIComponent(slug)}?namespace=${NAMESPACE}&locale=es_ES`,
+		{ headers: { Authorization: `Bearer ${access}` }, signal: AbortSignal.timeout(10000) },
+	);
+	if (p.status === 404)
+		throw new HttpError(404, `Blizzard no encuentra «${slug}» en el armory de Forever.`);
+	if (!p.ok) throw new HttpError(502, 'Blizzard no ha respondido. Prueba en un minuto.');
+	const body = await p.json();
+	const c = readCharacter({
+		...body,
+		surname:
+			body.surname ||
+			slug
+				.slice(slug.indexOf('-') + 1)
+				.replace(/(^|[\s-])\p{L}/gu, (m) => m.toLocaleUpperCase('es')),
+	});
+	if (!c) throw new HttpError(422, 'Blizzard no da la clase de ese personaje.');
+	if (role && !combatRoles.includes(role)) throw new HttpError(400, 'Rol no válido.');
+	const now = new Date().toISOString();
+	return transaction(db, () => {
+		const taken = db
+			.prepare('SELECT user_id FROM characters WHERE external_id=? AND archived_at IS NULL')
+			.get(c.externalId);
+		if (taken)
+			throw new HttpError(
+				409,
+				taken.user_id === discordId
+					? `${c.name} ya está en su cuenta.`
+					: `${c.name} ya está en el roster en otra cuenta.`,
+			);
+		const user = db.prepare('SELECT id FROM users WHERE id=?').get(discordId);
+		if (!user)
+			db.prepare("INSERT INTO users(id,display_name,rank,updated_at) VALUES(?,?,'visitor',?)").run(
+				discordId,
+				c.name,
+				now,
+			);
+		const count = db
+			.prepare('SELECT count(*) AS n FROM characters WHERE user_id=? AND archived_at IS NULL')
+			.get(discordId).n;
+		if (count >= CHARACTER_LIMIT) throw new HttpError(400, 'Límite de 30 personajes por usuario.');
+		const id = randomUUID();
+		db.prepare(
+			"INSERT INTO characters(id,user_id,name,surname,class,role,spec,is_main,source,external_id,game_version,region,race,faction,level,created_at,updated_at,synced_at) VALUES(?,?,?,?,?,?,?,?,'battlenet',?,'forever','Europa',?,?,?,?,?,?)",
+		).run(
+			id,
+			discordId,
+			c.name,
+			c.surname,
+			c.class,
+			role || defaultRole[c.class],
+			spec,
+			count ? 0 : 1,
+			c.externalId,
+			c.race,
+			c.faction,
+			c.level,
+			now,
+			now,
+			now,
+		);
+		// Due for the next hourly refresh straight away: gear, professions and portrait.
+		db.prepare(
+			'INSERT INTO battlenet_characters(character_id,realm_id) VALUES(?,?) ON CONFLICT(character_id) DO UPDATE SET realm_id=excluded.realm_id,checked_at=NULL',
+		).run(id, Number(body.realm?.id) || null);
+		audit(db, actor.id, 'roster.armory.added', id, {
+			name: c.name,
+			surname: c.surname,
+			class: c.class,
+			owner: discordId,
+			newAccount: !user,
+			guild: String(body.guild?.name || ''),
+		});
+		return {
+			id,
+			name: c.name,
+			surname: c.surname,
+			class: c.class,
+			level: c.level,
+			guild: String(body.guild?.name || ''),
+			newAccount: !user,
+		};
+	});
 }
 
 // When the alarm should next refresh characters: now for ones never checked, otherwise

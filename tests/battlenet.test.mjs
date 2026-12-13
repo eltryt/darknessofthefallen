@@ -13,6 +13,8 @@ import {
 	syncBattlenet,
 	nextBattlenetSyncAt,
 	readAvatar,
+	addFromArmory,
+	armorySlug,
 } from '../src/battlenet.mjs';
 
 const ORIGIN = 'http://localhost:3000';
@@ -474,4 +476,79 @@ test('readPvp keeps only a valid honor rank and kill count', async () => {
 	assert.deepEqual(readPvp({ pvp_rank: 14, honorable_kills: -1 }), { rank: 14, kills: null });
 	assert.equal(readPvp({ pvp_rank: 15 }), null);
 	assert.equal(readPvp(null), null);
+});
+
+test('an officer adds a member character from the Forever armory by Discord id', async () => {
+	const db = setup();
+	const DISCORD = '252856972523732993';
+	const asked = [];
+	const fetcher = async (url) => {
+		asked.push(String(url));
+		if (String(url).includes('oauth.battle.net/token'))
+			return new Response(JSON.stringify({ access_token: 'app' }));
+		if (String(url).includes('/profile/wow/character/maka-forever?'))
+			return new Response(
+				JSON.stringify({
+					...bnet(321, 'Maka', undefined, 5, 7, 60),
+					realm: { id: 5555 },
+					guild: { name: 'Darkness of the Fallen' },
+				}),
+			);
+		return new Response('{}', { status: 404 });
+	};
+	assert.equal(
+		armorySlug(
+			'https://worldofwarcraft.blizzard.com/es-es/forever/eu/armory/character/maka-forever',
+		),
+		'maka-forever',
+	);
+	assert.equal(armorySlug('Maka Forever'), 'maka-forever');
+	assert.throws(() => armorySlug('https://example.com/'), /armory/);
+	const added = await addFromArmory(
+		db,
+		ENV,
+		{ id: 'u1' },
+		{ discordId: DISCORD, character: 'maka-forever', role: 'DPS distancia', spec: 'Sombras' },
+		fetcher,
+	);
+	assert.deepEqual(
+		[added.name, added.surname, added.class, added.level, added.newAccount],
+		['Maka', 'Forever', 'Sacerdote', 60, true],
+	);
+	// The account is keyed by the Discord id and stays a visitor until they sign in.
+	assert.equal(db.prepare('SELECT rank FROM users WHERE id=?').get(DISCORD).rank, 'visitor');
+	const [c] = chars(db, DISCORD);
+	assert.deepEqual(
+		[c.class, c.role, c.race, c.faction, c.is_main, c.source, c.external_id],
+		['Sacerdote', 'DPS distancia', 'Gnomo', 'Alianza', 1, 'battlenet', 'forever-eu:321'],
+	);
+	// Linked for the hourly refresh, due now.
+	assert.deepEqual(
+		{ ...db.prepare('SELECT realm_id,checked_at FROM battlenet_characters').get() },
+		{ realm_id: 5555, checked_at: null },
+	);
+	assert.equal(nextBattlenetSyncAt(db) <= Date.now(), true);
+	// Twice is refused, and so is a character the armory doesn't have.
+	await assert.rejects(
+		addFromArmory(
+			db,
+			ENV,
+			{ id: 'u1' },
+			{ discordId: DISCORD, character: 'maka-forever' },
+			fetcher,
+		),
+		/ya está en su cuenta/,
+	);
+	await assert.rejects(
+		addFromArmory(db, ENV, { id: 'u1' }, { discordId: DISCORD, character: 'nadie-aqui' }, fetcher),
+		/no encuentra/,
+	);
+	await assert.rejects(
+		addFromArmory(db, ENV, { id: 'u1' }, { discordId: '12', character: 'maka-forever' }, fetcher),
+		/ID de Discord/,
+	);
+	assert.equal(
+		db.prepare("SELECT count(*) AS n FROM audit WHERE action='roster.armory.added'").get().n,
+		1,
+	);
 });

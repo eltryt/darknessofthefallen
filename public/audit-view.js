@@ -23,6 +23,7 @@ const actions = {
 	'roster.character.archived': 'Archivó un personaje del roster',
 	'roster.character.updated': 'Editó un personaje del roster',
 	'roster.manual.created': 'Añadió un miembro a mano',
+	'roster.armory.added': 'Añadió un personaje desde el armory',
 	'roster.manual.updated': 'Editó un miembro añadido a mano',
 	'roster.manual.archived': 'Archivó un miembro añadido a mano',
 	'member.removed': 'Sacó a un miembro de la hermandad',

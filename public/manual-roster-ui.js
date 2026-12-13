@@ -7,6 +7,38 @@ export function mountManualRoster(host, rows, ctx, refresh) {
 		.join(
 			'',
 		)}</select></label><form data-manual-form class="form"><div class="form-grid">${field('Nombre del jugador (solo panel)', 'playerName', 'text', '', false)}${field('Nombre del personaje', 'name')}${field('Apellido', 'surname', 'text', '', false)}${select('Clase', 'class', classes)}${select('Rol', 'role', roles)}${field('Especialización', 'spec', 'text', '', false)}${field('Profesiones', 'professions', 'text', '', false)}${area('Disponibilidad', 'availability', false)}${area('Notas del personaje', 'notes', false)}</div><div class="actions"><button type="submit">Guardar personaje</button><button type="button" class="secondary danger" data-manual-archive hidden>Archivar personaje</button></div><p data-manual-status role="status"></p></form>`;
+	// A member's character read from the Forever armory and kept in their Discord account.
+	section.insertAdjacentHTML(
+		'beforeend',
+		`<hr><h3>Añadir desde el armory</h3><p>Para alguien de Discord que aún no ha entrado en la web: la web lee el personaje del armory de Forever y lo guarda en su cuenta de Discord. Se actualiza cada hora con Battle.net (nivel, equipo, profesiones y retrato) y, cuando entre con Discord, ya será suyo. Para que salga en el roster tiene que estar en la Lista de Raiders.</p><form data-armory-form class="form"><div class="form-grid">${field('ID de Discord', 'discordId')}${field('Enlace del armory o nombre-apellido', 'character')}${select('Rol', 'role', ['', ...roles])}${field('Especialización', 'spec', 'text', '', false)}</div><div class="actions"><button type="submit">Añadir desde el armory</button></div><p data-armory-status role="status"></p></form>`,
+	);
+	const armoryForm = section.querySelector('[data-armory-form]'),
+		armoryStatus = section.querySelector('[data-armory-status]');
+	armoryForm.elements.role.options[0].textContent = 'El de su clase';
+	armoryForm.elements.role.required = false;
+	armoryForm.elements.role.parentElement.querySelector('.required-mark')?.remove();
+	armoryForm.onsubmit = async (event) => {
+		event.preventDefault();
+		const button = armoryForm.querySelector('button');
+		button.disabled = true;
+		armoryStatus.textContent = 'Consultando a Blizzard…';
+		try {
+			const c = await api(
+				'/api/roster/armory',
+				'POST',
+				Object.fromEntries(new FormData(armoryForm)),
+			);
+			toast(`${c.name} ${c.surname} añadido`);
+			armoryStatus.textContent = `${c.name} ${c.surname} · ${c.class} · nivel ${c.level ?? '?'}${c.guild ? ' · ' + c.guild : ''}${c.newAccount ? ' · cuenta nueva' : ''}`;
+			armoryForm.reset();
+			await refresh();
+		} catch (e) {
+			armoryStatus.textContent = e.message;
+		} finally {
+			button.disabled = false;
+		}
+	};
+
 	section.insertAdjacentHTML(
 		'beforeend',
 		`<hr><h3>Importar lista de jugadores</h3><p>El archivo JSON se compara por nombre y apellido. Actualiza clase y rol, conserva los demás datos y añade los que falten como registros manuales. Los rangos de cuentas Discord no se cambian.</p><label>Archivo JSON<input type="file" accept=".json,application/json" data-roster-file></label><p data-import-preview></p><button type="button" data-roster-import disabled>Aplicar lista</button><p role="status" data-import-status></p>`,
