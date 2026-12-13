@@ -40,11 +40,13 @@ import pvpRankSchema from '../migrations/027_pvp_rank.sql';
 import raidRemindersSchema from '../migrations/028_raid_reminders.sql';
 import raidBotLevelsSchema from '../migrations/029_raid_bot_levels.sql';
 import rosterPlannerSchema from '../migrations/030_roster_planner.sql';
+import plannerCallupsSchema from '../migrations/031_planner_callups.sql';
 import { botReady, deliverBotRenders, nextBotRenderAt } from './raid-bot.mjs';
 import { departuresReady, nextDeparturesAt, syncDiscordDepartures } from './discord-departures.mjs';
 import { deliverRouletteDMs, nextRouletteDMAt } from './roulette.mjs';
 import { deliverPush, nextPushAt, pushReady } from './push-notifications.mjs';
 import { deliverCallups, dmReady, nextCallupAt } from './raid-lineup.mjs';
+import { applyPlannerCallups, nextPlannerCallupAt } from './planner-callup.mjs';
 import { syncRaidEvents } from './raid-sync.mjs';
 import { raidHelperReady } from './raid-helper.mjs';
 import { battlenetReady, nextBattlenetSyncAt, syncBattlenet } from './battlenet.mjs';
@@ -91,6 +93,7 @@ export class Guild extends DurableObject {
 			raidRemindersSchema,
 			raidBotLevelsSchema,
 			rosterPlannerSchema,
+			plannerCallupsSchema,
 		);
 		repairGMRedirectFailures(this.db);
 		this.usage = { since: Date.now(), alarms: 0, total: 0, keys: new Map() };
@@ -255,6 +258,11 @@ export class Guild extends DurableObject {
 					.get();
 			await this.arm(Math.max(Date.now() + 15000, Math.min(sync.next_at, job.due ?? Infinity)));
 		}
+		if (botReady(this.env)) {
+			// A call-up from the roster simulator waits for its message in Discord.
+			const due = nextPlannerCallupAt(this.db);
+			if (due !== null) await this.arm(Math.max(Date.now() + 15000, due));
+		}
 		if (battlenetReady(this.env)) {
 			const due = nextBattlenetSyncAt(this.db);
 			if (due !== null) await this.arm(Math.max(Date.now() + 60000, due));
@@ -291,7 +299,10 @@ export class Guild extends DurableObject {
 				check('callups', nextCallupAt(this.db));
 				check('roulette-dm', nextRouletteDMAt(this.db));
 			}
-			if (botReady(this.env)) check('raid-bot', nextBotRenderAt(this.db));
+			if (botReady(this.env)) {
+				check('raid-bot', nextBotRenderAt(this.db));
+				check('planner-callups', nextPlannerCallupAt(this.db));
+			}
 			if (raidHelperReady(this.env) || botReady(this.env)) {
 				check(
 					'raid-sync',
@@ -329,6 +340,8 @@ export class Guild extends DurableObject {
 				() => origin && deliverRecruitment(this.db, { ...this.env, APP_ORIGIN: origin }),
 			],
 			['raid-sync', () => syncRaidEvents(this.db, { ...this.env, APP_ORIGIN: origin || '' })],
+			// After the sync has published new call-ups and before their messages are drawn.
+			['planner-callups', () => applyPlannerCallups(this.db, this.env)],
 			['raid-bot', () => deliverBotRenders(this.db, { ...this.env, APP_ORIGIN: origin || '' })],
 			['raid-incidents', () => captureRaidIncidents(this.db, this.env)],
 			['gm', () => deliverGM(this.db, this.env)],

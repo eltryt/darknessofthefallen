@@ -3,8 +3,8 @@ import { audit } from './database-core.mjs';
 import { specs } from '../public/specs.js';
 
 // Panel → Simulador de rosters: the GM drafts two 20-player rosters from the guild's mains.
-// A scratch plan only: it never messages anyone, never creates call-ups and only the GM
-// (planner.manage) sees it. Each roster keeps its 20 slots in order (null = empty slot).
+// A draft that messages no one by itself; «Crear convocatoria» turns a roster into the
+// bot's call-up (see planner-callup.mjs). Each roster keeps its 20 slots in order (null = empty slot).
 export const PLANNER_ROSTERS = 2;
 export const PLANNER_SLOTS = 20;
 // Each roster also keeps a bench (banquillo) of substitutes.
@@ -80,6 +80,18 @@ function readPlan(db, valid) {
 		r.bench = r.bench.map((_, j) => (valid.has(s.bench?.[j]) ? s.bench[j] : null));
 	});
 	return plan;
+}
+
+// One saved roster with its characters, for «Crear convocatoria».
+export function plannedRoster(db, index) {
+	const list = players(db),
+		byId = new Map(list.map((p) => [p.id, p])),
+		r = readPlan(db, new Set(byId.keys())).rosters[index];
+	return {
+		name: r.name,
+		slots: r.slots.map((id) => byId.get(id) || null),
+		bench: r.bench.map((id) => byId.get(id) || null),
+	};
 }
 
 export function validatePlan(input, list) {
@@ -172,6 +184,8 @@ export async function rosterPlannerApi({ db, path, method, user, body, send, req
 			players: list,
 			plan: readPlan(db, new Set(list.map((p) => p.id))),
 			canEditRoles: can(user, 'character.role'),
+			// Raid leaders, officers and the GM turn a roster into the bot's call-up.
+			canCallup: can(user, 'attendance.manage'),
 			// Only the GM sees and changes who else may open the simulator.
 			...(gm ? { access: plannerAccess(db), candidates: candidates(db) } : {}),
 		});

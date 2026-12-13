@@ -6,8 +6,9 @@ import { roleKind } from './lineup-board.js';
 
 // Panel → Simulador de rosters (GM only). The guild's mains on the left and two rosters of
 // 20 on the right, filled by dragging cards or with the R1 / R2 buttons on a phone.
-// It only saves the draft: no messages, no call-ups. The same person may be in both
-// rosters; their card then says so.
+// It saves the draft by itself; «Crear convocatoria» publishes a roster as the bot's call-up
+// with everyone already signed up. The same person may be in both rosters; their card then
+// says so.
 const SLOTS = 20;
 const BENCH = 10;
 const roleOrder = { tank: 0, healer: 1, melee: 2, ranged: 3 };
@@ -215,6 +216,70 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		schedule();
 	}
 
+	// Waits for any pending save, so the server reads the roster as it is on screen.
+	async function flush() {
+		clearTimeout(timer);
+		while (saving) await new Promise((r) => setTimeout(r, 150));
+		await save();
+	}
+	// The next raid day (Tuesday, Wednesday or Thursday) as YYYY-MM-DD in Madrid.
+	function nextRaidDay() {
+		const day = new Date();
+		for (let i = 0; i < 8; i++, day.setDate(day.getDate() + 1))
+			if ([2, 3, 4].includes(day.getDay())) break;
+		return day.toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });
+	}
+	// «Crear convocatoria»: day and hours, then the bot publishes it with the roster signed up.
+	function createCallup(i) {
+		const r = rosters[i];
+		const dialog = document.createElement('dialog');
+		dialog.className = 'rp-dialog';
+		dialog.setAttribute('aria-label', `Crear convocatoria con ${r.name}`);
+		dialog.innerHTML = `<form method="dialog" class="rp-dialog-box rp-callup">
+			<div class="rp-dialog-head"><h4>📣 Crear convocatoria · ${esc(r.name)}</h4></div>
+			<label>Nombre<input name="title" value="${esc(r.name)}" maxlength="120" required /></label>
+			<div class="rp-callup-time">
+				<label>Día<input name="day" type="date" value="${nextRaidDay()}" required /></label>
+				<label>Empieza<input name="start" type="time" value="23:00" required /></label>
+				<label>Termina<input name="end" type="time" value="01:00" required /></label>
+			</div>
+			<p class="rp-dialog-note">Se publica en el canal de raids de Discord con <b>${r.ids.length} titulares</b>${r.bench.length ? ` y <b>${r.bench.length} suplentes</b>` : ''} ya apuntados, con la clase y la rama de su main. Cada uno puede cambiarse o marcarse Ausente con los botones de siempre. <b>30 minutos antes</b>, el bot les manda un privado recordándoles la raid (a los suplentes, que van de suplente). Hora de Madrid.</p>
+			<p class="rp-dialog-note" data-callup-status role="status"></p>
+			<div class="rp-dialog-foot"><button type="button" class="secondary" data-cancel>Cancelar</button><button type="submit">Publicar convocatoria</button></div>
+		</form>`;
+		document.body.append(dialog);
+		const form = dialog.querySelector('form'),
+			note = dialog.querySelector('[data-callup-status]');
+		dialog.querySelector('[data-cancel]').onclick = () => dialog.close();
+		dialog.onclose = () => dialog.remove();
+		form.onsubmit = async (e) => {
+			e.preventDefault();
+			const f = form.elements,
+				button = form.querySelector('[type=submit]');
+			// Past midnight, the raid ends the next day.
+			const end = new Date(`${f.day.value}T00:00:00Z`);
+			if (f.end.value <= f.start.value) end.setUTCDate(end.getUTCDate() + 1);
+			button.disabled = true;
+			note.textContent = 'Publicando…';
+			try {
+				await flush();
+				await api('/api/roster-planner/callup', 'POST', {
+					roster: i,
+					title: f.title.value,
+					start: `${f.day.value}T${f.start.value}`,
+					end: `${end.toISOString().slice(0, 10)}T${f.end.value}`,
+					requestId: (form.dataset.requestId ||= crypto.randomUUID()),
+				});
+				toast('Convocatoria creada: sale en Discord en un minuto con todos apuntados.');
+				dialog.close();
+			} catch (err) {
+				note.textContent = err.message;
+				button.disabled = false;
+			}
+		};
+		dialog.showModal();
+	}
+
 	const groupLabels = { tank: 'Tanques', healer: 'Sanadores', melee: 'Melee', ranged: 'Distancia' };
 	const short = (i) => `R${i + 1}`;
 
@@ -353,7 +418,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 			<div class="rp-groups">${grouped(list, `r${i}`)}</div>
 			<div class="rp-drop">${free > 0 ? `<b>+ ${free}</b> ${free === 1 ? 'hueco libre' : 'huecos libres'} · arrastra aquí` : 'Roster completo'}</div>
 			${benchZone(i)}
-			<footer class="rp-foot"><button type="button" class="secondary" data-clear="${i}" ${list.length || r.bench.length ? '' : 'disabled'}>Vaciar</button></footer>
+			<footer class="rp-foot">${data.canCallup ? `<button type="button" data-callup="${i}" ${list.length ? '' : 'disabled'}>📣 Crear convocatoria</button>` : ''}<button type="button" class="secondary" data-clear="${i}" ${list.length || r.bench.length ? '' : 'disabled'}>Vaciar</button></footer>
 		</section>`;
 	}
 
@@ -396,6 +461,9 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 				rosters[i].name = input.value.trim().slice(0, 40) || `Roster ${i + 1}`;
 				changed();
 			};
+		});
+		board.querySelectorAll('[data-callup]').forEach((b) => {
+			b.onclick = () => createCallup(Number(b.dataset.callup));
 		});
 		board.querySelectorAll('[data-clear]').forEach((b) => {
 			b.onclick = () => {
@@ -500,7 +568,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 			<div>
 				<p class="eyebrow">${data.access ? 'Solo para el GM' : 'Acceso dado por el GM'} · borrador</p>
 				<h3>Simulador de rosters</h3>
-				<p>Arrastra jugadores a un roster o a su banquillo, o pulsa <b>R1</b> / <b>R2</b> en su tarjeta. Todo se guarda solo y sigue ahí cuando vuelvas. No avisa a nadie ni crea convocatorias.</p>
+				<p>Arrastra jugadores a un roster o a su banquillo, o pulsa <b>R1</b> / <b>R2</b> en su tarjeta. Todo se guarda solo y sigue ahí cuando vuelvas. No avisa a nadie hasta que pulses <b>📣 Crear convocatoria</b>.</p>
 			</div>
 			<span class="rp-status" data-planner-status role="status"></span>
 		</header>

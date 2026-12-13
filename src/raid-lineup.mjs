@@ -404,7 +404,31 @@ const eventLink = (event, env) =>
 	event.external_id && event.channel_id && env.DISCORD_GUILD_ID
 		? `https://discord.com/channels/${env.DISCORD_GUILD_ID}/${postOf(event) || event.channel_id}/${event.external_id}`
 		: `${env.APP_ORIGIN || ''}/raids`;
+const hourMinute = new Intl.DateTimeFormat('es-ES', {
+	timeZone: 'Europe/Madrid',
+	hour: '2-digit',
+	minute: '2-digit',
+});
+// The reminder 30 minutes before a call-up made from the roster simulator. Null (nothing
+// is sent) if the event is no longer open or the player has left it or marked an absence.
+export function raidSoonMessage(reminder, event, env) {
+	if (event.state !== 'Abierta') return null;
+	const raw = eventRaw(event),
+		signup = (raw.signUps || []).find((s) => s.userId === reminder.user_id);
+	const status = signup ? signupStatus(signup, raw) : null;
+	if (!signup || status === 'Ausente') return null;
+	const role =
+		status === 'Suplente'
+			? 'Vas de **suplente**: conéctate por si hace falta cubrir un hueco.'
+			: `Vas con **${signup.className}${signup.specName ? ' · ' + signup.specName : ''}**.`;
+	const content =
+		`⚔️ **Darkness of the Fallen · Recordatorio de raid**\n` +
+		`Tienes **${event.title}** a las **${hourMinute.format(new Date(event.starts_at))}** (hora de Madrid): empieza en 30 minutos.\n` +
+		`${role}\n👉 ${eventLink(event, env)}`;
+	return { content: content.slice(0, 1900) + NO_REPLY, allowed_mentions: { parse: [] } };
+}
 export function reminderMessage(db, reminder, event, env) {
+	if (reminder.kind === 'planner') return raidSoonMessage(reminder, event, env);
 	const sender =
 		db.prepare('SELECT display_name FROM users WHERE id=?').get(reminder.created_by)
 			?.display_name || 'los oficiales';
@@ -476,7 +500,7 @@ function unsignedRaiders(row, raiders) {
 const reminderRows = (db, eventId) =>
 	db
 		.prepare(
-			'SELECT user_id,name,dm_status,dm_error,sent_at,updated_at FROM raid_reminders WHERE event_id=? ORDER BY name',
+			"SELECT user_id,name,dm_status,dm_error,sent_at,updated_at FROM raid_reminders WHERE event_id=? AND kind='signup' ORDER BY name",
 		)
 		.all(eventId);
 // A reminder already sent is not repeated within this window, so a double click
@@ -509,8 +533,10 @@ export async function raidRemindersApi(
 		const counts = { queued: 0, skipped: 0 };
 		for (const r of missing) {
 			const before = previous.get(r.userId);
+			// A roster simulator reminder (kind 'planner') gives way: they left the call-up.
 			if (
 				before &&
+				before.kind !== 'planner' &&
 				(['pending', 'sending'].includes(before.dm_status) ||
 					(before.dm_status === 'sent' &&
 						Date.now() - Date.parse(before.sent_at) < REMIND_AGAIN_MS))
@@ -521,7 +547,7 @@ export async function raidRemindersApi(
 			counts.queued++;
 			if (before)
 				db.prepare(
-					"UPDATE raid_reminders SET name=?,dm_status='pending',dm_error='',attempts=0,next_at=0,created_by=?,updated_at=? WHERE id=?",
+					"UPDATE raid_reminders SET name=?,kind='signup',dm_status='pending',dm_error='',attempts=0,next_at=0,created_by=?,updated_at=? WHERE id=?",
 				).run(r.name, user.id, now(), before.id);
 			else
 				db.prepare(
@@ -599,6 +625,14 @@ async function deliverQueue(db, env, transport, limit, table, compose) {
 				).run(callup.id);
 				continue;
 			}
+			// A reminder that no longer applies (the player left the call-up) is not sent.
+			const payload = compose(callup, event);
+			if (!payload) {
+				db.prepare(
+					`UPDATE ${table} SET dm_status='skipped',dm_error='Ya no figura en la convocatoria.',updated_at=? WHERE id=?`,
+				).run(now(), callup.id);
+				continue;
+			}
 			const fail = (error, retryIn) => {
 				const attempts = callup.attempts + 1;
 				const retry = retryIn !== undefined && attempts < MAX_ATTEMPTS;
@@ -653,12 +687,7 @@ async function deliverQueue(db, env, transport, limit, table, compose) {
 			}
 			let message;
 			try {
-				message = await discord(
-					transport,
-					env,
-					`/channels/${channel.data.id}/messages`,
-					compose(callup, event),
-				);
+				message = await discord(transport, env, `/channels/${channel.data.id}/messages`, payload);
 			} catch {
 				db.prepare(
 					`UPDATE ${table} SET dm_status='uncertain',dm_error='Respuesta no confirmada: comprueba con el jugador antes de reintentar.',updated_at=? WHERE id=?`,

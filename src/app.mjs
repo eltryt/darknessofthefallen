@@ -7,6 +7,7 @@ import { slotIconSources, catalogGroups } from '../public/armory-catalog.js';
 import { gmApi, enqueueGM, gmReady } from './gm-notifications.mjs';
 import { gmCasesApi } from './gm-cases.mjs';
 import { canPlan, rosterPlannerApi } from './roster-planner.mjs';
+import { plannerCallupApi } from './planner-callup.mjs';
 import { exportRecovery } from './recovery.mjs';
 import { backupApi } from './backup-api.mjs';
 import { raidsFeedApi } from './raids-feed-api.mjs';
@@ -475,6 +476,8 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 					requirePermission,
 				})
 			)
+				return;
+			if (await plannerCallupApi({ db, user, path, method, body: () => body(req), send, env }))
 				return;
 			if (
 				await gmCasesApi({
