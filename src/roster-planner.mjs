@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HttpError, can, classKeys, combatRoles } from './domain.mjs';
 import { audit } from './database-core.mjs';
+import { raiderListUsers } from './raider-list.mjs';
 import { specs } from '../public/specs.js';
 
 // Panel → Simulador de rosters: the GM drafts two 20-player rosters from the guild's mains.
@@ -21,16 +22,19 @@ const emptyPlan = () => ({
 	updatedAt: null,
 });
 
-// Mains of everyone with a web account, archived characters left out.
+// Mains of everyone with a web account, archived characters left out. Visitors only if they
+// are on the «Lista de Raiders» (an officer added them from the armory before they signed in).
 function players(db) {
+	const list = raiderListUsers(db) || new Set();
 	return db
 		.prepare(
 			`SELECT c.id,c.name,c.surname,c.class,c.spec,c.role,c.level,c.user_id,u.display_name,u.rank
 			FROM characters c JOIN users u ON u.id=c.user_id
-			WHERE c.archived_at IS NULL AND c.is_main=1 AND u.rank<>'visitor'
+			WHERE c.archived_at IS NULL AND c.is_main=1
 			ORDER BY c.name`,
 		)
-		.all();
+		.all()
+		.filter((p) => p.rank !== 'visitor' || list.has(p.user_id));
 }
 
 // Besides the GM, the members the GM lets in (stored with the plan). They open and edit

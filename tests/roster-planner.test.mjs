@@ -56,6 +56,23 @@ test('only the GM opens the roster simulator', async () => {
 			r.body.players.map((p) => p.id),
 			['a1', 'l1'],
 		);
+		// A visitor counts once they are on the «Lista de Raiders» (added from the armory).
+		f.db
+			.prepare(
+				"INSERT INTO raid_events(id,external_id,channel_id,organizer_id,title,starts_at,state,raw,updated_at) VALUES('lr','900','ch','gm','Lista de Raiders','2030-01-01T22:00:00Z','Abierta',?,'2026-12-01')",
+			)
+			.run(
+				JSON.stringify({
+					classes: [{ name: 'Pícaro', type: 'primary', specs: [] }],
+					signUps: [
+						{ id: 1, userId: 'vis', name: 'Visitante', className: 'Pícaro', status: 'primary' },
+					],
+				}),
+			);
+		assert.deepEqual(
+			(await f.call('gm')).body.players.map((p) => p.id),
+			['a1', 'l1', 'v1'],
+		);
 		assert.deepEqual(
 			r.body.plan.rosters.map((x) => [x.name, x.slots.length]),
 			[
