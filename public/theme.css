@@ -13030,6 +13030,68 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 	padding: 3px 12px;
 	font-size: 12px;
 }
+/* Simulador de rosters: tabs «Simulador» / «Guardados» and the saved rosters. */
+.rp-tabs {
+	display: flex;
+	gap: 6px;
+	margin: 0 0 14px;
+	border-bottom: 1px solid #ffffff14;
+}
+.rp-tabs button {
+	min-height: 34px;
+	padding: 6px 14px;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	border-radius: 0;
+	background: none;
+	color: #8f877c;
+	font-size: 13px;
+}
+.rp-tabs button[aria-selected='true'] {
+	border-bottom-color: #c9a45c;
+	color: #f0d7ae;
+}
+.rp-saved-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+	gap: 12px;
+}
+.rp-saved-card {
+	display: grid;
+	gap: 8px;
+	padding: 14px;
+	border: 1px solid #ffffff14;
+	border-radius: 12px;
+	background: #ffffff06;
+}
+.rp-saved-card header {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	gap: 8px;
+}
+.rp-saved-card h4 {
+	margin: 0;
+	font:
+		400 18px Georgia,
+		serif;
+	color: #f0d7ae;
+}
+.rp-saved-card header span,
+.rp-saved-card small {
+	font-size: 12px;
+	color: #8f877c;
+}
+.rp-saved-card footer {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.rp-saved-card footer button {
+	min-height: 30px;
+	padding: 3px 12px;
+	font-size: 12px;
+}
 /* «Crear convocatoria»: day and hours in one row. */
 .rp-callup label {
 	display: grid;

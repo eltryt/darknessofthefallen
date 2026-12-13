@@ -280,6 +280,89 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		dialog.showModal();
 	}
 
+	// «Guardados»: named copies of a roster to load again into R1 or R2.
+	let saved = data.saved || [];
+	async function keepRoster(i) {
+		const name = prompt('Nombre con el que guardarlo', rosters[i].name);
+		if (name === null) return;
+		try {
+			await flush();
+			saved = (await api('/api/roster-planner/saved', 'POST', { roster: i, name })).saved;
+			renderSaved();
+			toast(`Guardado en «Guardados»: ${name.trim() || rosters[i].name}`);
+		} catch (e) {
+			toast(e.message);
+		}
+	}
+	function loadSaved(entry, i) {
+		const r = rosters[i];
+		if (
+			(r.ids.length || r.bench.length) &&
+			!confirm(`¿Cargar «${entry.name}» en ${r.name}? Se sustituye lo que tiene ahora.`)
+		)
+			return;
+		const ids = (list) => list.filter((id) => id && players.has(id));
+		r.name = entry.name;
+		r.ids = ids(entry.slots);
+		r.bench = ids(entry.bench).filter((id) => !r.ids.includes(id));
+		sortAll();
+		changed();
+		showView('board');
+		toast(`«${entry.name}» cargado en ${short(i)}`);
+	}
+	async function archiveSaved(entry) {
+		if (!confirm(`¿Archivar «${entry.name}»? Deja de salir en Guardados.`)) return;
+		try {
+			saved = (await api('/api/roster-planner/saved/' + entry.id, 'DELETE', {})).saved;
+			renderSaved();
+		} catch (e) {
+			toast(e.message);
+		}
+	}
+	function renderSaved() {
+		const tab = target.querySelector('[data-view="saved"]');
+		if (tab) tab.textContent = `Guardados (${saved.length})`;
+		const box = target.querySelector('[data-saved]');
+		if (!box) return;
+		box.innerHTML = saved.length
+			? `<div class="rp-saved-list">${saved
+					.map((entry) => {
+						const starters = entry.slots
+								.filter((id) => players.has(id))
+								.map((id) => players.get(id)),
+							bench = entry.bench.filter((id) => players.has(id));
+						const roles = Object.keys(groupLabels)
+							.map((k) => [k, starters.filter((p) => kind(p) === k).length])
+							.filter(([, n]) => n);
+						return `<article class="rp-saved-card">
+							<header><h4>${esc(entry.name)}</h4><span>${starters.length}/${SLOTS}${bench.length ? ` · ${bench.length} suplentes` : ''}</span></header>
+							<div>${roles.map(([k, n]) => `<span class="rp-chip rp-r-${k}">${n} ${groupLabels[k]}</span>`).join('')}</div>
+							<p class="rp-dialog-note">${esc(starters.map((p) => p.name).join(', ') || 'Sin titulares')}</p>
+							<small>${entry.savedAt ? new Date(entry.savedAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : ''}${entry.savedBy ? ' · ' + esc(entry.savedBy) : ''}</small>
+							<footer>${rosters.map((_, i) => `<button type="button" data-load="${esc(entry.id)}" data-into="${i}">Cargar en ${short(i)}</button>`).join('')}<button type="button" class="secondary" data-archive-saved="${esc(entry.id)}">Archivar</button></footer>
+						</article>`;
+					})
+					.join('')}</div>`
+			: '<p class="rp-empty">Aún no hay rosters guardados. Pulsa <b>💾 Guardar</b> debajo de un roster para guardarlo aquí con un nombre.</p>';
+		box.querySelectorAll('[data-load]').forEach((b) => {
+			b.onclick = () =>
+				loadSaved(
+					saved.find((x) => x.id === b.dataset.load),
+					Number(b.dataset.into),
+				);
+		});
+		box.querySelectorAll('[data-archive-saved]').forEach((b) => {
+			b.onclick = () => archiveSaved(saved.find((x) => x.id === b.dataset.archiveSaved));
+		});
+	}
+	function showView(view) {
+		target.querySelectorAll('[data-view]').forEach((b) => {
+			b.setAttribute('aria-selected', String(b.dataset.view === view));
+		});
+		target.querySelector('.rp-board').hidden = view !== 'board';
+		target.querySelector('[data-saved]').hidden = view !== 'saved';
+	}
+
 	const groupLabels = { tank: 'Tanques', healer: 'Sanadores', melee: 'Melee', ranged: 'Distancia' };
 	const short = (i) => `R${i + 1}`;
 
@@ -418,7 +501,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 			<div class="rp-groups">${grouped(list, `r${i}`)}</div>
 			<div class="rp-drop">${free > 0 ? `<b>+ ${free}</b> ${free === 1 ? 'hueco libre' : 'huecos libres'} · arrastra aquí` : 'Roster completo'}</div>
 			${benchZone(i)}
-			<footer class="rp-foot">${data.canCallup ? `<button type="button" data-callup="${i}" ${list.length ? '' : 'disabled'}>📣 Crear convocatoria</button>` : ''}<button type="button" class="secondary" data-clear="${i}" ${list.length || r.bench.length ? '' : 'disabled'}>Vaciar</button></footer>
+			<footer class="rp-foot"><button type="button" class="secondary" data-keep="${i}" ${list.length || r.bench.length ? '' : 'disabled'}>💾 Guardar</button>${data.canCallup ? `<button type="button" data-callup="${i}" ${list.length ? '' : 'disabled'}>📣 Crear convocatoria</button>` : ''}<button type="button" class="secondary" data-clear="${i}" ${list.length || r.bench.length ? '' : 'disabled'}>Vaciar</button></footer>
 		</section>`;
 	}
 
@@ -461,6 +544,9 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 				rosters[i].name = input.value.trim().slice(0, 40) || `Roster ${i + 1}`;
 				changed();
 			};
+		});
+		board.querySelectorAll('[data-keep]').forEach((b) => {
+			b.onclick = () => keepRoster(Number(b.dataset.keep));
 		});
 		board.querySelectorAll('[data-callup]').forEach((b) => {
 			b.onclick = () => createCallup(Number(b.dataset.callup));
@@ -573,6 +659,11 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 			<span class="rp-status" data-planner-status role="status"></span>
 		</header>
 		${data.access ? '<details class="rp-access" data-access></details>' : ''}
+		<div class="rp-tabs" role="tablist">
+			<button type="button" role="tab" data-view="board" aria-selected="true">Simulador</button>
+			<button type="button" role="tab" data-view="saved" aria-selected="false">Guardados</button>
+		</div>
+		<section class="rp-saved" data-saved hidden></section>
 		<div class="rp-board">
 			<section class="rp-pool" data-zone="pool">
 				<header class="rp-phead"><h4>Jugadores</h4><span data-pool-count></span></header>
@@ -620,6 +711,10 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		renderPool();
 	};
 	target.querySelector('.rp-board').addEventListener('dragstart', (e) => e.preventDefault());
+	target
+		.querySelectorAll('[data-view]')
+		.forEach((b) => (b.onclick = () => showView(b.dataset.view)));
+	renderSaved();
 	// GM only: who else may open the simulator (they see and edit the same plan).
 	const accessBox = target.querySelector('[data-access]');
 	function renderAccess() {

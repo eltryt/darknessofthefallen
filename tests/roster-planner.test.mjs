@@ -248,3 +248,46 @@ test('the GM lets a member open the simulator; only the GM changes who', async (
 		await f.close();
 	}
 });
+
+test('rosters are kept by name in «Guardados», survive edits and are archived, not erased', async () => {
+	const f = await fixture();
+	try {
+		const one = empty();
+		one[0] = 'a1';
+		one[1] = 'l1';
+		const plan = (slots) => ({
+			rosters: [
+				{ name: 'Hyjal', slots },
+				{ name: '', slots: empty() },
+			],
+		});
+		assert.equal((await f.call('gm', 'PUT', plan(one))).status, 200);
+		const path = '/api/roster-planner/saved';
+		// An empty roster is not kept; only those who open the simulator keep rosters.
+		assert.equal((await f.call('gm', 'POST', { roster: 1 }, path)).status, 400);
+		assert.equal((await f.call('off', 'POST', { roster: 0 }, path)).status, 403);
+		const kept = await f.call('gm', 'POST', { roster: 0, name: 'Hyjal miércoles' }, path);
+		assert.equal(kept.status, 201);
+		assert.deepEqual(
+			kept.body.saved.map((s) => [s.name, s.slots.filter(Boolean), s.savedBy]),
+			[['Hyjal miércoles', ['a1', 'l1'], 'GM']],
+		);
+		// Changing the board, or who may open it, keeps the saved rosters.
+		assert.equal((await f.call('gm', 'PUT', plan(empty()))).status, 200);
+		await f.call('gm', 'PUT', { access: ['ana'] }, '/api/roster-planner/access');
+		const r = await f.call('gm');
+		assert.deepEqual(r.body.plan.rosters[0].slots.filter(Boolean), []);
+		assert.equal(r.body.saved.length, 1);
+		// Archived: gone from the list, still stored.
+		const id = r.body.saved[0].id;
+		assert.deepEqual((await f.call('gm', 'DELETE', {}, `${path}/${id}`)).body.saved, []);
+		assert.equal((await f.call('gm', 'DELETE', {}, `${path}/${id}`)).status, 404);
+		const data = JSON.parse(f.db.prepare('SELECT data FROM roster_plans').get().data);
+		assert.deepEqual(
+			data.saved.map((s) => [s.name, s.archived]),
+			[['Hyjal miércoles', true]],
+		);
+	} finally {
+		await f.close();
+	}
+});

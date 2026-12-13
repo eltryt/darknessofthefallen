@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { HttpError, can, classKeys, combatRoles } from './domain.mjs';
 import { audit } from './database-core.mjs';
 import { specs } from '../public/specs.js';
@@ -94,6 +95,28 @@ export function plannedRoster(db, index) {
 	};
 }
 
+// «Guardados»: named copies of a roster (starters and bench) to load again later. Kept
+// with the plan; an archived one is hidden, not erased.
+export const SAVED_MAX = 30;
+function savedRosters(db) {
+	const list = savedData(db)?.saved;
+	return Array.isArray(list) ? list : [];
+}
+// The active ones, with characters no longer mains left out.
+function savedView(db, valid) {
+	const keep = (ids) => (Array.isArray(ids) ? ids.map((id) => (valid.has(id) ? id : null)) : []);
+	return savedRosters(db)
+		.filter((r) => !r.archived)
+		.map((r) => ({
+			id: r.id,
+			name: r.name,
+			slots: keep(r.slots),
+			bench: keep(r.bench),
+			savedAt: r.savedAt,
+			savedBy: r.savedBy,
+		}));
+}
+
 export function validatePlan(input, list) {
 	const byId = new Map(list.map((p) => [p.id, p]));
 	if (!input || !Array.isArray(input.rosters) || input.rosters.length !== PLANNER_ROSTERS)
@@ -171,6 +194,57 @@ export async function rosterPlannerApi({ db, path, method, user, body, send, req
 		send(200, { access });
 		return true;
 	}
+	const saved = /^\/api\/roster-planner\/saved(?:\/([\w-]+))?$/.exec(path);
+	if (saved) {
+		requirePermission('community.read');
+		if (!canPlan(db, user)) throw new HttpError(403, 'Tu rango no permite esta acción.');
+		const list = players(db),
+			valid = new Set(list.map((p) => p.id)),
+			data = savedData(db) || emptyPlan(),
+			all = savedRosters(db);
+		if (!saved[1] && method === 'POST') {
+			const v = (await body()) || {},
+				index = Number(v.roster);
+			if (!Number.isInteger(index) || index < 0 || index >= PLANNER_ROSTERS)
+				throw new HttpError(400, 'Roster no válido.');
+			const r = readPlan(db, valid).rosters[index];
+			if (![...r.slots, ...r.bench].some(Boolean))
+				throw new HttpError(400, 'Ese roster está vacío.');
+			if (all.filter((x) => !x.archived).length >= SAVED_MAX)
+				throw new HttpError(400, `Ya hay ${SAVED_MAX} rosters guardados: archiva alguno antes.`);
+			const name =
+				(typeof v.name === 'string' ? v.name.trim().slice(0, NAME_LENGTH) : '') || r.name;
+			const entry = {
+				id: randomUUID(),
+				name,
+				slots: r.slots,
+				bench: r.bench,
+				savedAt: new Date().toISOString(),
+				savedBy: user.display_name || '',
+			};
+			writeData(db, { ...data, saved: [...all, entry] }, user);
+			audit(db, user.id, 'planner.saved', entry.id, {
+				name,
+				players: r.slots.filter(Boolean).length,
+				bench: r.bench.filter(Boolean).length,
+			});
+			send(201, { saved: savedView(db, valid) });
+			return true;
+		}
+		if (saved[1] && method === 'DELETE') {
+			const entry = all.find((x) => x.id === saved[1] && !x.archived);
+			if (!entry) throw new HttpError(404, 'Roster guardado no encontrado.');
+			writeData(
+				db,
+				{ ...data, saved: all.map((x) => (x === entry ? { ...x, archived: true } : x)) },
+				user,
+			);
+			audit(db, user.id, 'planner.saved.archived', entry.id, { name: entry.name });
+			send(200, { saved: savedView(db, valid) });
+			return true;
+		}
+		throw new HttpError(405, 'Método no permitido.');
+	}
 	if (path !== '/api/roster-planner') return false;
 	const requirePlanner = () => {
 		requirePermission('community.read');
@@ -183,6 +257,7 @@ export async function rosterPlannerApi({ db, path, method, user, body, send, req
 		send(200, {
 			players: list,
 			plan: readPlan(db, new Set(list.map((p) => p.id))),
+			saved: savedView(db, new Set(list.map((p) => p.id))),
 			canEditRoles: can(user, 'character.role'),
 			// Raid leaders, officers and the GM turn a roster into the bot's call-up.
 			canCallup: can(user, 'attendance.manage'),
@@ -195,7 +270,11 @@ export async function rosterPlannerApi({ db, path, method, user, body, send, req
 		requirePlanner();
 		const list = players(db);
 		const plan = validatePlan(await body(), list);
-		const now = writeData(db, { ...plan, access: plannerAccess(db) }, user);
+		const now = writeData(
+			db,
+			{ ...plan, access: plannerAccess(db), saved: savedRosters(db) },
+			user,
+		);
 		send(200, { plan: { ...plan, updatedAt: now } });
 		return true;
 	}
