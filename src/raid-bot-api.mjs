@@ -13,6 +13,7 @@ import {
 	applySignup,
 	applyTemplate,
 	botEnv,
+	botRest,
 	botError,
 	botEvent,
 	botIcons,
@@ -273,6 +274,74 @@ function component(db, env, interaction) {
 	}
 	return say('Acción no reconocida.');
 }
+// «📣 Aviso» in a group run's forum post: only its organizer (or the GM, officers and raid
+// leaders) writes there, through a form the bot posts for them. The forum itself is closed.
+const LEADS = ['raid_leader', 'officer', 'leader'];
+function leads(env, member) {
+	let map = {};
+	try {
+		map = JSON.parse(env.DISCORD_ROLE_MAP || '{}');
+	} catch {
+		map = {};
+	}
+	return (
+		(env.DISCORD_LEADER_ID && member?.user?.id === env.DISCORD_LEADER_ID) ||
+		(member?.roles || []).some((r) => LEADS.includes(map[r]))
+	);
+}
+export const NOTICE_MAX = 1000;
+async function notice(db, env, interaction, transport) {
+	const [, kind, eventId] = String(interaction.data?.custom_id || '').split(':'),
+		member = interaction.member,
+		user = member?.user;
+	if (!snowflake(user?.id)) return say('Acción no reconocida.');
+	const event = botEvent(db, eventId),
+		row = db.prepare('SELECT state FROM raid_events WHERE id=?').get(eventId);
+	if (!event?.doc.forum || !row || ['Eliminada', 'Cancelada'].includes(row.state))
+		return say('Este grupo ya no existe.');
+	if (Date.now() >= event.doc.endTime * 1000) return say('Este grupo ya ha terminado.');
+	if (event.doc.leaderId !== user.id && !leads(env, member))
+		return say('Solo quien creó el grupo puede publicar avisos en él.');
+	if (kind === 'n')
+		return {
+			type: 9,
+			data: {
+				custom_id: `rs:m:${eventId}`,
+				title: 'Aviso para el grupo',
+				components: [
+					{
+						type: 1,
+						components: [
+							{
+								type: 4,
+								custom_id: 'text',
+								label: 'Cambio de hora, aclaración…',
+								style: 2,
+								min_length: 2,
+								max_length: NOTICE_MAX,
+								placeholder: 'Ej.: Empezamos a las 22:30 en vez de a las 22:00.',
+								required: true,
+							},
+						],
+					},
+				],
+			},
+		};
+	const text = String(interaction.data.components?.[0]?.components?.[0]?.value || '')
+		.trim()
+		.slice(0, NOTICE_MAX);
+	if (text.length < 2) return say('El aviso está vacío.');
+	const name = (member.nick || user.global_name || user.username || '').slice(0, 80);
+	await botRest(env, transport, 'POST', `/channels/${event.row.channel_id}/messages`, {
+		content: `📣 **Aviso de ${name}:**\n${text}`,
+		allowed_mentions: { parse: [] },
+	});
+	return say('📣 Aviso publicado en el grupo.');
+}
+const isNotice = (interaction) =>
+	(interaction.type === 3 && /^rs:n:/.test(interaction.data?.custom_id || '')) ||
+	(interaction.type === 5 && /^rs:m:/.test(interaction.data?.custom_id || ''));
+
 // Discord signs every call with the application's key; nothing unsigned gets in.
 export async function raidBotInteraction(db, env, req, transport = fetch) {
 	let raw = '';
@@ -300,6 +369,17 @@ export async function raidBotInteraction(db, env, req, transport = fetch) {
 			return { status: 200, body: await groupInteraction(db, env, interaction, transport) };
 		} catch (e) {
 			return { status: 200, body: groupError(e) };
+		}
+	if (interaction.guild_id === env.DISCORD_GUILD_ID && isNotice(interaction))
+		try {
+			return { status: 200, body: await notice(db, env, interaction, transport) };
+		} catch (e) {
+			return {
+				status: 200,
+				body: say(
+					e instanceof HttpError ? e.message : 'No se pudo publicar el aviso. Inténtalo de nuevo.',
+				),
+			};
 		}
 	if (interaction.guild_id !== env.DISCORD_GUILD_ID || interaction.type !== 3)
 		return { status: 200, body: say('Acción no disponible.') };

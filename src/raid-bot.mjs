@@ -793,14 +793,23 @@ export function renderMessage(doc, eventId, emojis, origin, closed = false, leve
 		{ type: 2, style: 4, custom_id: `rs:x:${eventId}`, label: 'Retirarme', disabled: closed },
 	].slice(0, 5);
 	const rows = [{ type: 1, components: main }];
-	if (look.showWebLink !== false && /^https:\/\//.test(origin || ''))
-		rows.push({
-			type: 1,
-			components: [
-				{ type: 2, style: 5, label: 'Mi perfil (Battle.net)', url: `${origin}/perfil` },
-				{ type: 2, style: 5, label: 'Ver en la web', url: `${origin}/raids` },
-			],
+	const second = [];
+	// In a group run's forum post only its organizer writes, through this button.
+	if (doc.forum)
+		second.push({
+			type: 2,
+			style: 1,
+			custom_id: `rs:n:${eventId}`,
+			label: 'Aviso del organizador',
+			emoji: { name: '📣' },
+			disabled: Date.now() >= doc.endTime * 1000,
 		});
+	if (look.showWebLink !== false && /^https:\/\//.test(origin || ''))
+		second.push(
+			{ type: 2, style: 5, label: 'Mi perfil (Battle.net)', url: `${origin}/perfil` },
+			{ type: 2, style: 5, label: 'Ver en la web', url: `${origin}/raids` },
+		);
+	if (second.length) rows.push({ type: 1, components: second });
 	return { embeds: [embed], components: rows, allowed_mentions: { parse: [] } };
 }
 

@@ -982,6 +982,49 @@ test('in a forum, each group run is its own post: tagged, renamed and archived a
 		const shown = (await f.request('/api/events/' + id, 'member')).body;
 		assert.ok(shown.discordUrl.endsWith(`/${threadId}/${threadId}`));
 
+		// «📣 Aviso»: only the organizer (or a raid leader) writes in the post, through a form.
+		const noticeButton = f.discord.messages
+			.get(threadId)
+			.components.flatMap((r) => r.components)
+			.find((b) => b.custom_id === `rs:n:${id}`);
+		assert.ok(noticeButton && !noticeButton.disabled);
+		assert.match(
+			(await f.press(ids.member, `rs:n:${id}`)).body.data.content,
+			/Solo quien creó el grupo/,
+		);
+		const form = await f.press(ids.raid_leader, `rs:n:${id}`);
+		assert.equal(form.body.type, 9);
+		const submit = (userId, text, roles = []) =>
+			f.interact({
+				type: 5,
+				guild_id: env.DISCORD_GUILD_ID,
+				member: { nick: 'Organizador', roles, user: { id: userId, username: 'user' } },
+				data: {
+					custom_id: form.body.data.custom_id,
+					components: [{ type: 1, components: [{ type: 4, custom_id: 'text', value: text }] }],
+				},
+			});
+		const posted = () =>
+			f.discord.calls.filter(
+				(c) => c.method === 'POST' && c.path.endsWith(`/channels/${threadId}/messages`),
+			);
+		const sentBefore = posted().length;
+		// A forged form from someone else is refused as well.
+		assert.match((await submit(ids.member, 'Hola @everyone')).body.data.content, /Solo quien/);
+		assert.equal(posted().length, sentBefore);
+		assert.match(
+			(await submit(ids.raid_leader, 'Empezamos a las 22:30 @everyone')).body.data.content,
+			/Aviso publicado/,
+		);
+		const sent = posted().at(-1).body;
+		assert.equal(sent.content, '📣 **Aviso de Organizador:**\nEmpezamos a las 22:30 @everyone');
+		assert.deepEqual(sent.allowed_mentions, { parse: [] });
+		// A raid leader may write in any group's post.
+		assert.match(
+			(await submit(ids.member, 'Cambio de sitio', [LEADER_ROLE])).body.data.content,
+			/Aviso publicado/,
+		);
+
 		// One place: the first sign-up fills it and the post shows «Llena».
 		f.db.prepare("UPDATE characters SET level=58 WHERE id='char1'").run();
 		assert.match((await f.press(ids.member, `rs:a:${id}`)).body.data.content, /Apuntado/);
