@@ -288,8 +288,11 @@ export async function addFromArmory(db, env, actor, input, fetcher = fetch) {
 		throw new HttpError(404, `Blizzard no encuentra «${slug}» en el armory de Forever.`);
 	if (!p.ok) throw new HttpError(502, 'Blizzard no ha respondido. Prueba en un minuto.');
 	const body = await p.json();
+	// The character profile names its class and race differently from the account list.
 	const c = readCharacter({
 		...body,
+		playable_class: body.playable_class || body.character_class,
+		playable_race: body.playable_race || body.race,
 		surname:
 			body.surname ||
 			slug

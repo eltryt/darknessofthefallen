@@ -488,8 +488,14 @@ test('an officer adds a member character from the Forever armory by Discord id',
 			return new Response(JSON.stringify({ access_token: 'app' }));
 		if (String(url).includes('/profile/wow/character/maka-forever?'))
 			return new Response(
+				// The character profile's own shape: character_class and race.
 				JSON.stringify({
-					...bnet(321, 'Maka', undefined, 5, 7, 60),
+					id: 321,
+					name: 'Maka',
+					level: 60,
+					character_class: { id: 5, name: 'Sacerdote' },
+					race: { id: 7, name: 'Gnomo' },
+					faction: { type: 'ALLIANCE' },
 					realm: { id: 5555 },
 					guild: { name: 'Darkness of the Fallen' },
 				}),
