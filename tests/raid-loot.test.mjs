@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { parseRaid, slotOf, raids } from '../scripts/build-raid-loot.mjs';
+import { parseRaid, slotOf } from '../scripts/build-raid-loot.mjs';
+import { foreverRaids, parseMethod, parseWowhead } from '../scripts/build-forever-raids.mjs';
 import { bossPortraits } from '../public/boss-portraits.js';
 import { wishLabel, isWanted } from '../public/wish-states.js';
 import { openDatabase } from '../src/db.mjs';
 import { createApp } from '../src/app.mjs';
 import { issueSession } from '../src/auth.mjs';
 
-// The wishlist's raid catalogue: every Classic raid with its bosses and their loot.
+// The wishlist's raid catalogue: WoW Forever's raids with their bosses and their loot.
 const catalog = JSON.parse(
 	readFileSync(new URL('../public/catalog/raids.json', import.meta.url), 'utf8'),
 );
@@ -69,22 +70,18 @@ test('the slot and type of an item come from its Spanish tooltip', () => {
 	assert.deepEqual(slotOf('<b>Cabeza de Onyxia</b>'), { slot: '', type: '' });
 });
 
-test('the catalogue has every raid and boss, with loot, and portraits that exist', () => {
+test('the catalogue has the three Forever raids, every boss with loot', () => {
 	assert.deepEqual(
-		catalog.raids.map((r) => [r.id, r.bosses.length]),
+		catalog.raids.map((r) => [r.id, r.name, r.size, r.bosses.length]),
 		[
-			['mc', 10],
-			['onyxia', 1],
-			['bwl', 8],
-			['zg', 13],
-			['aq20', 6],
-			['aq40', 9],
-			['naxx', 15],
+			['onyxia', 'Guarida de Onyxia', 40, 1],
+			['hyjal', 'Cima Hyjal', 20, 14],
+			['barrow', 'Cavernas del Túmulo', 10, 6],
 		],
 	);
 	assert.deepEqual(
 		catalog.raids.map((r) => r.id),
-		raids.map((r) => r.id),
+		foreverRaids.map((r) => r.id),
 	);
 	const ids = new Set();
 	for (const raid of catalog.raids)
@@ -98,15 +95,54 @@ test('the catalogue has every raid and boss, with loot, and portraits that exist
 			}
 			assert.equal(boss.portrait, bossPortraits.includes(boss.npc), boss.name);
 		}
-	for (const npc of bossPortraits)
-		assert.ok(
-			existsSync(new URL(`../public/assets/bosses/${npc}.webp`, import.meta.url)),
-			String(npc),
-		);
-	const nefarian = catalog.raids[2].bosses.find((b) => b.npc === 11583);
-	assert.equal(nefarian.name, 'Nefarian');
-	assert.ok(nefarian.items.some((i) => i.id === 19003)); // Cabeza de Nefarian
-	assert.ok(!nefarian.items.some((i) => /saco de gemas/i.test(i.name)));
+	// Hyjal in the guild's Progress order, trash last.
+	const hyjal = catalog.raids[1].bosses.map((b) => b.name);
+	assert.deepEqual(hyjal.slice(0, 3), ['Bandalar', 'Time-Lost Battalion', 'Old Gloomlurker']);
+	assert.equal(hyjal.at(-1), 'Bichos de la banda');
+	// Items Forever reuses from Classic keep their Spanish name; new ones are in English.
+	const onyxia = catalog.raids[0].bosses[0];
+	assert.ok(onyxia.portrait);
+	assert.ok(onyxia.items.some((i) => i.name === 'Cabeza de Onyxia'));
+	const bandalar = catalog.raids[1].bosses[0].items;
+	assert.ok(bandalar.some((i) => i.id === 278496 && i.name === 'Starbreaker Gauntlets'));
+});
+
+test('Method and Wowhead Forever loot pages are read boss by boss', () => {
+	const method = `<h3 id="forever-raid-loot-hyjal-summit-1-bandalar-heading">Bandalar Loot Table</h3>
+		<table><tr><td><a href="https://www.wowhead.com/forever/item=278202" target="_blank">Dreampiercer</a></td><td>Polearm</td></tr>
+		<tr><td><a href="https://www.wowhead.com/forever/item=18202" target="_blank">Eskhandar&#039;s Left Claw</a></td></tr></table>
+		<h3 id="forever-raid-loot-the-barrow-deeps-2-raid-trash-heading">Raid Trash Loot Table</h3>
+		<table><tr><td><a href="https://www.wowhead.com/forever/item=18291" target="_blank">Schematic</a></td></tr></table>`;
+	assert.deepEqual(parseMethod(method), [
+		{
+			raid: 'hyjal-summit',
+			boss: 'Bandalar',
+			items: [
+				{ id: 278202, en: 'Dreampiercer' },
+				{ id: 18202, en: "Eskhandar's Left Claw" },
+			],
+		},
+		{
+			raid: 'the-barrow-deeps',
+			boss: 'Bichos de la banda',
+			items: [{ id: 18291, en: 'Schematic' }],
+		},
+	]);
+	const wowhead = String.raw`[h2 type=bar]Loot[/h2]
+
+[center][h3 toc="Chillhowl"]Chillhowl[/h3]
+
+[tr][td][item=278555][/td][td]Mace[/td][/tr]
+
+[tr][td][span class="fa fa-star"][/span][item=279493][/td][/tr]
+
+[h3]Trash Drops[/h3]
+
+[tr][td][item=18291][/td][/tr]`;
+	assert.deepEqual(parseWowhead(wowhead), [
+		{ boss: 'Chillhowl', items: [278555, 279493] },
+		{ boss: 'Bichos de la banda', items: [18291] },
+	]);
 });
 
 test('old wishlist marks read as the new ones', () => {

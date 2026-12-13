@@ -5,7 +5,8 @@
 // stored as small WebP files. Classic loot, shown as orientative for WoW Forever.
 //
 // Run: node scripts/build-raid-loot.mjs
-// Writes public/catalog/raids.json, public/boss-portraits.js and public/assets/bosses/.
+// Writes public/catalog/raids-classic.json, public/boss-portraits.js and public/assets/bosses/.
+// The wishlist now uses WoW Forever's raids (scripts/build-forever-raids.mjs → raids.json).
 import { mkdir, writeFile } from 'node:fs/promises';
 import sharp from 'sharp';
 import { format, resolveConfig } from 'prettier';
@@ -203,7 +204,7 @@ async function main() {
 		generatedAt: new Date().toISOString(),
 		raids: out,
 	};
-	await writeFile(new URL('catalog/raids.json', OUT), JSON.stringify(catalog));
+	await writeFile(new URL('catalog/raids-classic.json', OUT), JSON.stringify(catalog));
 	// Written already formatted: CI checks the style of every file in public/.
 	const portraitsFile = new URL('boss-portraits.js', OUT);
 	const code = `// Bosses with a portrait in /assets/bosses/<npc>.webp (scripts/build-raid-loot.mjs).\nexport const bossPortraits = ${JSON.stringify(portraits.sort((a, b) => a - b))};\n`;

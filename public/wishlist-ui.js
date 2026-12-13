@@ -10,8 +10,8 @@ import {
 // One wishlist per character. Every raid of the game, its bosses as portraits and, for
 // the boss you open, its loot as a grid of icons: click one to mark it as BiS, Mejora
 // mayor or Mejora menor with a priority and notes for the officers. The loot tables
-// come from public/catalog/raids.json (scripts/build-raid-loot.mjs): Classic loot,
-// orientative for WoW Forever.
+// come from public/catalog/raids.json (scripts/build-forever-raids.mjs): WoW Forever's
+// phase 1 raids, Guarida de Onyxia, Cima Hyjal and Cavernas del Túmulo.
 const filters = [
 	['all', 'Todo'],
 	['marked', 'Marcados'],
@@ -234,9 +234,10 @@ export async function mountWishlist(host, character, refresh, ctx) {
 			<details class="catalog-note">
 				<summary>¿De dónde sale el botín de cada jefe?</summary>
 				<p>
-					De las tablas de botín de WoW Classic (AtlasLoot Classic), contrastadas con Wowhead
-					Classic, con los nombres del cliente en español. WoW Forever parte de Classic, así que es
-					orientativo: si algo cambia en Forever, avisa a un oficial.
+					De las tablas de botín de la fase 1 de WoW Forever publicadas por Method, contrastadas con
+					las guías de Wowhead Forever. Los objetos que Forever recupera de Classic salen con su
+					nombre en español; los nuevos aún no tienen nombre en español y salen en inglés. Blizzard
+					va retocando el botín: si algo no cuadra, avisa a un oficial.
 				</p>
 			</details>`;
 		bind();
