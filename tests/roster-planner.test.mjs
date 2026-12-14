@@ -78,6 +78,7 @@ test('only the GM opens the roster simulator', async () => {
 			[
 				['Roster 1', 20],
 				['Roster 2', 20],
+				['Raid de 40', 40],
 			],
 		);
 	} finally {
@@ -106,6 +107,7 @@ test('the GM saves two rosters and the same person may be in both', async () => 
 			[
 				['Zul', ['a1', 'l1']],
 				['Roster 2', ['a1']],
+				['Raid de 40', []],
 			],
 		);
 		assert.ok(r.body.plan.updatedAt);
@@ -193,6 +195,7 @@ test('each roster keeps a bench; nobody is a starter and a substitute of the sam
 			[
 				[['a1'], ['l1']],
 				[[], ['a1']],
+				[[], []],
 			],
 		);
 		// Starter and substitute in the same roster, or a bench of the wrong size: refused.
@@ -303,6 +306,53 @@ test('rosters are kept by name in «Guardados», survive edits and are archived,
 		assert.deepEqual(
 			data.saved.map((s) => [s.name, s.archived]),
 			[['Hyjal miércoles', true]],
+		);
+	} finally {
+		await f.close();
+	}
+});
+
+test('the raid of 40 is a third roster, kept when an older page saves only the two of 20', async () => {
+	const f = await fixture();
+	try {
+		const forty = Array(40).fill(null);
+		forty[0] = 'a1';
+		forty[39] = 'l1';
+		const put = (rosters) => f.call('gm', 'PUT', { rosters });
+		assert.equal(
+			(await put([{ slots: empty() }, { slots: empty() }, { name: 'Onyxia', slots: forty }]))
+				.status,
+			200,
+		);
+		// A page opened before this change sends two rosters: the raid of 40 stays.
+		const one = empty();
+		one[0] = 'a1';
+		assert.equal((await put([{ slots: one }, { slots: empty() }])).status, 200);
+		const r = await f.call('gm');
+		assert.deepEqual(
+			r.body.plan.rosters.map((x) => [x.name, x.slots.filter(Boolean), x.slots.length]),
+			[
+				['Roster 1', ['a1'], 20],
+				['Roster 2', [], 20],
+				['Onyxia', ['a1', 'l1'], 40],
+			],
+		);
+		// 40 slots in the third, no more and no fewer.
+		assert.equal(
+			(await put([{ slots: empty() }, { slots: empty() }, { slots: empty() }])).status,
+			400,
+		);
+		// Kept in «Guardados» with its size.
+		const saved = await f.call(
+			'gm',
+			'POST',
+			{ roster: 2, name: 'Ony' },
+			'/api/roster-planner/saved',
+		);
+		assert.equal(saved.status, 201);
+		assert.deepEqual(
+			saved.body.saved.map((x) => [x.name, x.size, x.slots.length]),
+			[['Ony', 40, 40]],
 		);
 	} finally {
 		await f.close();

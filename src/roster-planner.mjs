@@ -4,19 +4,22 @@ import { audit } from './database-core.mjs';
 import { raiderListUsers } from './raider-list.mjs';
 import { specs } from '../public/specs.js';
 
-// Panel → Simulador de rosters: the GM drafts two 20-player rosters from the guild's mains.
-// A draft that messages no one by itself; «Crear convocatoria» turns a roster into the
-// bot's call-up (see planner-callup.mjs). Each roster keeps its 20 slots in order (null = empty slot).
-export const PLANNER_ROSTERS = 2;
+// Panel → Simulador de rosters: the GM drafts two 20-player rosters and one of 40 (its own
+// tab, «Raid de 40») from the guild's mains. A draft that messages no one by itself;
+// «Crear convocatoria» turns a roster into the bot's call-up (see planner-callup.mjs). Each
+// roster keeps its slots in order (null = empty slot).
+export const PLANNER_SIZES = [20, 20, 40];
+export const PLANNER_ROSTERS = PLANNER_SIZES.length;
 export const PLANNER_SLOTS = 20;
+const defaultName = (i) => (PLANNER_SIZES[i] === 40 ? 'Raid de 40' : `Roster ${i + 1}`);
 // Each roster also keeps a bench (banquillo) of substitutes.
 export const PLANNER_BENCH = 10;
 const NAME_LENGTH = 40;
 
 const emptyPlan = () => ({
-	rosters: Array.from({ length: PLANNER_ROSTERS }, (_, i) => ({
-		name: `Roster ${i + 1}`,
-		slots: Array(PLANNER_SLOTS).fill(null),
+	rosters: PLANNER_SIZES.map((size, i) => ({
+		name: defaultName(i),
+		slots: Array(size).fill(null),
 		bench: Array(PLANNER_BENCH).fill(null),
 	})),
 	updatedAt: null,
@@ -114,6 +117,8 @@ function savedView(db, valid) {
 		.map((r) => ({
 			id: r.id,
 			name: r.name,
+			// Rosters kept before the raid of 40 existed are all of 20.
+			size: r.size || PLANNER_SLOTS,
 			slots: keep(r.slots),
 			bench: keep(r.bench),
 			savedAt: r.savedAt,
@@ -121,15 +126,22 @@ function savedView(db, valid) {
 		}));
 }
 
-export function validatePlan(input, list) {
+// `current` fills in the rosters a page opened before the raid of 40 existed doesn't send.
+export function validatePlan(input, list, current = emptyPlan()) {
 	const byId = new Map(list.map((p) => [p.id, p]));
-	if (!input || !Array.isArray(input.rosters) || input.rosters.length !== PLANNER_ROSTERS)
+	if (
+		!input ||
+		!Array.isArray(input.rosters) ||
+		input.rosters.length < 2 ||
+		input.rosters.length > PLANNER_ROSTERS
+	)
 		throw new HttpError(400, `El simulador tiene ${PLANNER_ROSTERS} rosters.`);
+	const rosters = PLANNER_SIZES.map((_, i) => input.rosters[i] ?? current.rosters[i]);
 	return {
-		rosters: input.rosters.map((r, i) => {
+		rosters: rosters.map((r, i) => {
 			const name = typeof r?.name === 'string' ? r.name.trim().slice(0, NAME_LENGTH) : '';
-			if (!Array.isArray(r?.slots) || r.slots.length !== PLANNER_SLOTS)
-				throw new HttpError(400, `Cada roster tiene ${PLANNER_SLOTS} huecos.`);
+			if (!Array.isArray(r?.slots) || r.slots.length !== PLANNER_SIZES[i])
+				throw new HttpError(400, `Ese roster tiene ${PLANNER_SIZES[i]} huecos.`);
 			// Plans saved before the bench existed have none: an empty bench.
 			const bench = r.bench ?? Array(PLANNER_BENCH).fill(null);
 			if (!Array.isArray(bench) || bench.length !== PLANNER_BENCH)
@@ -146,7 +158,7 @@ export function validatePlan(input, list) {
 				return id;
 			};
 			const slots = r.slots.map(check);
-			return { name: name || `Roster ${i + 1}`, slots, bench: bench.map(check) };
+			return { name: name || defaultName(i), slots, bench: bench.map(check) };
 		}),
 	};
 }
@@ -221,6 +233,7 @@ export async function rosterPlannerApi({ db, path, method, user, body, send, req
 			const entry = {
 				id: randomUUID(),
 				name,
+				size: r.slots.length,
 				slots: r.slots,
 				bench: r.bench,
 				savedAt: new Date().toISOString(),
@@ -273,7 +286,7 @@ export async function rosterPlannerApi({ db, path, method, user, body, send, req
 	if (method === 'PUT') {
 		requirePlanner();
 		const list = players(db);
-		const plan = validatePlan(await body(), list);
+		const plan = validatePlan(await body(), list, readPlan(db, new Set(list.map((p) => p.id))));
 		const now = writeData(
 			db,
 			{ ...plan, access: plannerAccess(db), saved: savedRosters(db) },

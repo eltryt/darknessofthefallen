@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { HttpError, can, classKeys, text } from './domain.mjs';
 import { audit, transaction } from './database-core.mjs';
 import { specs } from '../public/specs.js';
-import { canPlan, plannedRoster, PLANNER_ROSTERS, PLANNER_SLOTS } from './roster-planner.mjs';
+import { canPlan, plannedRoster, PLANNER_ROSTERS } from './roster-planner.mjs';
 import { queueEvent, signupFingerprint } from './raid-events.mjs';
 import { madridInstant } from './raid-time.mjs';
 import {
@@ -100,7 +100,7 @@ export async function plannerCallupApi({ db, user, path, method, body, send, env
 		category: 'Oficial',
 		roster: roster.name,
 		public: false,
-		size: PLANNER_SLOTS,
+		size: roster.slots.length,
 		description: config.description,
 		minLevel: null,
 		composition: composition({

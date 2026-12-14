@@ -5,11 +5,13 @@ import { buffCoverage } from './raid-buffs.js';
 import { roleKind } from './lineup-board.js';
 
 // Panel → Simulador de rosters (GM only). The guild's mains on the left and two rosters of
-// 20 on the right, filled by dragging cards or with the R1 / R2 buttons on a phone.
+// 20 on the right, filled by dragging cards or with the R1 / R2 buttons on a phone. The
+// «Raid de 40» tab holds a third roster, of 40, that works the same way.
 // It saves the draft by itself; «Crear convocatoria» publishes a roster as the bot's call-up
 // with everyone already signed up. The same person may be in both rosters; their card then
 // says so.
 const SLOTS = 20;
+const defaultName = (size, i) => (size === 40 ? 'Raid de 40' : `Roster ${i + 1}`);
 const BENCH = 10;
 const roleOrder = { tank: 0, healer: 1, melee: 2, ranged: 3 };
 const classOrder = [
@@ -95,10 +97,15 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 	// gaps, sorted by role then class. Zones: 'pool', 'r0'/'r1' (starters), 'b0'/'b1' (bench).
 	const rosters = data.plan.rosters.map((r) => ({
 		name: r.name,
+		size: r.slots.length,
 		ids: r.slots.filter((id) => id && players.has(id)),
 		bench: (r.bench || []).filter((id) => id && players.has(id)),
 	}));
 	const filter = { text: '', role: 'all', cls: '', hideFull: false };
+	// 'board' shows the two rosters of 20, 'raid40' the one of 40, 'saved' the kept ones.
+	let view = 'board';
+	const shown = () =>
+		rosters.map((_, i) => i).filter((i) => (view === 'raid40') === (rosters[i].size === 40));
 	let saving = null,
 		pending = false,
 		savedAt = data.plan.updatedAt,
@@ -123,7 +130,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		});
 	sortAll();
 	const zoneList = (zone) => rosters[Number(zone.slice(1))][zone[0] === 'r' ? 'ids' : 'bench'];
-	const zoneLimit = (zone) => (zone[0] === 'r' ? SLOTS : BENCH);
+	const zoneLimit = (zone) => (zone[0] === 'r' ? rosters[Number(zone.slice(1))].size : BENCH);
 	const has = (list, userId) => list.some((id) => players.get(id).user_id === userId);
 	// Where this person is in roster i: 'starter', 'bench' or null.
 	const spot = (i, userId) =>
@@ -148,7 +155,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 			const body = {
 				rosters: rosters.map((r) => ({
 					name: r.name,
-					slots: Array.from({ length: SLOTS }, (_, j) => r.ids[j] ?? null),
+					slots: Array.from({ length: r.size }, (_, j) => r.ids[j] ?? null),
 					bench: Array.from({ length: BENCH }, (_, j) => r.bench[j] ?? null),
 				})),
 			};
@@ -191,7 +198,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 			if (list.length >= zoneLimit(to))
 				return toast(
 					to[0] === 'r'
-						? `${r.name} ya tiene ${SLOTS} jugadores.`
+						? `${r.name} ya tiene ${r.size} jugadores.`
 						: `El banquillo de ${r.name} ya tiene ${BENCH} jugadores.`,
 				);
 		}
@@ -302,13 +309,15 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		)
 			return;
 		const ids = (list) => list.filter((id) => id && players.has(id));
+		if ((entry.size || SLOTS) !== r.size)
+			return toast(`«${entry.name}» es de ${entry.size || SLOTS} y ${r.name} de ${r.size}.`);
 		r.name = entry.name;
 		r.ids = ids(entry.slots);
 		r.bench = ids(entry.bench).filter((id) => !r.ids.includes(id));
 		sortAll();
 		changed();
-		showView('board');
-		toast(`«${entry.name}» cargado en ${short(i)}`);
+		showView(r.size === 40 ? 'raid40' : 'board');
+		toast(`«${entry.name}» cargado en ${r.name}`);
 	}
 	async function archiveSaved(entry) {
 		if (!confirm(`¿Archivar «${entry.name}»? Deja de salir en Guardados.`)) return;
@@ -335,11 +344,19 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 							.map((k) => [k, starters.filter((p) => kind(p) === k).length])
 							.filter(([, n]) => n);
 						return `<article class="rp-saved-card">
-							<header><h4>${esc(entry.name)}</h4><span>${starters.length}/${SLOTS}${bench.length ? ` · ${bench.length} suplentes` : ''}</span></header>
+							<header><h4>${esc(entry.name)}</h4><span>${starters.length}/${entry.size || SLOTS}${bench.length ? ` · ${bench.length} suplentes` : ''}</span></header>
 							<div>${roles.map(([k, n]) => `<span class="rp-chip rp-r-${k}">${n} ${groupLabels[k]}</span>`).join('')}</div>
 							<p class="rp-dialog-note">${esc(starters.map((p) => p.name).join(', ') || 'Sin titulares')}</p>
 							<small>${entry.savedAt ? new Date(entry.savedAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : ''}${entry.savedBy ? ' · ' + esc(entry.savedBy) : ''}</small>
-							<footer>${rosters.map((_, i) => `<button type="button" data-load="${esc(entry.id)}" data-into="${i}">Cargar en ${short(i)}</button>`).join('')}<button type="button" class="secondary" data-archive-saved="${esc(entry.id)}">Archivar</button></footer>
+							<footer>${rosters
+								.map((r, i) =>
+									r.size === (entry.size || SLOTS)
+										? `<button type="button" data-load="${esc(entry.id)}" data-into="${i}">Cargar en ${short(i)}</button>`
+										: '',
+								)
+								.join(
+									'',
+								)}<button type="button" class="secondary" data-archive-saved="${esc(entry.id)}">Archivar</button></footer>
 						</article>`;
 					})
 					.join('')}</div>`
@@ -355,16 +372,19 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 			b.onclick = () => archiveSaved(saved.find((x) => x.id === b.dataset.archiveSaved));
 		});
 	}
-	function showView(view) {
+	function showView(next) {
+		view = next;
 		target.querySelectorAll('[data-view]').forEach((b) => {
 			b.setAttribute('aria-selected', String(b.dataset.view === view));
 		});
-		target.querySelector('.rp-board').hidden = view !== 'board';
+		target.querySelector('.rp-board').hidden = view === 'saved';
 		target.querySelector('[data-saved]').hidden = view !== 'saved';
+		if (view !== 'saved') render();
 	}
 
 	const groupLabels = { tank: 'Tanques', healer: 'Sanadores', melee: 'Melee', ranged: 'Distancia' };
-	const short = (i) => `R${i + 1}`;
+	const short = (i) => (rosters[i].size === 40 ? '40' : `R${i + 1}`);
+	const benchShort = (i) => (rosters[i].size === 40 ? 'B40' : `B${i + 1}`);
 
 	// One player tile. In the list of players it carries an R1 / R2 switch per roster (B1 / B2
 	// when on that bench); in a roster it moves to the bench, to the other roster or out.
@@ -372,10 +392,11 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		const k = classKey(p.class),
 			placed = placedIn(p),
 			i = zone === null ? -1 : Number(zone.slice(1)),
-			other = i === 0 ? 1 : 0,
+			// The other roster of 20; the raid of 40 has none.
+			other = i === 0 ? 1 : i === 1 ? 0 : -1,
 			onBench = zone?.[0] === 'b';
 		const notes = [];
-		if (zone !== null && placed[other])
+		if (zone !== null && other >= 0 && placed[other])
 			notes.push(
 				`<span class="rp-note is-twice" title="También está en ${esc(rosters[other].name)}${placed[other] === 'bench' ? ' (banquillo)' : ''}">${placed[other] === 'bench' ? `Banquillo ${short(other)}` : `También en ${short(other)}`}</span>`,
 			);
@@ -389,13 +410,14 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		if (zone === null)
 			actions =
 				edit +
-				rosters
-					.map((r, j) => {
-						const at = placed[j];
+				shown()
+					.map((j) => {
+						const r = rosters[j],
+							at = placed[j];
 						const title = at
 							? `Quitar de ${r.name}${at === 'bench' ? ' (banquillo)' : ''}`
 							: `Añadir a ${r.name}`;
-						return `<button type="button" class="rp-pick${at === 'starter' ? ' is-on' : at === 'bench' ? ' is-bench' : ''}" data-toggle="${j}" data-id="${esc(p.id)}" aria-pressed="${!!at}" title="${esc(title)}">${at === 'bench' ? `B${j + 1}` : short(j)}</button>`;
+						return `<button type="button" class="rp-pick${at === 'starter' ? ' is-on' : at === 'bench' ? ' is-bench' : ''}" data-toggle="${j}" data-id="${esc(p.id)}" aria-pressed="${!!at}" title="${esc(title)}">${at === 'bench' ? benchShort(j) : short(j)}</button>`;
 					})
 					.join('');
 		else
@@ -412,18 +434,20 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 							'⤓',
 							`Bajar al banquillo de ${rosters[i].name}`,
 						) +
-						button(
-							`data-move="r${other}" data-from="${zone}"`,
-							'⇄',
-							`Pasar a ${rosters[other].name}`,
-						)) +
+						(other < 0
+							? ''
+							: button(
+									`data-move="r${other}" data-from="${zone}"`,
+									'⇄',
+									`Pasar a ${rosters[other].name}`,
+								))) +
 				button(
 					`data-move="pool" data-from="${zone}"`,
 					'✕',
 					`Quitar de ${rosters[i].name}`,
 					' is-remove',
 				);
-		return `<article class="rp-tile class-${k}${zone === null && placed.some(Boolean) ? ' is-placed' : ''}" data-card="${esc(p.id)}" data-from="${zone === null ? 'pool' : zone}">
+		return `<article class="rp-tile class-${k}${zone === null && shown().some((j) => placed[j]) ? ' is-placed' : ''}" data-card="${esc(p.id)}" data-from="${zone === null ? 'pool' : zone}">
 			<span class="rp-grip" data-handle aria-hidden="true">⠿</span>
 			<span class="rp-avatar">${k !== 'unknown' ? ClassIcon({ className: p.class, size: 'small' }) : '?'}</span>
 			<span class="rp-who"><strong>${characterLink(p.id, esc(p.name))}</strong><small>${esc(specName(p) || p.class)}${zone === null && p.display_name ? ` · ${esc(p.display_name)}` : ''}</small>${notes.length ? `<span class="rp-notes">${notes.join('')}</span>` : ''}</span>
@@ -489,13 +513,13 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 	function rosterZone(i) {
 		const r = rosters[i],
 			list = r.ids.map((id) => players.get(id)),
-			free = SLOTS - list.length;
+			free = r.size - list.length;
 		return `<section class="rp-roster${free <= 0 ? ' is-full' : ''}" data-zone="r${i}">
 			<header class="rp-rhead">
 				<span class="rp-tag">${short(i)}</span>
 				<label class="rp-name"><span class="visually-hidden">Nombre del roster ${i + 1}</span><input data-name="${i}" value="${esc(r.name)}" maxlength="40" /></label>
-				<span class="rp-count"><b>${list.length}</b>/${SLOTS}</span>
-				<span class="rp-meter" aria-hidden="true"><span style="width:${(list.length / SLOTS) * 100}%"></span></span>
+				<span class="rp-count"><b>${list.length}</b>/${r.size}</span>
+				<span class="rp-meter" aria-hidden="true"><span style="width:${(list.length / r.size) * 100}%"></span></span>
 			</header>
 			${summary(list)}
 			<div class="rp-groups">${grouped(list, `r${i}`)}</div>
@@ -514,7 +538,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 					(!q || plain(p.name).includes(q) || plain(p.display_name).includes(q)) &&
 					(filter.role === 'all' || kind(p) === filter.role) &&
 					(!filter.cls || p.class === filter.cls) &&
-					!(filter.hideFull && placedIn(p).every(Boolean)),
+					!(filter.hideFull && shown().every((i) => placedIn(p)[i])),
 			)
 			.sort(
 				(a, b) =>
@@ -536,12 +560,20 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 
 	function render() {
 		const board = target.querySelector('[data-rosters]');
-		board.innerHTML = rosters.map((_, i) => rosterZone(i)).join('');
+		board.innerHTML = shown()
+			.map((i) => rosterZone(i))
+			.join('');
+		const full = target.querySelector('[data-full-label]');
+		if (full)
+			full.textContent =
+				view === 'raid40'
+					? 'Ocultar los que ya están en la de 40'
+					: 'Ocultar los que están en los dos';
 		bindCards(board);
 		board.querySelectorAll('[data-name]').forEach((input) => {
 			input.onchange = () => {
 				const i = Number(input.dataset.name);
-				rosters[i].name = input.value.trim().slice(0, 40) || `Roster ${i + 1}`;
+				rosters[i].name = input.value.trim().slice(0, 40) || defaultName(rosters[i].size, i);
 				changed();
 			};
 		});
@@ -661,6 +693,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		${data.access ? '<details class="rp-access" data-access></details>' : ''}
 		<div class="rp-tabs" role="tablist">
 			<button type="button" role="tab" data-view="board" aria-selected="true">Simulador</button>
+			<button type="button" role="tab" data-view="raid40" aria-selected="false">Raid de 40</button>
 			<button type="button" role="tab" data-view="saved" aria-selected="false">Guardados</button>
 		</div>
 		<section class="rp-saved" data-saved hidden></section>
@@ -681,7 +714,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 						<label><span class="visually-hidden">Clase</span><select data-filter-class><option value="">Todas las clases</option>${classes
 							.map((c) => `<option>${esc(c)}</option>`)
 							.join('')}</select></label>
-						<label class="rp-check"><input type="checkbox" data-filter-full /> Ocultar los que están en los dos</label>
+						<label class="rp-check"><input type="checkbox" data-filter-full /> <span data-full-label>Ocultar los que están en los dos</span></label>
 					</div>
 				</div>
 				<div class="rp-pool-cards" data-pool-cards></div>
