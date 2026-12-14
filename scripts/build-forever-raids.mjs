@@ -7,9 +7,14 @@
 // their Spanish name; new ones have no Spanish name yet and stay in English, like the
 // bosses in Progress. Bosses whose loot nobody has published yet are left out.
 //
-// Run: node scripts/build-forever-raids.mjs   → writes public/catalog/raids.json
-import { writeFile } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
+// Boss portraits: Wowhead Forever's model render of each boss (its NPC page), cropped to
+// head and shoulders → public/assets/bosses/<npc>.webp.
+//
+// Run: node scripts/build-forever-raids.mjs   → writes public/catalog/raids.json and portraits
+//      node scripts/build-forever-raids.mjs --portraits   → only the portraits
+import { readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import sharp from 'sharp';
 import { slotOf } from './build-raid-loot.mjs';
 
 const METHOD =
@@ -72,6 +77,68 @@ export const foreverRaids = [
 const TRASH = 'Bichos de la banda';
 // Bosses that keep their Classic portrait (public/assets/bosses/<npc>.webp).
 const portraits = { Onyxia: 10184 };
+// Forever bosses: Wowhead NPC id and the display id of its 3D model (from the NPC page; the
+// item pages' «Dropped by» give the NPC). The Council of Thorns shows Lady Starsong.
+export const foreverModels = {
+	// A third and fourth value, when there: the square [left, top, side] of the 300×300 render to
+	// keep, for models whose antlers, glow or crouch fool the automatic crop.
+	Bandalar: [249790, 136071, [85, 55, 135]],
+	'Time-Lost Battalion': [250081, 136165],
+	'Old Gloomlurker': [250070, 140148],
+	'Kathris the Haunted': [250077, 136184, [75, 55, 115]],
+	'Elder Minderel': [253861, 138023],
+	'Council of Thorns': [250083, 136169],
+	'The Wild King': [256466, 139660],
+	'Ancient of Decay': [250076, 137771],
+	'Sylvestris Dusksong': [257638, 140306],
+	'Gharalis the Abyssal': [250075, 138177, [92, 85, 130]],
+	'Anara Chillwind': [249787, 136065],
+	'Tracker Stillwind': [250074, 136167],
+	'Nythus the Dreambound': [250078, 137726],
+	Chillhowl: [259867, 141938],
+	'Khalith the Dreadspinner': [259902, 144154],
+	Amethrax: [259907, 144670],
+	'Elder Tangleclaw': [259904, 145087],
+	'Well of Sorrow': [259866, 144287],
+};
+const MODEL = (display) =>
+	`https://wow.zamimg.com/modelviewer/classicplus/webthumbs/npc/${display % 256}/${display}.webp`;
+// The full-body render, trimmed and cut to its top square (head and shoulders) for the
+// round portrait; the transparent background lets the portrait's own backdrop show.
+async function modelPortrait(npc, display, box) {
+	const res = await fetch(MODEL(display), { headers: UA });
+	if (!res.ok) return false;
+	const render = Buffer.from(await res.arrayBuffer());
+	let image, area;
+	if (box) {
+		image = render;
+		area = { left: box[0], top: box[1], width: box[2], height: box[2] };
+	} else {
+		const trimmed = await sharp(render).trim().toBuffer({ resolveWithObject: true });
+		const { width: w, height: h } = trimmed.info;
+		const side = Math.round(Math.min(w, h * 0.6));
+		image = trimmed.data;
+		area = { left: Math.round((w - side) / 2), top: 0, width: side, height: Math.min(side, h) };
+	}
+	await sharp(image)
+		.extract(area)
+		.resize(160, 160, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+		.webp({ quality: 82 })
+		.toFile(fileURLToPath(new URL(`../public/assets/bosses/${npc}.webp`, import.meta.url)));
+	return true;
+}
+// Writes every Forever portrait and marks those bosses in the catalogue.
+async function addPortraits(catalog) {
+	for (const raid of catalog.raids)
+		for (const boss of raid.bosses) {
+			const model = foreverModels[boss.name];
+			if (!model || !(await modelPortrait(...model))) continue;
+			boss.npc = model[0];
+			boss.portrait = true;
+			console.log(`  retrato: ${boss.name} (${model[0]})`);
+		}
+	return catalog;
+}
 const slug = (s) =>
 	s
 		.toLowerCase()
@@ -196,6 +263,13 @@ async function main() {
 		generatedAt: new Date().toISOString(),
 		raids,
 	};
-	await writeFile(OUT, JSON.stringify(catalog));
+	await writeFile(OUT, JSON.stringify(await addPortraits(catalog)));
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	if (process.argv.includes('--portraits'))
+		await writeFile(
+			OUT,
+			JSON.stringify(await addPortraits(JSON.parse(await readFile(OUT, 'utf8')))),
+		);
+	else await main();
+}
