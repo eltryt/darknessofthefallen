@@ -4,6 +4,7 @@ import { createPublicViews } from './public-views.js';
 import { createProfileView } from './profile-view.js';
 import { createPanelView } from './panel-view.js';
 import { createArmoryView } from './armory-view.js';
+import { createGuidesView } from './guides-view.js';
 import { initMotion, pageReady } from './motion.js';
 import { initQuickSearch } from './quick-search.js';
 
@@ -157,7 +158,7 @@ async function boot() {
 		if (!data.authConfigured && !me.user) $('.login').textContent = 'Acceso de miembros';
 		// Public pages keep the title the server wrote for search engines.
 		if (!overview)
-			document.title = `${{ '/nosotros': 'Hermandad', '/raids': 'Raids', '/mapa': 'Mapa de Azeroth', '/roster': 'Roster', '/progreso': 'Progreso PvE', '/reclutamiento': 'Reclutamiento', '/contacto': 'Contacto', '/login': 'Entrar con Discord', '/perfil': 'Mi perfil', '/armeria': 'Armería', '/panel': 'Panel' }[path] || 'Inicio'} · ${s.name}`;
+			document.title = `${{ '/nosotros': 'Hermandad', '/raids': 'Raids', '/mapa': 'Mapa de Azeroth', '/roster': 'Roster', '/progreso': 'Progreso PvE', '/reclutamiento': 'Reclutamiento', '/contacto': 'Contacto', '/login': 'Entrar con Discord', '/perfil': 'Mi perfil', '/armeria': 'Armería', '/guias': 'Guías de raid', '/panel': 'Panel' }[path] || 'Inicio'} · ${s.name}`;
 		document.querySelectorAll('nav a').forEach((a) => {
 			if (a.pathname.replace(/\/$/, '') === path.replace(/\/$/, ''))
 				a.setAttribute('aria-current', 'page');
@@ -165,6 +166,11 @@ async function boot() {
 		if (me.user) {
 			$('.login').href = '/perfil';
 			$('.login').textContent = 'Mi perfil ↗';
+			if (me.permissions.includes('guides.read'))
+				$('#navigation').insertAdjacentHTML(
+					'beforeend',
+					'<a href="/guias"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/><path d="M8 7h7M8 11h5"/></svg>Guías</a>',
+				);
 			if (me.permissions.includes('roster.read'))
 				$('#navigation').insertAdjacentHTML(
 					'beforeend',
@@ -172,13 +178,16 @@ async function boot() {
 				);
 		}
 		if (path === '/panel') $('#navigation a[href="/panel"]')?.setAttribute('aria-current', 'page');
+		if (path === '/guias') $('#navigation a[href="/guias"]')?.setAttribute('aria-current', 'page');
 		initQuickSearch({ api, esc, me });
 		const context = { ...operationsContext(), $, title, roles, classes, opts, recruitmentChoices };
 		// Member areas share the public visual layer, which is keyed on data-page.
-		if (['/perfil', '/panel', '/armeria'].includes(path)) document.body.dataset.page = path;
+		if (['/perfil', '/panel', '/armeria', '/guias'].includes(path))
+			document.body.dataset.page = path;
 		if (path === '/perfil') await createProfileView(context).profile();
 		else if (path === '/armeria') await createArmoryView(context).armory();
 		else if (path === '/panel') await createPanelView(context).panel();
+		else if (path === '/guias') await createGuidesView(context).render();
 		else await createPublicViews(context).render(path);
 	} catch (e) {
 		if (overview) {

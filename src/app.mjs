@@ -8,6 +8,7 @@ import { gmApi, enqueueGM, gmReady } from './gm-notifications.mjs';
 import { gmCasesApi } from './gm-cases.mjs';
 import { canPlan, rosterPlannerApi } from './roster-planner.mjs';
 import { plannerCallupApi } from './planner-callup.mjs';
+import { raidGuidesApi, MAX_UPLOAD_BYTES } from './raid-guides.mjs';
 import { exportRecovery } from './recovery.mjs';
 import { backupApi } from './backup-api.mjs';
 import { raidsFeedApi } from './raids-feed-api.mjs';
@@ -253,6 +254,7 @@ const files = {
 	'/recruitment-faq.js': ['recruitment-faq.js', 'text/javascript'],
 	'/boot-state.js': ['boot-state.js', 'text/javascript'],
 	'/app.js': ['app.js', 'text/javascript'],
+	'/guides-view.js': ['guides-view.js', 'text/javascript'],
 };
 const pages = new Set([
 	'/',
@@ -267,6 +269,7 @@ const pages = new Set([
 	'/perfil',
 	'/panel',
 	'/armeria',
+	'/guias',
 ]);
 // Headers every response carries, whether served by the app or straight from assets.
 export function securityHeaders(origin) {
@@ -323,6 +326,23 @@ async function body(req) {
 	}
 	try {
 		const result = JSON.parse(raw);
+		if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error();
+		return result;
+	} catch {
+		throw new HttpError(400, 'JSON no válido.');
+	}
+}
+// A larger JSON body, only for the routes that carry a file (the guides' audio).
+async function largeBody(req, max) {
+	const chunks = [];
+	let size = 0;
+	for await (const chunk of req) {
+		size += chunk.length;
+		if (size > max) throw new HttpError(413, 'El archivo es demasiado grande.');
+		chunks.push(Buffer.from(chunk));
+	}
+	try {
+		const result = JSON.parse(Buffer.concat(chunks).toString('utf8'));
 		if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error();
 		return result;
 	} catch {
@@ -478,6 +498,26 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 			)
 				return;
 			if (await plannerCallupApi({ db, user, path, method, body: () => body(req), send, env }))
+				return;
+			if (
+				await raidGuidesApi({
+					db,
+					user,
+					path,
+					method,
+					send,
+					upload: () => largeBody(req, MAX_UPLOAD_BYTES),
+					// Private to raiders: the browser may keep it, nothing in between.
+					sendBinary: (content, type) => {
+						res.writeHead(200, {
+							...headers,
+							'Content-Type': type,
+							'Cache-Control': 'private, max-age=86400',
+						});
+						res.end(content);
+					},
+				})
+			)
 				return;
 			if (
 				await gmCasesApi({

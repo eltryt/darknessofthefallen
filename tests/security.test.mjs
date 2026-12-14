@@ -646,6 +646,7 @@ test('loot officer handles loot and member sheets, never guild management', asyn
 		'loot.manage',
 		'armory.read',
 		'armory.review',
+		'guides.read',
 	];
 	for (const permission of Object.keys(permissions))
 		assert.equal(
@@ -707,7 +708,13 @@ test('loot officer migration rebuilds users and keeps every referencing row', ()
 	}
 });
 test('recruitment officer manages applications only', async () => {
-	const allowed = ['community.read', 'character.write', 'roster.read', 'applications.manage'];
+	const allowed = [
+		'community.read',
+		'character.write',
+		'roster.read',
+		'applications.manage',
+		'guides.read',
+	];
 	for (const permission of Object.keys(permissions))
 		assert.equal(
 			can({ rank: 'recruitment_officer' }, permission),

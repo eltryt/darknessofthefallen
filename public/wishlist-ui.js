@@ -98,8 +98,51 @@ export async function mountWishlist(host, character, refresh, ctx) {
 		boss: memory.boss,
 		item: memory.item,
 		filter: 'all',
+		query: '',
 		draft: null,
 	};
+	// Every item of every raid, for the search box.
+	const fold = (text) =>
+		String(text || '')
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.toLowerCase();
+	// What people type for each slot: «anillo» finds Dedo, «capa» finds Espalda…
+	const slotAliases = {
+		dedo: 'anillo',
+		espalda: 'capa',
+		cuello: 'collar amuleto',
+		alhaja: 'abalorio trinket',
+		cabeza: 'casco yelmo',
+		hombro: 'hombreras',
+		manos: 'guantes',
+		cintura: 'cinturon',
+		pies: 'botas',
+		piernas: 'pantalones',
+		muneca: 'brazales',
+		pecho: 'pechera',
+		'mano izquierda': 'escudo',
+	};
+	const kindWords = (type) => {
+		const text = fold(type);
+		return [
+			text,
+			...Object.entries(slotAliases)
+				.filter(([k]) => text.includes(k))
+				.map(([, v]) => v),
+		].join(' ');
+	};
+	const everyItem = raids.flatMap((raid) =>
+		raid.bosses.flatMap((boss) =>
+			boss.items.map((item) => ({
+				raid,
+				boss,
+				item,
+				key: fold(item.name),
+				kind: kindWords(item.type),
+			})),
+		),
+	);
 	const currentRaid = () => raids.find((r) => r.id === state.raid);
 	const currentBoss = () => currentRaid().bosses.find((b) => b.id === state.boss);
 	const currentItem = () => currentBoss()?.items.find((i) => i.id === state.item);
@@ -187,6 +230,37 @@ export async function mountWishlist(host, character, refresh, ctx) {
 		</section>`;
 	}
 
+	function searchHits() {
+		const words = fold(state.query).split(/\s+/).filter(Boolean);
+		if (!words.length || state.query.trim().length < 2) return [];
+		// Name first, then the type (Espada, Dedo, Placas…) so «espada» or «anillo» also work.
+		const byName = everyItem.filter((hit) => words.every((w) => hit.key.includes(w)));
+		const byType = everyItem.filter(
+			(hit) =>
+				!byName.includes(hit) && words.every((w) => hit.key.includes(w) || hit.kind.includes(w)),
+		);
+		return [...byName, ...byType].slice(0, 20);
+	}
+	function searchResults() {
+		const q = state.query.trim();
+		if (q.length < 2) return '';
+		const hits = searchHits();
+		if (!hits.length) return `<li class="wish-hit-none">Ningún objeto con «${esc(q)}».</li>`;
+		return hits
+			.map(({ raid, boss, item }) => {
+				const w = wishOf(item);
+				return `<li><button type="button" class="wish-hit quality-${esc(item.quality)}" data-hit="${everyItem.findIndex((h) => h.item === item && h.boss === boss)}"><img src="${iconUrl(item.icon)}" alt="" width="36" height="36" loading="lazy" decoding="async"><span><strong>${esc(item.name)}</strong><small>${esc(boss.name)} · ${esc(raid.name)}${item.type ? ' · ' + esc(item.type) : ''}</small></span>${w ? `<span class="pill ${wishClass(w.data.status)}">${esc(wishLabel(w.data.status))}</span>` : ''}</button></li>`;
+			})
+			.join('');
+	}
+	function searchBox() {
+		return `<div class="wish-search" role="search">
+			<label for="wish-q" class="visually-hidden">Buscar un objeto</label>
+			<input id="wish-q" type="search" placeholder="Buscar un objeto por su nombre…" autocomplete="off" spellcheck="false" value="${esc(state.query)}" aria-controls="wish-hits">
+			<ul id="wish-hits" class="wish-hits" aria-live="polite">${searchResults()}</ul>
+		</div>`;
+	}
+
 	function othersList() {
 		if (!others.length) return '';
 		return `<section class="card wish-others"><h3>Otros objetos de tu wishlist</h3><p class="muted">No están en las tablas de botín de las raids.</p><ul>${others
@@ -221,7 +295,8 @@ export async function mountWishlist(host, character, refresh, ctx) {
 					</div>
 				</dl>
 			</div>
-			${windowNotice(win, esc)}${ownRequests(requests, character, esc)} ${raidPicker()}
+			${windowNotice(win, esc)}${ownRequests(requests, character, esc)} ${searchBox()}
+			${raidPicker()}
 			<div class="wish-filters" role="group" aria-label="Filtrar objetos">
 				${filters
 					.map(
@@ -355,7 +430,46 @@ export async function mountWishlist(host, character, refresh, ctx) {
 			};
 	}
 
+	function bindHits() {
+		host.querySelectorAll('[data-hit]').forEach(
+			(b) =>
+				(b.onclick = () => {
+					const hit = everyItem[Number(b.dataset.hit)];
+					if (!hit) return;
+					select({ raid: hit.raid.id, boss: hit.boss.id, item: hit.item.id });
+					rememberRaid(state.raid);
+					if (!shows(hit.item)) state.filter = 'all';
+					state.query = '';
+					state.draft = newDraft(hit.item);
+					render();
+					host.querySelector('#loot-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+				}),
+		);
+	}
+	function bindSearch() {
+		const input = host.querySelector('#wish-q');
+		const list = host.querySelector('#wish-hits');
+		if (!input || !list) return;
+		input.oninput = () => {
+			state.query = input.value;
+			list.innerHTML = searchResults();
+			bindHits();
+		};
+		input.onkeydown = (e) => {
+			if (e.key === 'Escape' && input.value) {
+				e.preventDefault();
+				input.value = '';
+				input.oninput();
+			} else if (e.key === 'Enter') {
+				e.preventDefault();
+				list.querySelector('[data-hit]')?.click();
+			}
+		};
+		bindHits();
+	}
+
 	function bind() {
+		bindSearch();
 		host.querySelectorAll('[data-raid]').forEach(
 			(b) =>
 				(b.onclick = () => {

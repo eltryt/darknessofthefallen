@@ -1,0 +1,190 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { openDatabase } from '../src/db.mjs';
+import { createApp } from '../src/app.mjs';
+import { issueSession } from '../src/auth.mjs';
+import { validateGuide } from '../src/raid-guides.mjs';
+
+// The real guides are not in the repository (it is public): the leader uploads them.
+// These tests use a made-up guide with the same shape.
+const env = { APP_ORIGIN: 'http://localhost:3013' };
+const id = (n) => String(1560000000000000000n + BigInt(n));
+const ranks = { member: id(1), raider: id(2), loot: id(3), officer: id(4), leader: id(5) };
+const roleOf = {
+	member: 'member',
+	raider: 'raider',
+	loot: 'loot_officer',
+	officer: 'officer',
+	leader: 'leader',
+};
+const sample = (over = {}) => ({
+	id: 'jefe-de-prueba',
+	raid: 'hyjal',
+	order: 2,
+	name: 'Jefe de prueba',
+	npc: 123456,
+	summary: 'Un jefe inventado para los tests.',
+	intro: 'Texto de introducción.',
+	facts: [['Fases', 'Una']],
+	quick: { all: ['Separados.'], tank: ['Cambio de tanque.'] },
+	map: {
+		room: 'ellipse',
+		labels: [{ x: 50, y: 4, text: 'Norte' }],
+		steps: [
+			{ title: 'Paso', text: 'Qué pasa.', tokens: [{ id: 'boss', kind: 'boss', x: 50, y: 20 }] },
+			{
+				title: 'Otro',
+				text: 'Y luego.',
+				call: '¡Ya!',
+				tokens: [{ id: 'cone', kind: 'cone', x: 50, y: 20, a: -90, r: 14, spread: 40 }],
+			},
+		],
+	},
+	abilities: [{ name: 'Golpe', kind: 'tank', text: 'Pega.', roles: { tank: ['Aguanta.'] } }],
+	pull: ['Comida.'],
+	sources: [{ name: 'Method', url: 'https://www.method.gg/wow-forever/raids' }],
+	...over,
+});
+const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64, 1)]).toString('base64');
+
+async function fixture() {
+	const db = openDatabase(':memory:'),
+		now = new Date().toISOString();
+	const sessions = {};
+	for (const [who, user] of Object.entries(ranks)) {
+		db.prepare('INSERT INTO users VALUES(?,?,?,?)').run(user, who, roleOf[who], now);
+		sessions[who] = issueSession(db, user);
+	}
+	const reads = [];
+	const readAsset = async (file) => {
+		reads.push(file);
+		throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+	};
+	const server = createServer(createApp(db, env, { readAsset }));
+	await new Promise((r) => server.listen(0, '127.0.0.1', r));
+	const address = `http://127.0.0.1:${server.address().port}`;
+	const request = (path, who, method = 'GET', body) => {
+		const s = sessions[who];
+		return fetch(address + path, {
+			method,
+			headers: {
+				Origin: env.APP_ORIGIN,
+				'Content-Type': 'application/json',
+				...(s ? { Cookie: 'session=' + s.raw, 'X-CSRF-Token': s.csrf } : {}),
+			},
+			...(body ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {}),
+		});
+	};
+	return {
+		db,
+		reads,
+		request,
+		close: async () => {
+			await new Promise((r) => server.close(r));
+			db.close();
+		},
+	};
+}
+
+test('raid guides: only the leader uploads, only raiders and up read', async () => {
+	const f = await fixture();
+	try {
+		const put = (who, body = { guide: sample(), audio: mp3, audioLength: '30 s' }) =>
+			f.request('/api/raid-guides/jefe-de-prueba', who, 'PUT', body);
+		assert.equal((await put()).status, 401);
+		for (const who of ['member', 'raider', 'loot', 'officer'])
+			assert.equal((await put(who)).status, 403, who);
+		assert.equal(f.db.prepare('SELECT COUNT(*) n FROM raid_guides').get().n, 0);
+		const r = await put('leader');
+		assert.equal(r.status, 200);
+		assert.deepEqual(await r.json(), { ok: true, id: 'jefe-de-prueba', audio: true });
+		assert.equal(
+			f.db.prepare("SELECT action FROM audit WHERE target='jefe-de-prueba'").get().action,
+			'guide.create',
+		);
+
+		assert.equal((await f.request('/api/raid-guides')).status, 401);
+		assert.equal((await f.request('/api/raid-guides/jefe-de-prueba', 'member')).status, 403);
+		for (const who of ['raider', 'loot', 'officer', 'leader']) {
+			const index = await f.request('/api/raid-guides', who);
+			assert.equal(index.status, 200, who);
+			const { raids, canManage } = await index.json();
+			assert.equal(canManage, who === 'leader');
+			assert.deepEqual(
+				raids.map((x) => x.id),
+				['onyxia', 'hyjal', 'barrow'],
+			);
+			const [boss] = raids[1].bosses;
+			assert.equal(boss.name, 'Jefe de prueba');
+			assert.equal(boss.audio, true);
+			assert.equal(boss.abilities, undefined, 'the index carries no guide text');
+		}
+		const { guide } = await (await f.request('/api/raid-guides/jefe-de-prueba', 'raider')).json();
+		assert.equal(guide.raidName, 'Cima Hyjal');
+		assert.equal(guide.audioLength, '30 s');
+		assert.equal(guide.abilities[0].name, 'Golpe');
+		assert.equal((await f.request('/api/raid-guides/no-existe', 'raider')).status, 404);
+
+		// Re-uploading without audio keeps the audio already stored.
+		assert.equal((await put('leader', { guide: sample({ summary: 'Nuevo.' }) })).status, 200);
+		const again = await (await f.request('/api/raid-guides', 'raider')).json();
+		assert.equal(again.raids[1].bosses[0].summary, 'Nuevo.');
+		assert.equal(again.raids[1].bosses[0].audio, true);
+	} finally {
+		await f.close();
+	}
+});
+
+test('raid guides: the audio comes from the database after the rank check', async () => {
+	const f = await fixture();
+	try {
+		await f.request('/api/raid-guides/jefe-de-prueba', 'leader', 'PUT', {
+			guide: sample(),
+			audio: mp3,
+		});
+		const path = '/api/raid-guides/jefe-de-prueba/audio';
+		assert.equal((await f.request(path)).status, 401);
+		assert.equal((await f.request(path, 'member')).status, 403);
+		const r = await f.request(path, 'raider');
+		assert.equal(r.status, 200);
+		assert.equal(r.headers.get('content-type'), 'audio/mpeg');
+		assert.match(r.headers.get('cache-control'), /private/);
+		assert.deepEqual(Buffer.from(await r.arrayBuffer()), Buffer.from(mp3, 'base64'));
+		const direct = await f.request('/guias-audio/jefe-de-prueba.mp3', 'raider');
+		assert.notEqual(direct.headers.get('content-type'), 'audio/mpeg');
+	} finally {
+		await f.close();
+	}
+});
+
+test('raid guides: uploads are checked before they are stored', async () => {
+	const f = await fixture();
+	try {
+		const put = (body, path = '/api/raid-guides/jefe-de-prueba') =>
+			f.request(path, 'leader', 'PUT', body);
+		assert.equal((await put({ guide: sample() }, '/api/raid-guides/otro')).status, 400);
+		assert.equal((await put({ guide: sample({ raid: 'naxx' }) })).status, 400);
+		assert.equal((await put({ guide: sample(), audio: 'no es audio' })).status, 400);
+		const notMp3 = Buffer.from('<html>').toString('base64');
+		assert.equal((await put({ guide: sample(), audio: notMp3 })).status, 400);
+		const bad = sample();
+		bad.map.steps[0].tokens[0].kind = 'script';
+		assert.equal((await put({ guide: bad })).status, 400);
+		const js = sample({ sources: [{ name: 'X', url: 'javascript:alert(1)' }] });
+		assert.equal((await put({ guide: js })).status, 400);
+		const huge = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(1_600_000)]).toString('base64');
+		assert.equal((await put({ guide: sample(), audio: huge })).status, 413);
+		assert.equal(f.db.prepare('SELECT COUNT(*) n FROM raid_guides').get().n, 0);
+	} finally {
+		await f.close();
+	}
+});
+
+test('raid guides: validation keeps only the known fields', () => {
+	const guide = validateGuide({ ...sample(), extra: '<script>', audio: true });
+	assert.equal(guide.extra, undefined);
+	assert.equal(guide.audio, undefined);
+	assert.throws(() => validateGuide(sample({ npc: '1" onerror="x' })));
+	assert.throws(() => validateGuide(sample({ name: '' })));
+});

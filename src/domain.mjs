@@ -52,6 +52,10 @@ export const permissions = {
 	'planner.manage': 'leader',
 	// The GM corrects any member's role and spec (Panel → Roster and the roster simulator).
 	'character.role': 'leader',
+	// Guías de raid (/guias): boss guides for raiders and up, not for members or visitors.
+	'guides.read': 'raider',
+	// Only the leader uploads or replaces them (the button on /guias).
+	'guides.manage': 'leader',
 };
 // Ranks outside the hierarchy: they hold exactly these permissions, nothing inherited.
 // The loot officer handles loot and reads members' sheets and notes, without guild management.
@@ -63,9 +67,16 @@ export const scopedRanks = {
 		'loot.manage',
 		'armory.read',
 		'armory.review',
+		'guides.read',
 	],
 	// The recruitment officer reviews and answers applications, without guild management.
-	recruitment_officer: ['community.read', 'character.write', 'roster.read', 'applications.manage'],
+	recruitment_officer: [
+		'community.read',
+		'character.write',
+		'roster.read',
+		'applications.manage',
+		'guides.read',
+	],
 };
 export function can(user, permission) {
 	if (!user || !(permission in permissions)) return false;

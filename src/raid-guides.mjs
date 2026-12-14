@@ -1,0 +1,228 @@
+import { HttpError, can } from './domain.mjs';
+import { audit } from './database-core.mjs';
+
+// Guías de raid (/guias): one guide per boss, only for raiders and up (guides.read).
+// The repository is public, so neither the guides' text nor their audio (the guild
+// leader's voice) is in it: the leader uploads them from /guias (guides.manage) and they
+// live only in the guild's database, table raid_guides. They reach the browser through
+// /api/raid-guides after the rank check, never as a static file.
+const raidNames = {
+	onyxia: 'Guarida de Onyxia',
+	hyjal: 'Cima Hyjal',
+	barrow: 'Cavernas del Túmulo',
+};
+export const guideRaids = [
+	{ id: 'onyxia', size: 40 },
+	{ id: 'hyjal', size: 20 },
+	{ id: 'barrow', size: 10 },
+];
+// One upload carries a guide and its mp3 in base64: under 1,5 MB of audio per boss.
+export const MAX_AUDIO_BYTES = 1_500_000;
+export const MAX_UPLOAD_BYTES = 2_600_000;
+const MAX_GUIDE_CHARS = 120_000;
+
+const rows = (db) => db.prepare('SELECT id, raid, ord, data, audio_length FROM raid_guides').all();
+const parse = (row) => ({
+	...JSON.parse(row.data),
+	audio: Boolean(row.audio_length),
+	audioLength: row.audio_length || '',
+});
+
+// The list of raids and their bosses, without the guides' text.
+export function guideIndex(db) {
+	const list = rows(db).map(parse);
+	return guideRaids.map((r) => ({
+		id: r.id,
+		name: raidNames[r.id],
+		size: r.size,
+		bosses: list
+			.filter((g) => g.raid === r.id)
+			.sort((a, b) => a.order - b.order)
+			.map((g) => ({
+				id: g.id,
+				name: g.name,
+				npc: g.npc,
+				order: g.order,
+				summary: g.summary,
+				audio: g.audio,
+			})),
+	}));
+}
+
+// What an uploaded guide may hold: plain text, numbers and the known shapes, so a
+// mistake in the file cannot break the page or slip markup into it.
+const ROLES = ['all', 'tank', 'healer', 'melee', 'ranged'];
+const TOKENS = ['boss', 'tank', 'healer', 'melee', 'ranged', 'add', 'mark', 'safe', 'cone'];
+const ABILITY_KINDS = ['tank', 'add', 'heal', 'danger', 'raid'];
+function fail(where) {
+	throw new HttpError(400, `La guía no es válida: revisa ${where}.`);
+}
+const text = (v, where, max = 2000, optional = false) => {
+	if (optional && (v === undefined || v === '')) return '';
+	if (typeof v !== 'string' || !v.trim() || v.length > max) fail(where);
+	return v;
+};
+const num = (v, where, min, max) => {
+	if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) fail(where);
+	return v;
+};
+const list = (v, where, max = 40) => {
+	if (!Array.isArray(v) || v.length > max) fail(where);
+	return v;
+};
+const texts = (v, where) => list(v, where).map((t) => text(t, where));
+const roleTexts = (v, where) => {
+	if (!v || typeof v !== 'object' || Array.isArray(v)) fail(where);
+	return Object.fromEntries(
+		Object.entries(v).map(([k, t]) => {
+			if (!ROLES.includes(k)) fail(where);
+			return [k, texts(t, where)];
+		}),
+	);
+};
+export function validateGuide(g) {
+	if (!g || typeof g !== 'object' || Array.isArray(g)) fail('el archivo');
+	if (typeof g.id !== 'string' || !/^[a-z0-9-]{2,60}$/.test(g.id)) fail('el id');
+	if (!guideRaids.some((r) => r.id === g.raid)) fail('la raid');
+	const guide = {
+		id: g.id,
+		raid: g.raid,
+		order: num(g.order, 'el orden', 1, 40),
+		name: text(g.name, 'el nombre', 80),
+		npc: num(g.npc, 'el npc', 1, 10_000_000),
+		summary: text(g.summary, 'el resumen', 300),
+		intro: text(g.intro, 'la introducción', 2000),
+		facts: list(g.facts, 'los datos', 12).map((f) => {
+			if (!Array.isArray(f) || f.length !== 2) fail('los datos');
+			return [text(f[0], 'los datos', 40), text(f[1], 'los datos', 200)];
+		}),
+		quick: roleTexts(g.quick, 'el resumen por rol'),
+		map: {
+			room: g.map?.room === 'rect' ? 'rect' : 'ellipse',
+			note: text(g.map?.note, 'la nota del mapa', 300, true),
+			labels: list(g.map?.labels || [], 'las etiquetas del mapa', 20).map((l) => ({
+				x: num(l?.x, 'las etiquetas del mapa', 0, 100),
+				y: num(l?.y, 'las etiquetas del mapa', 0, 64),
+				text: text(l?.text, 'las etiquetas del mapa', 40),
+			})),
+			steps: list(g.map?.steps, 'los pasos del mapa', 12).map((s) => ({
+				title: text(s?.title, 'los pasos del mapa', 80),
+				text: text(s?.text, 'los pasos del mapa', 1000),
+				call: text(s?.call, 'los pasos del mapa', 200, true),
+				tokens: list(s?.tokens, 'las fichas del mapa', 40).map((t) => {
+					if (!TOKENS.includes(t?.kind)) fail('las fichas del mapa');
+					if (typeof t.id !== 'string' || !/^[a-zA-Z0-9_-]{1,20}$/.test(t.id))
+						fail('las fichas del mapa');
+					const token = {
+						id: t.id,
+						kind: t.kind,
+						x: num(t.x, 'las fichas del mapa', 0, 100),
+						y: num(t.y, 'las fichas del mapa', 0, 64),
+					};
+					if (t.label !== undefined) token.label = text(t.label, 'las fichas del mapa', 4);
+					for (const key of ['r', 'a', 'spread'])
+						if (t[key] !== undefined) token[key] = num(t[key], 'las fichas del mapa', -360, 360);
+					return token;
+				}),
+			})),
+		},
+		abilities: list(g.abilities, 'las habilidades', 20).map((a) => {
+			if (!ABILITY_KINDS.includes(a?.kind)) fail('las habilidades');
+			return {
+				name: text(a.name, 'las habilidades', 80),
+				kind: a.kind,
+				timing: text(a.timing, 'las habilidades', 120, true),
+				text: text(a.text, 'las habilidades', 1000),
+				call: text(a.call, 'las habilidades', 200, true),
+				roles: roleTexts(a.roles, 'las habilidades'),
+			};
+		}),
+		pull: texts(g.pull || [], 'antes del pull'),
+		sources: list(g.sources, 'las fuentes', 6).map((s) => {
+			if (typeof s?.url !== 'string' || !/^https:\/\/[^\s"'<>]+$/.test(s.url)) fail('las fuentes');
+			return { name: text(s.name, 'las fuentes', 60), url: s.url };
+		}),
+	};
+	if (!guide.map.steps.length || !guide.abilities.length) fail('el mapa y las habilidades');
+	if (JSON.stringify(guide).length > MAX_GUIDE_CHARS) fail('su tamaño');
+	return guide;
+}
+// An mp3 in base64: either with an ID3 header or starting with an MPEG frame.
+export function decodeAudio(base64) {
+	if (typeof base64 !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64))
+		throw new HttpError(400, 'El audio no es válido.');
+	const bytes = Buffer.from(base64, 'base64');
+	if (bytes.length > MAX_AUDIO_BYTES) throw new HttpError(413, 'El audio es demasiado grande.');
+	const id3 = bytes.subarray(0, 3).toString('latin1') === 'ID3';
+	const frame = bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0;
+	if (!id3 && !frame) throw new HttpError(400, 'El audio tiene que ser un mp3.');
+	return bytes;
+}
+
+// GET /api/raid-guides, GET /api/raid-guides/<id>, GET /api/raid-guides/<id>/audio and,
+// for the leader, PUT /api/raid-guides/<id> with { guide, audio?, audioLength? }.
+export async function raidGuidesApi({ db, path, method, user, send, sendBinary, upload }) {
+	const m = /^\/api\/raid-guides(?:\/([a-z0-9-]+))?(\/audio)?$/.exec(path);
+	if (!m) return false;
+	if (!user) throw new HttpError(401, 'Entra con Discord para ver las guías.');
+	if (method === 'PUT' && m[1] && !m[2]) {
+		if (!can(user, 'guides.manage')) throw new HttpError(403, 'Solo el líder sube las guías.');
+		const value = await upload();
+		const guide = validateGuide(value.guide);
+		if (guide.id !== m[1]) throw new HttpError(400, 'El id de la guía no coincide.');
+		const old = db.prepare('SELECT audio, audio_length FROM raid_guides WHERE id=?').get(guide.id);
+		let audio = old?.audio || '',
+			audioLength = old?.audio_length || '';
+		if (value.audio !== undefined) {
+			audio = decodeAudio(value.audio).toString('base64');
+			audioLength = text(value.audioLength, 'la duración del audio', 12, true) || 'unos segundos';
+		}
+		const now = new Date().toISOString();
+		db.prepare(
+			`INSERT INTO raid_guides(id, raid, ord, data, audio, audio_length, updated_by, updated_at)
+			VALUES(?,?,?,?,?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET raid=excluded.raid, ord=excluded.ord, data=excluded.data,
+				audio=excluded.audio, audio_length=excluded.audio_length,
+				updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
+		).run(
+			guide.id,
+			guide.raid,
+			guide.order,
+			JSON.stringify(guide),
+			audio,
+			audioLength,
+			user.id,
+			now,
+		);
+		audit(db, user.id, old ? 'guide.update' : 'guide.create', guide.id, {
+			name: guide.name,
+			audio: Boolean(audio),
+		});
+		send(200, { ok: true, id: guide.id, audio: Boolean(audio) });
+		return true;
+	}
+	if (method !== 'GET') throw new HttpError(405, 'Método no permitido.');
+	if (!can(user, 'guides.read'))
+		throw new HttpError(403, 'Las guías de raid son solo para los raiders de la hermandad.');
+	if (!m[1]) {
+		send(200, { raids: guideIndex(db), canManage: can(user, 'guides.manage') });
+		return true;
+	}
+	if (m[2]) {
+		const row = db.prepare('SELECT audio FROM raid_guides WHERE id=?').get(m[1]);
+		if (!row) throw new HttpError(404, 'Guía no encontrada.');
+		if (!row.audio) throw new HttpError(404, 'Esta guía aún no tiene audio.');
+		sendBinary(Buffer.from(row.audio, 'base64'), 'audio/mpeg');
+		return true;
+	}
+	const row = db
+		.prepare('SELECT id, raid, ord, data, audio_length FROM raid_guides WHERE id=?')
+		.get(m[1]);
+	if (!row) throw new HttpError(404, 'Guía no encontrada.');
+	const guide = parse(row);
+	const raid = guideIndex(db).find((r) => r.id === guide.raid);
+	send(200, {
+		guide: { ...guide, raidName: raid.name, raidSize: raid.size, total: raid.bosses.length },
+	});
+	return true;
+}
