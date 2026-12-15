@@ -11,8 +11,9 @@ import * as THREE from './vendor/three-lite.js';
 //   cams   [{ at, x, y, dist, tilt, yaw, dur }]
 //   moves  [{ at, id, x, y, dur }]
 //   fx     [{ at, until, kind, tone?, id?, x?, y?, r?, a?, spread?, text?, from?, to? }]
-// Built with the same tools as the rest of the guides: no models from the game, only shapes
-// drawn here and the boss's full-body render.
+// The room is either drawn here (an island with a stone platform) or, when the guide has one,
+// the real boss room extracted from the game client (salas/construir-sala.mjs, uploaded with
+// the guide and fetched from /api/raid-guides/<id>/room): terrain, buildings and props.
 
 const ROLE = {
 	tank: { color: '#3d8ee6', name: 'Tanque' },
@@ -193,7 +194,101 @@ function tokenTexture(kind) {
 	});
 }
 
-export function mountWalk(host, walk, { audio, bodyUrl, bossName, total }) {
+// The real room: decode its quantized meshes into three.js geometry and a height lookup, so
+// the raid stands on the terrain instead of a flat floor.
+const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
+const scaled = (b64, k) => Float32Array.from(new Int16Array(bytes(b64)), (n) => n / k);
+const indices = ({ b, d }) => (b === 16 ? new Uint16Array(bytes(d)) : new Uint32Array(bytes(d)));
+export function buildRoom(room, loader) {
+	const group = new THREE.Group();
+	const R = room.R;
+	const texture = (src, repeat = true) => {
+		const t = loader.load(src);
+		t.colorSpace = THREE.SRGBColorSpace;
+		if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+		t.anisotropy = 4;
+		return t;
+	};
+	const pos = scaled(room.ground.p, 100),
+		idx = indices(room.ground.i);
+	const uv = new Float32Array((pos.length / 3) * 2);
+	for (let i = 0, j = 0; i < pos.length; i += 3, j += 2) {
+		uv[j] = (pos[i] + R) / (2 * R);
+		uv[j + 1] = 1 - (pos[i + 2] + R) / (2 * R);
+	}
+	const ground = new THREE.BufferGeometry();
+	ground.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+	ground.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+	ground.setIndex(new THREE.BufferAttribute(idx, 1));
+	ground.computeVertexNormals();
+	const groundTex = texture(room.ground.tex, false);
+	const groundMesh = new THREE.Mesh(
+		ground,
+		new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }),
+	);
+	groundMesh.receiveShadow = true;
+	group.add(groundMesh);
+	const maps = room.tex.map(texture);
+	for (const m of room.meshes) {
+		const g = new THREE.BufferGeometry();
+		g.setAttribute('position', new THREE.BufferAttribute(scaled(m.p, 100), 3));
+		g.setAttribute('uv', new THREE.BufferAttribute(scaled(m.u, 1000), 2));
+		g.setIndex(new THREE.BufferAttribute(indices(m.i), 1));
+		g.computeVertexNormals();
+		const mesh = new THREE.Mesh(
+			g,
+			new THREE.MeshStandardMaterial({
+				map: maps[m.t],
+				roughness: 0.95,
+				side: THREE.DoubleSide,
+				alphaTest: m.a ? 0.5 : 0,
+				transparent: false,
+			}),
+		);
+		mesh.castShadow = mesh.receiveShadow = true;
+		group.add(mesh);
+	}
+	// Height of the terrain on a half-yard grid (the highest triangle over each cell).
+	const N = Math.ceil(R * 4),
+		cell = (2 * R) / N;
+	const height = new Float32Array(N * N).fill(-1e9);
+	for (let k = 0; k < idx.length; k += 3) {
+		const [a, b, c] = [idx[k], idx[k + 1], idx[k + 2]].map((n) => [
+			pos[n * 3],
+			pos[n * 3 + 1],
+			pos[n * 3 + 2],
+		]);
+		const gx = (v) => (v + R) / cell;
+		const x0 = Math.max(0, Math.floor(gx(Math.min(a[0], b[0], c[0])))),
+			x1 = Math.min(N - 1, Math.ceil(gx(Math.max(a[0], b[0], c[0])))),
+			z0 = Math.max(0, Math.floor(gx(Math.min(a[2], b[2], c[2])))),
+			z1 = Math.min(N - 1, Math.ceil(gx(Math.max(a[2], b[2], c[2]))));
+		const det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+		if (!det) continue;
+		for (let zi = z0; zi <= z1; zi++)
+			for (let xi = x0; xi <= x1; xi++) {
+				const x = xi * cell - R + cell / 2,
+					z = zi * cell - R + cell / 2;
+				const l1 = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / det;
+				const l2 = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / det;
+				const l3 = 1 - l1 - l2;
+				if (l1 < -0.05 || l2 < -0.05 || l3 < -0.05) continue;
+				const y = l1 * a[1] + l2 * b[1] + l3 * c[1];
+				const n = zi * N + xi;
+				if (y > height[n]) height[n] = y;
+			}
+	}
+	const heightAt = (x, z) => {
+		const xi = Math.floor((x + R) / cell),
+			zi = Math.floor((z + R) / cell);
+		if (xi < 0 || zi < 0 || xi >= N || zi >= N) return 0;
+		const h = height[zi * N + xi];
+		return h > -1e8 ? h : 0;
+	};
+	return { group, heightAt };
+}
+
+export function mountWalk(host, walk, { audio, bodyUrl, bodyFor, bossName, total, room }) {
 	const R = walk.arena.radius;
 	host.classList.add('gw');
 	host.innerHTML = `<div class="gw-stage">
@@ -260,102 +355,109 @@ export function mountWalk(host, walk, { audio, bodyUrl, bossName, total }) {
 	sun.shadow.bias = -0.0005;
 	scene.add(sun);
 
-	// The island: grass with an earthen side, the stone platform and its carved rim.
-	const island = new THREE.Mesh(new THREE.CylinderGeometry(R + 24, R + 17, 7, 72, 1), [
-		new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 1 }),
-		new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1 }),
-		new THREE.MeshStandardMaterial({ color: 0x2b2016 }),
-	]);
-	island.position.y = -3.5;
-	island.receiveShadow = true;
-	scene.add(island);
-	const platform = new THREE.Mesh(new THREE.CylinderGeometry(R, R + 0.6, 0.6, 96, 1), [
-		new THREE.MeshStandardMaterial({ color: 0x5d5a52, roughness: 0.95 }),
-		new THREE.MeshStandardMaterial({ map: stoneTexture(), roughness: 0.92 }),
-		new THREE.MeshStandardMaterial({ color: 0x3a3731 }),
-	]);
-	platform.position.y = 0.3;
-	platform.receiveShadow = true;
-	scene.add(platform);
-	const rim = new THREE.Mesh(
-		new THREE.TorusGeometry(R, 0.55, 10, 120),
-		new THREE.MeshStandardMaterial({ color: 0x7c8a80, roughness: 0.8 }),
-	);
-	rim.rotation.x = -Math.PI / 2;
-	rim.position.y = 0.6;
-	rim.castShadow = rim.receiveShadow = true;
-	scene.add(rim);
-	const FLOOR = 0.62;
-
-	// Scenery: pines and rocks around (none on the camera's side, so they never hide the
-	// fight), broken columns at the edge and two braziers at the entrance.
-	const rnd = random(3);
-	const pineMat = new THREE.MeshStandardMaterial({
-		color: 0x24402c,
-		roughness: 1,
-		flatShading: true,
-	});
-	const barkMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
-	const rockMat = new THREE.MeshStandardMaterial({
-		color: 0x6b6a66,
-		roughness: 1,
-		flatShading: true,
-	});
-	for (let i = 0; i < 46; i++) {
-		const a = rad(200 + rnd() * 140);
-		const d = R + 7 + rnd() * 15;
-		const h = 7 + rnd() * 9;
-		const tree = new THREE.Group();
-		const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 2.5, 6), barkMat);
-		trunk.position.y = 1.2;
-		tree.add(trunk);
-		for (let k = 0; k < 3; k++) {
-			const cone = new THREE.Mesh(
-				new THREE.ConeGeometry(h * (0.32 - k * 0.07), h * 0.45, 7),
-				pineMat,
-			);
-			cone.position.y = 2.3 + k * h * 0.22 + h * 0.2;
-			cone.castShadow = true;
-			tree.add(cone);
-		}
-		tree.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
-		scene.add(tree);
-	}
-	for (let i = 0; i < 22; i++) {
-		const a = rnd() * Math.PI * 2;
-		if (Math.sin(a) > 0.55) continue;
-		const d = R + 3 + rnd() * 18;
-		const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8 + rnd() * 1.8, 0), rockMat);
-		rock.position.set(Math.cos(a) * d, 0.3, Math.sin(a) * d);
-		rock.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
-		rock.scale.y = 0.6;
-		rock.castShadow = true;
-		scene.add(rock);
-	}
-	const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8b8a80, roughness: 0.9 });
-	for (const deg of [-135, -45, -100, -80]) {
-		const h = deg === -100 || deg === -80 ? 6 : 3 + rnd() * 3;
-		const col = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.15, h, 10), stoneMat);
-		col.position.set(Math.cos(rad(deg)) * (R + 2.2), h / 2, Math.sin(rad(deg)) * (R + 2.2));
-		col.castShadow = true;
-		scene.add(col);
-	}
 	const flames = [];
-	for (const x of [-7, 7]) {
-		const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.4, 1.6, 10), barkMat);
-		bowl.position.set(x, 1.2, R - 1.2);
-		bowl.castShadow = true;
-		scene.add(bowl);
-		const flame = new THREE.Mesh(
-			new THREE.ConeGeometry(0.6, 1.8, 8),
-			new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9 }),
+	let fl = () => 0.62;
+	if (room) {
+		const built = buildRoom(room, new THREE.TextureLoader());
+		scene.add(built.group);
+		fl = (x, y) => built.heightAt(x, y) + 0.05;
+		scene.fog = new THREE.Fog(0x0b121b, room.R * 1.4, room.R * 3);
+	} else {
+		// The island: grass with an earthen side, the stone platform and its carved rim.
+		const island = new THREE.Mesh(new THREE.CylinderGeometry(R + 24, R + 17, 7, 72, 1), [
+			new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 1 }),
+			new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1 }),
+			new THREE.MeshStandardMaterial({ color: 0x2b2016 }),
+		]);
+		island.position.y = -3.5;
+		island.receiveShadow = true;
+		scene.add(island);
+		const platform = new THREE.Mesh(new THREE.CylinderGeometry(R, R + 0.6, 0.6, 96, 1), [
+			new THREE.MeshStandardMaterial({ color: 0x5d5a52, roughness: 0.95 }),
+			new THREE.MeshStandardMaterial({ map: stoneTexture(), roughness: 0.92 }),
+			new THREE.MeshStandardMaterial({ color: 0x3a3731 }),
+		]);
+		platform.position.y = 0.3;
+		platform.receiveShadow = true;
+		scene.add(platform);
+		const rim = new THREE.Mesh(
+			new THREE.TorusGeometry(R, 0.55, 10, 120),
+			new THREE.MeshStandardMaterial({ color: 0x7c8a80, roughness: 0.8 }),
 		);
-		flame.position.set(x, 2.8, R - 1.2);
-		scene.add(flame);
-		const light = new THREE.PointLight(0xff9a3c, 30, 18, 1.6);
-		light.position.set(x, 3.5, R - 1.2);
-		scene.add(light);
-		flames.push({ flame, light });
+		rim.rotation.x = -Math.PI / 2;
+		rim.position.y = 0.6;
+		rim.castShadow = rim.receiveShadow = true;
+		scene.add(rim);
+
+		// Scenery: pines and rocks around (none on the camera's side, so they never hide the
+		// fight), broken columns at the edge and two braziers at the entrance.
+		const rnd = random(3);
+		const pineMat = new THREE.MeshStandardMaterial({
+			color: 0x24402c,
+			roughness: 1,
+			flatShading: true,
+		});
+		const barkMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
+		const rockMat = new THREE.MeshStandardMaterial({
+			color: 0x6b6a66,
+			roughness: 1,
+			flatShading: true,
+		});
+		for (let i = 0; i < 46; i++) {
+			const a = rad(200 + rnd() * 140);
+			const d = R + 7 + rnd() * 15;
+			const h = 7 + rnd() * 9;
+			const tree = new THREE.Group();
+			const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 2.5, 6), barkMat);
+			trunk.position.y = 1.2;
+			tree.add(trunk);
+			for (let k = 0; k < 3; k++) {
+				const cone = new THREE.Mesh(
+					new THREE.ConeGeometry(h * (0.32 - k * 0.07), h * 0.45, 7),
+					pineMat,
+				);
+				cone.position.y = 2.3 + k * h * 0.22 + h * 0.2;
+				cone.castShadow = true;
+				tree.add(cone);
+			}
+			tree.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
+			scene.add(tree);
+		}
+		for (let i = 0; i < 22; i++) {
+			const a = rnd() * Math.PI * 2;
+			if (Math.sin(a) > 0.55) continue;
+			const d = R + 3 + rnd() * 18;
+			const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8 + rnd() * 1.8, 0), rockMat);
+			rock.position.set(Math.cos(a) * d, 0.3, Math.sin(a) * d);
+			rock.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+			rock.scale.y = 0.6;
+			rock.castShadow = true;
+			scene.add(rock);
+		}
+		const stoneMat = new THREE.MeshStandardMaterial({ color: 0x8b8a80, roughness: 0.9 });
+		for (const deg of [-135, -45, -100, -80]) {
+			const h = deg === -100 || deg === -80 ? 6 : 3 + rnd() * 3;
+			const col = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.15, h, 10), stoneMat);
+			col.position.set(Math.cos(rad(deg)) * (R + 2.2), h / 2, Math.sin(rad(deg)) * (R + 2.2));
+			col.castShadow = true;
+			scene.add(col);
+		}
+		for (const x of [-7, 7]) {
+			const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.4, 1.6, 10), barkMat);
+			bowl.position.set(x, 1.2, R - 1.2);
+			bowl.castShadow = true;
+			scene.add(bowl);
+			const flame = new THREE.Mesh(
+				new THREE.ConeGeometry(0.6, 1.8, 8),
+				new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9 }),
+			);
+			flame.position.set(x, 2.8, R - 1.2);
+			scene.add(flame);
+			const light = new THREE.PointLight(0xff9a3c, 30, 18, 1.6);
+			light.position.set(x, 3.5, R - 1.2);
+			scene.add(light);
+			flames.push({ flame, light });
+		}
 	}
 
 	// HTML labels that follow a point of the scene.
@@ -386,6 +488,63 @@ export function mountWalk(host, walk, { audio, bodyUrl, bossName, total }) {
 		});
 		return [sideMats[kind], tokenMats[kind], sideMats[kind]];
 	};
+	// A boss with no picture: a stone colossus or a glowing crystal, drawn from primitives.
+	function bossShape(shape) {
+		const g = new THREE.Group();
+		if (shape === 'crystal') {
+			const glow = new THREE.MeshStandardMaterial({
+				color: 0xb48cff,
+				emissive: 0x6a3fd0,
+				emissiveIntensity: 0.9,
+				roughness: 0.25,
+				metalness: 0.1,
+				flatShading: true,
+				transparent: true,
+				opacity: 0.92,
+			});
+			const core = new THREE.Mesh(new THREE.ConeGeometry(1.8, 6, 6), glow);
+			core.position.y = 6.5;
+			const tip = new THREE.Mesh(new THREE.ConeGeometry(1.8, 3, 6), glow);
+			tip.rotation.x = Math.PI;
+			tip.position.y = 2;
+			const wings = [-1, 1].map((side) => {
+				const w = new THREE.Mesh(new THREE.ConeGeometry(0.9, 5, 4), glow);
+				w.rotation.z = side * 1.05;
+				w.position.set(side * 2.6, 6.2, 0);
+				return w;
+			});
+			g.add(core, tip, ...wings);
+		} else {
+			const stone = new THREE.MeshStandardMaterial({
+				color: 0x6d625a,
+				roughness: 0.95,
+				flatShading: true,
+			});
+			const lava = new THREE.MeshStandardMaterial({
+				color: 0x3a2a22,
+				emissive: 0xff5a1a,
+				emissiveIntensity: 0.55,
+				roughness: 0.8,
+				flatShading: true,
+			});
+			const part = (geo, mat, x, y, z, s = 1) => {
+				const m = new THREE.Mesh(geo, mat);
+				m.position.set(x, y, z);
+				m.scale.setScalar(s);
+				m.castShadow = true;
+				g.add(m);
+			};
+			part(new THREE.DodecahedronGeometry(2.6, 0), stone, 0, 6.2, 0);
+			part(new THREE.DodecahedronGeometry(1.4, 0), lava, 0, 9.3, 0.2);
+			part(new THREE.DodecahedronGeometry(1.5, 0), stone, -3.2, 6.8, 0);
+			part(new THREE.DodecahedronGeometry(1.5, 0), stone, 3.2, 6.8, 0);
+			part(new THREE.DodecahedronGeometry(1.3, 0), lava, -3.6, 4.2, 0.3);
+			part(new THREE.DodecahedronGeometry(1.3, 0), lava, 3.6, 4.2, 0.3);
+			part(new THREE.DodecahedronGeometry(1.4, 0), stone, -1.3, 2.2, 0);
+			part(new THREE.DodecahedronGeometry(1.4, 0), stone, 1.3, 2.2, 0);
+		}
+		return g;
+	}
 	const loader = new THREE.TextureLoader();
 	const actors = walk.actors.map((a) => {
 		const group = new THREE.Group();
@@ -415,40 +574,64 @@ export function mountWalk(host, walk, { audio, bodyUrl, bossName, total }) {
 			facing.add(arrow);
 			group.add(facing);
 			actor.facing = facing;
-			const sprite = new THREE.Mesh(
-				new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0),
-				new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }),
-			);
-			sprite.visible = false;
-			loader.load(bodyUrl, (tex) => {
-				tex.colorSpace = THREE.SRGBColorSpace;
-				sprite.material.map = tex;
-				sprite.material.needsUpdate = true;
-				const h = 11;
-				sprite.scale.set((h * tex.image.width) / tex.image.height, h, 1);
-				sprite.position.y = -0.1;
-				sprite.visible = true;
-			});
-			group.add(sprite);
-			actor.sprite = sprite;
-			actor.tag = label('is-boss', bossName);
+			// Its picture: the guide's boss, or this actor's own NPC; with no picture, a shape.
+			const url = a.npc ? bodyFor?.(a.npc) : a.shape ? null : bodyUrl;
+			if (url) {
+				const sprite = new THREE.Mesh(
+					new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0),
+					new THREE.MeshBasicMaterial({
+						transparent: true,
+						alphaTest: 0.35,
+						side: THREE.DoubleSide,
+					}),
+				);
+				sprite.visible = false;
+				loader.load(url, (tex) => {
+					tex.colorSpace = THREE.SRGBColorSpace;
+					sprite.material.map = tex;
+					sprite.material.needsUpdate = true;
+					const h = 11;
+					sprite.scale.set((h * tex.image.width) / tex.image.height, h, 1);
+					sprite.position.y = -0.1;
+					sprite.visible = true;
+				});
+				group.add(sprite);
+				actor.sprite = sprite;
+			} else group.add(bossShape(a.shape));
+			actor.tag = label('is-boss', a.name || bossName);
 			actor.tagY = 12;
 		} else if (a.kind === 'add') {
-			const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, 2, 7), barkMat);
-			trunk.position.y = 1;
-			const crown = new THREE.Mesh(
-				new THREE.IcosahedronGeometry(1.2, 0),
-				new THREE.MeshStandardMaterial({ color: 0x5f8f3a, roughness: 1, flatShading: true }),
-			);
-			crown.position.y = 2.6;
-			for (const m of [trunk, crown]) m.castShadow = true;
+			// A treant by default; «soldier» for armed adds.
+			const soldier = a.shape === 'soldier';
+			const body = soldier
+				? new THREE.Mesh(
+						new THREE.CylinderGeometry(0.45, 0.65, 2, 8),
+						new THREE.MeshStandardMaterial({ color: 0x5b4f6e, roughness: 0.7, flatShading: true }),
+					)
+				: new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, 2, 7), barkMat);
+			body.position.y = 1;
+			const head = soldier
+				? new THREE.Mesh(
+						new THREE.SphereGeometry(0.55, 10, 8),
+						new THREE.MeshStandardMaterial({ color: 0x9a8fb0, roughness: 0.5, metalness: 0.3 }),
+					)
+				: new THREE.Mesh(
+						new THREE.IcosahedronGeometry(1.2, 0),
+						new THREE.MeshStandardMaterial({ color: 0x5f8f3a, roughness: 1, flatShading: true }),
+					);
+			head.position.y = soldier ? 2.5 : 2.6;
+			for (const m of [body, head]) m.castShadow = true;
 			const base = new THREE.Mesh(
 				new THREE.RingGeometry(0.9, 1.25, 24),
-				new THREE.MeshBasicMaterial({ color: 0x9be04f, transparent: true, opacity: 0.8 }),
+				new THREE.MeshBasicMaterial({
+					color: soldier ? 0xe0604f : 0x9be04f,
+					transparent: true,
+					opacity: 0.8,
+				}),
 			);
 			base.rotation.x = -Math.PI / 2;
 			base.position.y = 0.04;
-			group.add(trunk, crown, base);
+			group.add(body, head, base);
 		} else {
 			const disc = new THREE.Mesh(
 				new THREE.CylinderGeometry(1.15, 1.15, 0.45, 32),
@@ -463,7 +646,7 @@ export function mountWalk(host, walk, { audio, bodyUrl, bossName, total }) {
 				actor.tagY = 2.1;
 			}
 		}
-		group.position.set(a.x, FLOOR, a.y);
+		group.position.set(a.x, fl(a.x, a.y), a.y);
 		scene.add(group);
 		return actor;
 	});
@@ -584,7 +767,7 @@ export function mountWalk(host, walk, { audio, bodyUrl, bossName, total }) {
 			);
 			tip.position.set(Math.cos(ang) * (len - 0.9), 0.1, Math.sin(ang) * (len - 0.9));
 			tip.rotation.z = -ang;
-			g.position.set(x0, FLOOR, y0);
+			g.position.set(x0, fl(x0, y0), y0);
 			o.fixed = true;
 		}
 		if (f.kind === 'count' || f.kind === 'tag')
@@ -652,7 +835,7 @@ export function mountWalk(host, walk, { audio, bodyUrl, bossName, total }) {
 			const born = clamp((t - (a.from ?? -10)) / 0.5);
 			a.group.scale.setScalar(0.2 + 0.8 * ease(born));
 			const hop = p.moving && !reduced ? Math.abs(Math.sin(now / 110)) * 0.35 : 0;
-			a.group.position.set(p.x, FLOOR + hop, p.y);
+			a.group.position.set(p.x, fl(p.x, p.y) + hop, p.y);
 			a.now = p;
 			// The sign on each token reads upright from wherever the camera is.
 			if (a.disc) a.disc.rotation.y = Math.PI / 2 + viewYaw;
@@ -661,7 +844,7 @@ export function mountWalk(host, walk, { audio, bodyUrl, bossName, total }) {
 			if (a.sprite) a.sprite.quaternion.copy(camera.quaternion);
 			if (a.tag) {
 				a.tag.on = true;
-				a.tag.pos.set(p.x, FLOOR + a.tagY, p.y);
+				a.tag.pos.set(p.x, fl(p.x, p.y) + a.tagY, p.y);
 			}
 		}
 		walk.fx.forEach((f, i) => {
@@ -681,7 +864,7 @@ export function mountWalk(host, walk, { audio, bodyUrl, bossName, total }) {
 			const anchor = f.id ? byId.get(f.id)?.now : null;
 			const x = anchor ? anchor.x : (f.x ?? 0),
 				y = anchor ? anchor.y : (f.y ?? 0);
-			if (!o.fixed) o.group.position.set(x, FLOOR, y);
+			if (!o.fixed) o.group.position.set(x, fl(x, y), y);
 			const pulse = reduced ? 1 : 0.75 + 0.25 * Math.sin(now / 160);
 			if (f.kind === 'ring') {
 				o.edge.material.opacity = 0.9 * fade * pulse;
@@ -707,7 +890,7 @@ export function mountWalk(host, walk, { audio, bodyUrl, bossName, total }) {
 					b = byId.get(f.to)?.now;
 				if (a && b) {
 					const len = Math.hypot(b.x - a.x, b.y - a.y);
-					o.group.position.set(a.x, FLOOR + 1.2, a.y);
+					o.group.position.set(a.x, fl(a.x, a.y) + 1.2, a.y);
 					o.line.scale.set(1, Math.max(0.01, len), 1);
 					o.line.position.set((b.x - a.x) / 2, 0, (b.y - a.y) / 2);
 					if (len > 0.01)
@@ -719,7 +902,7 @@ export function mountWalk(host, walk, { audio, bodyUrl, bossName, total }) {
 			}
 			if (o.label) {
 				o.label.on = true;
-				o.label.pos.set(x, FLOOR + (f.kind === 'count' ? 4.6 : f.id ? 3.6 : 1.5), y);
+				o.label.pos.set(x, fl(x, y) + (f.kind === 'count' ? 4.6 : f.id ? 3.6 : 1.5), y);
 				o.label.el.style.opacity = String(fade);
 				if (f.kind === 'count')
 					o.label.el.textContent = String(Math.max(0, Math.ceil(f.until - t)));

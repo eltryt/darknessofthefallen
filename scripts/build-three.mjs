@@ -8,6 +8,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 const names = [
 	'ACESFilmicToneMapping',
 	'AdditiveBlending',
+	'BufferAttribute',
 	'BufferGeometry',
 	'CanvasTexture',
 	'CircleGeometry',

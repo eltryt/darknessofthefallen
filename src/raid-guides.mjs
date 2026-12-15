@@ -20,6 +20,41 @@ export const guideRaids = [
 export const MAX_AUDIO_BYTES = 1_500_000;
 export const MAX_UPLOAD_BYTES = 2_600_000;
 const MAX_GUIDE_CHARS = 120_000;
+// A walkthrough's real room (salas/construir-sala.mjs): its own row, under the 2 MB a row holds.
+export const MAX_ROOM_CHARS = 1_900_000;
+const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const WEBP = /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/;
+
+// { v: 1, R, ground: { p, i: { b, d }, tex }, meshes: [{ t, a, p, u, i: { b, d } }], tex: [] }:
+// positions and UVs as base64 Int16 (×100 and ×1000), indices as base64 Uint16/Uint32.
+export function validateRoom(room) {
+	const bad = () => {
+		throw new HttpError(400, 'La sala no tiene el formato esperado.');
+	};
+	if (!room || typeof room !== 'object' || room.v !== 1) bad();
+	if (JSON.stringify(room).length > MAX_ROOM_CHARS)
+		throw new HttpError(413, 'La sala pesa demasiado.');
+	const b64 = (v) => (typeof v === 'string' && v.length % 4 === 0 && B64.test(v) ? v : bad());
+	const index = (v) => ({ b: v?.b === 16 || v?.b === 32 ? v.b : bad(), d: b64(v.d) });
+	const webp = (v) => (typeof v === 'string' && WEBP.test(v) ? v : bad());
+	if (!Number.isFinite(room.R) || room.R < 10 || room.R > 200) bad();
+	if (!Array.isArray(room.tex) || room.tex.length > 300) bad();
+	if (!Array.isArray(room.meshes) || room.meshes.length > 300) bad();
+	const tex = room.tex.map(webp);
+	return {
+		v: 1,
+		R: room.R,
+		ground: { p: b64(room.ground?.p), i: index(room.ground?.i), tex: webp(room.ground?.tex) },
+		meshes: room.meshes.map((m) => ({
+			t: Number.isInteger(m?.t) && m.t >= 0 && m.t < tex.length ? m.t : bad(),
+			a: m.a ? 1 : 0,
+			p: b64(m.p),
+			u: b64(m.u),
+			i: index(m.i),
+		})),
+		tex,
+	};
+}
 
 const rows = (db) => db.prepare('SELECT id, raid, ord, data, audio_length FROM raid_guides').all();
 const parse = (row) => ({
@@ -85,6 +120,7 @@ const roleTexts = (v, where) => {
 const WALK_ACTORS = ['boss', 'tank', 'healer', 'melee', 'ranged', 'add'];
 const WALK_FX = ['ring', 'cone', 'burst', 'count', 'tag', 'root', 'mark', 'beam', 'path'];
 const WALK_TONES = ['danger', 'warn', 'safe', 'info', 'nature'];
+const WALK_SHAPES = ['rock', 'crystal', 'soldier'];
 const WALK_THEMES = ['hyjal', 'barrow', 'onyxia'];
 function validateWalk(w) {
 	const where = 'el recorrido 3D';
@@ -105,6 +141,11 @@ function validateWalk(w) {
 			y: coord(a.y),
 			...optional(a, 'label', (v) => text(v, where, 12)),
 			...optional(a, 'face', (v) => num(v, where, -360, 360)),
+			// Fights with several bosses: each one's name, its NPC (for its picture) and, when
+			// there is no picture, the shape drawn in its place.
+			...optional(a, 'name', (v) => text(v, where, 40)),
+			...optional(a, 'npc', (v) => num(v, where, 1, 99999999)),
+			...optional(a, 'shape', (v) => (WALK_SHAPES.includes(v) ? v : fail(where))),
 			...optional(a, 'from', time),
 			...optional(a, 'until', time),
 		};
@@ -266,9 +307,24 @@ export function decodeAudio(base64) {
 // GET /api/raid-guides, GET /api/raid-guides/<id>, GET /api/raid-guides/<id>/audio and,
 // for the leader, PUT /api/raid-guides/<id> with { guide, audio?, audioLength? }.
 export async function raidGuidesApi({ db, path, method, user, send, sendBinary, upload }) {
-	const m = /^\/api\/raid-guides(?:\/([a-z0-9-]+))?(\/audio)?$/.exec(path);
+	const m = /^\/api\/raid-guides(?:\/([a-z0-9-]+))?(\/audio|\/room)?$/.exec(path);
 	if (!m) return false;
 	if (!user) throw new HttpError(401, 'Entra con Discord para ver las guías.');
+	if (method === 'PUT' && m[1] && m[2] === '/room') {
+		if (!can(user, 'guides.manage')) throw new HttpError(403, 'Solo el líder sube las guías.');
+		if (!db.prepare('SELECT 1 FROM raid_guides WHERE id=?').get(m[1]))
+			throw new HttpError(404, 'Sube antes la guía de este jefe.');
+		const room = validateRoom((await upload())?.room);
+		const old = db.prepare('SELECT 1 FROM raid_rooms WHERE id=?').get(m[1]);
+		db.prepare(
+			`INSERT INTO raid_rooms(id, data, updated_by, updated_at) VALUES(?,?,?,?)
+			ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_by=excluded.updated_by,
+				updated_at=excluded.updated_at`,
+		).run(m[1], JSON.stringify(room), user.id, new Date().toISOString());
+		audit(db, user.id, old ? 'guide.room.update' : 'guide.room.create', m[1], {});
+		send(200, { ok: true, id: m[1] });
+		return true;
+	}
 	if (method === 'PUT' && m[1] && !m[2]) {
 		if (!can(user, 'guides.manage')) throw new HttpError(403, 'Solo el líder sube las guías.');
 		const value = await upload();
@@ -312,6 +368,12 @@ export async function raidGuidesApi({ db, path, method, user, send, sendBinary, 
 		send(200, { raids: guideIndex(db), canManage: can(user, 'guides.manage') });
 		return true;
 	}
+	if (m[2] === '/room') {
+		const row = db.prepare('SELECT data FROM raid_rooms WHERE id=?').get(m[1]);
+		if (!row) throw new HttpError(404, 'Esta guía no tiene sala.');
+		send(200, { room: JSON.parse(row.data) });
+		return true;
+	}
 	if (m[2]) {
 		const row = db.prepare('SELECT audio FROM raid_guides WHERE id=?').get(m[1]);
 		if (!row) throw new HttpError(404, 'Guía no encontrada.');
@@ -323,7 +385,10 @@ export async function raidGuidesApi({ db, path, method, user, send, sendBinary, 
 		.prepare('SELECT id, raid, ord, data, audio_length FROM raid_guides WHERE id=?')
 		.get(m[1]);
 	if (!row) throw new HttpError(404, 'Guía no encontrada.');
-	const guide = parse(row);
+	const guide = {
+		...parse(row),
+		room: Boolean(db.prepare('SELECT 1 FROM raid_rooms WHERE id=?').get(m[1])),
+	};
 	const raid = guideIndex(db).find((r) => r.id === guide.raid);
 	send(200, {
 		guide: { ...guide, raidName: raid.name, raidSize: raid.size, total: raid.bosses.length },

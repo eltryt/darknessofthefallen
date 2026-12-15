@@ -234,6 +234,9 @@ test('a guide keeps its 3D walkthrough, checked field by field', () => {
 			{ id: 'boss', kind: 'boss', x: 0, y: -6, face: -90 },
 			{ id: 'A', kind: 'tank', x: 0, y: -12, label: 'MT' },
 			{ id: 't0', kind: 'add', x: -27, y: 6, from: 20, until: 40 },
+			{ id: 'Ba', kind: 'boss', x: 14, y: -12, face: 0, name: 'Basaltus', shape: 'rock', from: 30 },
+			{ id: 'V', kind: 'boss', x: 0, y: -10, name: 'Vaelorian', npc: 250081 },
+			{ id: 's0', kind: 'add', x: -24, y: 16, shape: 'soldier' },
 		],
 		steps: [{ at: 0, title: 'Colocación' }],
 		lines: [{ at: 0, end: 6.2, text: 'El tanque gira al jefe.' }],
@@ -257,10 +260,61 @@ test('a guide keeps its 3D walkthrough, checked field by field', () => {
 		/recorrido 3D/,
 	);
 	assert.throws(broken({ lines: [] }), /recorrido 3D/);
+	assert.throws(
+		broken({ actors: [{ id: 'x', kind: 'boss', x: 0, y: 0, shape: 'dragon' }] }),
+		/recorrido 3D/,
+	);
 	const extra = validateGuide(
 		sample({
 			walk: { ...walk, actors: [{ ...walk.actors[0], onclick: 'x' }, ...walk.actors.slice(1)] },
 		}),
 	);
 	assert.equal('onclick' in extra.walk.actors[0], false);
+});
+
+test('raid guides: the real room of a walkthrough is its own upload, read after the rank check', async () => {
+	const f = await fixture();
+	const b64 = (T, values) => Buffer.from(new T(values).buffer).toString('base64');
+	const room = {
+		v: 1,
+		R: 40,
+		ground: {
+			p: b64(Int16Array, [0, 0, 0, 100, 0, 0, 0, 0, 100]),
+			i: { b: 16, d: b64(Uint16Array, [0, 1, 2, 0]) },
+			tex: 'data:image/webp;base64,UklGRg==',
+		},
+		meshes: [
+			{
+				t: 0,
+				a: 1,
+				p: b64(Int16Array, [0, 0, 0, 1, 1, 1, 2, 0, 2]),
+				u: b64(Int16Array, [0, 0, 1000, 0, 0, 1000]),
+				i: { b: 16, d: b64(Uint16Array, [0, 1, 2, 0]) },
+				extra: 'fuera',
+			},
+		],
+		tex: ['data:image/webp;base64,UklGRg=='],
+	};
+	try {
+		const path = '/api/raid-guides/jefe-de-prueba/room';
+		// Only after its guide, and only the leader.
+		assert.equal((await f.request(path, 'leader', 'PUT', { room })).status, 404);
+		await f.request('/api/raid-guides/jefe-de-prueba', 'leader', 'PUT', { guide: sample() });
+		let guide = (await (await f.request('/api/raid-guides/jefe-de-prueba', 'raider')).json()).guide;
+		assert.equal(guide.room, false);
+		assert.equal((await f.request(path, 'officer', 'PUT', { room })).status, 403);
+		assert.equal((await f.request(path, 'leader', 'PUT', { room: { ...room, v: 2 } })).status, 400);
+		const bad = { ...room, tex: ['https://example.com/x.webp'] };
+		assert.equal((await f.request(path, 'leader', 'PUT', { room: bad })).status, 400);
+		assert.equal((await f.request(path, 'leader', 'PUT', { room })).status, 200);
+		guide = (await (await f.request('/api/raid-guides/jefe-de-prueba', 'raider')).json()).guide;
+		assert.equal(guide.room, true);
+		assert.equal((await f.request(path)).status, 401);
+		assert.equal((await f.request(path, 'member')).status, 403);
+		const got = (await (await f.request(path, 'raider')).json()).room;
+		assert.equal(got.meshes[0].extra, undefined);
+		assert.deepEqual(got.ground, room.ground);
+	} finally {
+		await f.close();
+	}
 });

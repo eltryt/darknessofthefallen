@@ -42,6 +42,7 @@ import raidBotLevelsSchema from '../migrations/029_raid_bot_levels.sql';
 import rosterPlannerSchema from '../migrations/030_roster_planner.sql';
 import plannerCallupsSchema from '../migrations/031_planner_callups.sql';
 import raidGuidesSchema from '../migrations/032_raid_guides.sql';
+import raidRoomsSchema from '../migrations/033_raid_rooms.sql';
 import { botReady, deliverBotRenders, nextBotRenderAt } from './raid-bot.mjs';
 import { departuresReady, nextDeparturesAt, syncDiscordDepartures } from './discord-departures.mjs';
 import { deliverRouletteDMs, nextRouletteDMAt } from './roulette.mjs';
@@ -96,6 +97,7 @@ export class Guild extends DurableObject {
 			rosterPlannerSchema,
 			plannerCallupsSchema,
 			raidGuidesSchema,
+			raidRoomsSchema,
 		);
 		repairGMRedirectFailures(this.db);
 		this.usage = { since: Date.now(), alarms: 0, total: 0, keys: new Map() };

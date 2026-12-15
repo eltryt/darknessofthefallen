@@ -238,7 +238,7 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 		play();
 	}
 
-	// The leader's upload: a .json with { guides: [{ guide, audio?, audioLength? }] },
+	// The leader's upload: a .json with { guides: [{ guide, audio?, audioLength?, room? }] },
 	// one request per boss so each stays small.
 	function uploadBox() {
 		return `<section class="gd-upload">
@@ -263,7 +263,11 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 				let done = 0;
 				for (const item of items) {
 					state.textContent = `Subiendo ${item.guide?.name || 'guía'} (${done + 1} de ${items.length})…`;
-					await api('/api/raid-guides/' + encodeURIComponent(item.guide?.id || ''), 'PUT', item);
+					const url = '/api/raid-guides/' + encodeURIComponent(item.guide?.id || '');
+					const { room, ...guide } = item;
+					await api(url, 'PUT', guide);
+					// The real room goes in its own request: it is almost as big as the audio.
+					if (room) await api(url + '/room', 'PUT', { room });
 					done++;
 				}
 				toast(`${done} guías subidas`);
@@ -374,10 +378,19 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 		const walkHost = root.querySelector('[data-walk]');
 		if (walkHost) {
 			try {
-				const { mountWalk } = await import('./guide-walk.js');
+				const [{ mountWalk }, room] = await Promise.all([
+					import('./guide-walk.js'),
+					g.room
+						? api('/api/raid-guides/' + encodeURIComponent(g.id) + '/room')
+								.then((r) => r.room)
+								.catch(() => null)
+						: null,
+				]);
 				walk = mountWalk(walkHost, g.walk, {
+					room,
 					audio: root.querySelector('[data-audio]'),
 					bodyUrl: body(g.npc),
+					bodyFor: (npc) => (hasBody(npc) ? `/assets/bosses/full/${npc}.webp` : null),
 					bossName: g.name,
 					total: Math.max(...g.walk.lines.map((l) => l.end)),
 				});
