@@ -80,6 +80,8 @@ async function fixture() {
 		db,
 		reads,
 		request,
+		sessions,
+		address,
 		close: async () => {
 			await new Promise((r) => server.close(r));
 			db.close();
@@ -151,6 +153,25 @@ test('raid guides: the audio comes from the database after the rank check', asyn
 		assert.equal(r.headers.get('content-type'), 'audio/mpeg');
 		assert.match(r.headers.get('cache-control'), /private/);
 		assert.deepEqual(Buffer.from(await r.arrayBuffer()), Buffer.from(mp3, 'base64'));
+		assert.equal(r.headers.get('accept-ranges'), 'bytes');
+		// The player asks for a byte range to jump to the step a raider picks.
+		const s = f.sessions.raider;
+		const part = await fetch(f.address + path, {
+			headers: { Cookie: 'session=' + s.raw, Range: 'bytes=3-9' },
+		});
+		assert.equal(part.status, 206);
+		assert.equal(
+			part.headers.get('content-range'),
+			`bytes 3-9/${Buffer.from(mp3, 'base64').length}`,
+		);
+		assert.deepEqual(
+			Buffer.from(await part.arrayBuffer()),
+			Buffer.from(mp3, 'base64').subarray(3, 10),
+		);
+		const past = await fetch(f.address + path, {
+			headers: { Cookie: 'session=' + s.raw, Range: 'bytes=9999-' },
+		});
+		assert.equal(past.status, 416);
 		const direct = await f.request('/guias-audio/jefe-de-prueba.mp3', 'raider');
 		assert.notEqual(direct.headers.get('content-type'), 'audio/mpeg');
 	} finally {

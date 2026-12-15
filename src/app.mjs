@@ -519,12 +519,28 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 					send,
 					upload: () => largeBody(req, MAX_UPLOAD_BYTES),
 					// Private to raiders: the browser may keep it, nothing in between.
+					// Byte ranges too, so the player can jump to the step a raider picks.
 					sendBinary: (content, type) => {
-						res.writeHead(200, {
+						const base = {
 							...headers,
 							'Content-Type': type,
 							'Cache-Control': 'private, max-age=86400',
-						});
+							'Accept-Ranges': 'bytes',
+						};
+						const range = byteRange(content.length, req.headers.range);
+						if (range === 'invalid') {
+							res.writeHead(416, { ...base, 'Content-Range': `bytes */${content.length}` });
+							return res.end();
+						}
+						if (range) {
+							res.writeHead(206, {
+								...base,
+								'Content-Range': `bytes ${range.start}-${range.end}/${content.length}`,
+								'Content-Length': range.end - range.start + 1,
+							});
+							return res.end(content.subarray(range.start, range.end + 1));
+						}
+						res.writeHead(200, { ...base, 'Content-Length': content.length });
 						res.end(content);
 					},
 				})
