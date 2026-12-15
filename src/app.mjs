@@ -2,6 +2,7 @@ import { manualRosterApi } from './manual-roster.mjs';
 import { seoPages, seoHtml, sitemap, INDEXNOW_KEY, announce } from './seo.mjs';
 import { iconAssets } from '../public/icon-assets.js';
 import { bossPortraits } from '../public/boss-portraits.js';
+import { bossBodies } from '../public/boss-bodies.js';
 import { mobileArt } from '../public/art-variants.js';
 import { slotIconSources, catalogGroups } from '../public/armory-catalog.js';
 import { gmApi, enqueueGM, gmReady } from './gm-notifications.mjs';
@@ -185,6 +186,7 @@ const files = {
 	'/wishlist-ui.js': ['wishlist-ui.js', 'text/javascript'],
 	'/wish-states.js': ['wish-states.js', 'text/javascript'],
 	'/raid-catalog.js': ['raid-catalog.js', 'text/javascript'],
+	'/boss-bodies.js': ['boss-bodies.js', 'text/javascript'],
 	'/loot-distribute.js': ['loot-distribute.js', 'text/javascript'],
 	'/panel-home.js': ['panel-home.js', 'text/javascript'],
 	'/profile-home.js': ['profile-home.js', 'text/javascript'],
@@ -198,6 +200,15 @@ const files = {
 			[`assets/bosses/${npc}.webp`, 'image/webp'],
 		]),
 	),
+	// Full-body renders for the banners of the raid guides (scripts/build-forever-raids.mjs).
+	...Object.fromEntries(
+		bossBodies.map((npc) => [
+			`/assets/bosses/full/${npc}.webp`,
+			[`assets/bosses/full/${npc}.webp`, 'image/webp'],
+		]),
+	),
+	// Cinzel (SIL Open Font License, public/fonts/cinzel-OFL.txt) for the raid guides' titles.
+	'/fonts/cinzel.woff2': ['fonts/cinzel.woff2', 'font/woff2'],
 	'/wishlist-rules-ui.js': ['wishlist-rules-ui.js', 'text/javascript'],
 	'/sheet-parts.js': ['sheet-parts.js', 'text/javascript'],
 	'/my-callups.js': ['my-callups.js', 'text/javascript'],
@@ -294,7 +305,7 @@ export function securityHeaders(origin) {
 export function staticFile(path) {
 	if (!Object.hasOwn(files, path) || files[path][1].startsWith('text/html')) return null;
 	const [file, type] = files[path];
-	const binary = type.startsWith('image/') || type.startsWith('video/');
+	const binary = type.startsWith('image/') || type.startsWith('video/') || type.startsWith('font/');
 	return {
 		file,
 		contentType: binary ? type : `${type}; charset=utf-8`,

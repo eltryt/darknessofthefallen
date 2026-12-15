@@ -74,6 +74,7 @@ for (const file of [
 	'wishlist-ui.js',
 	'wish-states.js',
 	'raid-catalog.js',
+	'boss-bodies.js',
 	'loot-distribute.js',
 	'panel-home.js',
 	'profile-home.js',

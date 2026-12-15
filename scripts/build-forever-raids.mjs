@@ -12,7 +12,7 @@
 //
 // Run: node scripts/build-forever-raids.mjs   → writes public/catalog/raids.json and portraits
 //      node scripts/build-forever-raids.mjs --portraits   → only the portraits
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import { slotOf } from './build-raid-loot.mjs';
@@ -125,7 +125,31 @@ async function modelPortrait(npc, display, box) {
 		.resize(160, 160, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
 		.webp({ quality: 82 })
 		.toFile(fileURLToPath(new URL(`../public/assets/bosses/${npc}.webp`, import.meta.url)));
+	await modelBody(npc, render);
 	return true;
+}
+// The whole model, trimmed, for the banner of each raid guide (public/guides-view.js):
+// public/assets/bosses/full/<npc>.webp, listed in public/boss-bodies.js.
+const bodies = new Set();
+async function modelBody(npc, render) {
+	await mkdir(new URL('../public/assets/bosses/full/', import.meta.url), { recursive: true });
+	await sharp(render)
+		.trim()
+		.webp({ quality: 88, alphaQuality: 100 })
+		.toFile(fileURLToPath(new URL(`../public/assets/bosses/full/${npc}.webp`, import.meta.url)));
+	bodies.add(npc);
+}
+// Onyxia keeps her Classic portrait; her body comes from the same model viewer.
+const extraBodies = { 10184: 8570 };
+async function writeBodies() {
+	for (const [npc, display] of Object.entries(extraBodies)) {
+		const res = await fetch(MODEL(display), { headers: UA });
+		if (res.ok) await modelBody(Number(npc), Buffer.from(await res.arrayBuffer()));
+	}
+	await writeFile(
+		new URL('../public/boss-bodies.js', import.meta.url),
+		`// Bosses with a full-body render in /assets/bosses/full/<npc>.webp (scripts/build-forever-raids.mjs).\nexport const bossBodies = ${JSON.stringify([...bodies].sort((a, b) => a - b))};\n`,
+	);
 }
 // Writes every Forever portrait and marks those bosses in the catalogue.
 async function addPortraits(catalog) {
@@ -137,6 +161,7 @@ async function addPortraits(catalog) {
 			boss.portrait = true;
 			console.log(`  retrato: ${boss.name} (${model[0]})`);
 		}
+	await writeBodies();
 	return catalog;
 }
 const slug = (s) =>
