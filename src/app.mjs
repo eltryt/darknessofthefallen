@@ -266,6 +266,8 @@ const files = {
 	'/boot-state.js': ['boot-state.js', 'text/javascript'],
 	'/app.js': ['app.js', 'text/javascript'],
 	'/guides-view.js': ['guides-view.js', 'text/javascript'],
+	'/guide-walk.js': ['guide-walk.js', 'text/javascript'],
+	'/vendor/three-lite.js': ['vendor/three-lite.js', 'text/javascript'],
 };
 const pages = new Set([
 	'/',

@@ -226,3 +226,41 @@ test('a guide keeps its narration: when each sentence starts and which map step 
 		/narración/,
 	);
 });
+
+test('a guide keeps its 3D walkthrough, checked field by field', () => {
+	const walk = {
+		arena: { radius: 30, theme: 'hyjal' },
+		actors: [
+			{ id: 'boss', kind: 'boss', x: 0, y: -6, face: -90 },
+			{ id: 'A', kind: 'tank', x: 0, y: -12, label: 'MT' },
+			{ id: 't0', kind: 'add', x: -27, y: 6, from: 20, until: 40 },
+		],
+		steps: [{ at: 0, title: 'Colocación' }],
+		lines: [{ at: 0, end: 6.2, text: 'El tanque gira al jefe.' }],
+		cams: [{ at: 0, x: 0, y: -4, dist: 40, tilt: 55, yaw: 0, dur: 2 }],
+		moves: [{ at: 1, id: 'A', x: 0, y: -14, dur: 1.5 }],
+		fx: [
+			{ at: 2, until: 4, kind: 'cone', id: 'boss', a: -90, r: 15, spread: 90, tone: 'danger' },
+			{ at: 3, until: 5, kind: 'beam', from: 'A', to: 'boss', tone: 'info' },
+			{ at: 3, until: 5, kind: 'path', from: [0, 0], to: [10, -10] },
+			{ at: 4, until: 6, kind: 'tag', x: 0, y: 30, text: '10 m entre cada uno', tone: 'safe' },
+		],
+	};
+	assert.deepEqual(validateGuide(sample({ walk })).walk, walk);
+	assert.equal(validateGuide(sample()).walk, undefined);
+	const broken = (patch) => () => validateGuide(sample({ walk: { ...walk, ...patch } }));
+	assert.throws(broken({ moves: [{ at: 1, id: 'nadie', x: 0, y: 0 }] }), /recorrido 3D/);
+	assert.throws(broken({ fx: [{ at: 4, until: 2, kind: 'ring', r: 5 }] }), /recorrido 3D/);
+	assert.throws(broken({ fx: [{ at: 1, until: 2, kind: 'script' }] }), /recorrido 3D/);
+	assert.throws(
+		broken({ actors: [...walk.actors, { id: 'A', kind: 'melee', x: 0, y: 0 }] }),
+		/recorrido 3D/,
+	);
+	assert.throws(broken({ lines: [] }), /recorrido 3D/);
+	const extra = validateGuide(
+		sample({
+			walk: { ...walk, actors: [{ ...walk.actors[0], onclick: 'x' }, ...walk.actors.slice(1)] },
+		}),
+	);
+	assert.equal('onclick' in extra.walk.actors[0], false);
+});

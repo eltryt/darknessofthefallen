@@ -301,7 +301,7 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 						<div class="gd-actions">
 							${g.audio ? `<button type="button" class="gd-btn is-primary" data-play>${icon('play')}<span>${listen}</span></button>` : ''}
 							<a class="gd-btn" href="#rapido">${icon('clock')}<span>En 30 segundos</span></a>
-							<a class="gd-btn is-link" href="#mapa">${icon('map')}<span>Ver el mapa</span></a>
+							<a class="gd-btn is-link" href="#mapa">${icon('map')}<span>${g.walk ? 'Ver en 3D' : 'Ver el mapa'}</span></a>
 						</div>
 					</div>
 					<figure class="gd-banner-boss${hasBody(g.npc) ? '' : ' is-portrait'}">
@@ -323,10 +323,18 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 				<header class="gd-section-head"><h2>En 30 segundos</h2><p>Lo justo para no morir. Elige arriba tu rol y quédate con lo tuyo.</p></header>
 				<div class="gd-quick">${bullets(g.quick, 'gd-quick-col')}</div>
 			</section>
-			<section class="gd-section gd-fight" id="mapa">
+			${
+				g.walk
+					? `<section class="gd-section gd-fight" id="mapa">
+				<header class="gd-section-head"><h2>El combate en 3D</h2><p>Dale al play y la voz te lleva paso a paso por la sala. Puedes saltar a cualquier paso, y con «Voy de» se resalta tu rol.</p></header>
+				<div class="gd-walk" data-walk></div>
+				<details class="gd-flat"><summary>${icon('map')}Ver el mapa en 2D</summary>${mapBlock(g)}</details>
+			</section>`
+					: `<section class="gd-section gd-fight" id="mapa">
 				<header class="gd-section-head"><h2>El combate, paso a paso</h2><p>${esc(g.map.note || 'Posiciones aproximadas: cada ficha es un grupo de jugadores.')}</p></header>
 				${mapBlock(g)}
-			</section>
+			</section>`
+			}
 			<section class="gd-section">
 				<header class="gd-section-head"><h2>Habilidades</h2><p>Qué hace cada una y qué te toca a ti.</p></header>
 				<div class="gd-abilities">
@@ -360,6 +368,27 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 
 		const hooks = {};
 		const map = bindMap(root, g, () => role, hooks);
+		// The 3D walkthrough (public/guide-walk.js and three.js, loaded only here). Without
+		// WebGL the 2D map opens instead.
+		let walk = null;
+		const walkHost = root.querySelector('[data-walk]');
+		if (walkHost) {
+			try {
+				const { mountWalk } = await import('./guide-walk.js');
+				walk = mountWalk(walkHost, g.walk, {
+					audio: root.querySelector('[data-audio]'),
+					bodyUrl: body(g.npc),
+					bossName: g.name,
+					total: Math.max(...g.walk.lines.map((l) => l.end)),
+				});
+			} catch {
+				walk = null;
+			}
+			if (!walk) {
+				walkHost.hidden = true;
+				root.querySelector('.gd-flat').open = true;
+			}
+		}
 		const applyRole = () => {
 			root
 				.querySelectorAll('[data-pick]')
@@ -368,6 +397,7 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 				el.hidden = role !== 'all' && el.dataset.role !== 'all' && el.dataset.role !== role;
 			});
 			map?.refresh();
+			walk?.setRole(role);
 		};
 		root.querySelectorAll('[data-pick]').forEach((b) => {
 			b.onclick = () => {
@@ -395,6 +425,13 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 			};
 		});
 		bindAudio(root, g, map, hooks);
+		// With the walkthrough, «Escúchala» plays it: the voice and the scene go together.
+		if (walk) {
+			const audio = root.querySelector('[data-audio]');
+			root.querySelectorAll('[data-play]').forEach((b) => {
+				b.onclick = () => (audio && !audio.paused ? audio.pause() : walk.start());
+			});
+		}
 	}
 
 	// Both «Escúchala» buttons (banner and sticky bar) and the map's «Reproducir» drive the one

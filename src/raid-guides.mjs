@@ -80,6 +80,102 @@ const roleTexts = (v, where) => {
 		}),
 	);
 };
+// The 3D walkthrough (public/guide-walk.js): who is in the room, when each sentence of the
+// voice starts, where the camera looks and what moves or lights up at each second.
+const WALK_ACTORS = ['boss', 'tank', 'healer', 'melee', 'ranged', 'add'];
+const WALK_FX = ['ring', 'cone', 'burst', 'count', 'tag', 'root', 'mark', 'beam', 'path'];
+const WALK_TONES = ['danger', 'warn', 'safe', 'info', 'nature'];
+const WALK_THEMES = ['hyjal', 'barrow', 'onyxia'];
+function validateWalk(w) {
+	const where = 'el recorrido 3D';
+	if (!w || typeof w !== 'object' || Array.isArray(w)) fail(where);
+	const time = (v) => num(v, where, 0, 600);
+	const coord = (v) => num(v, where, -90, 90);
+	const id = (v) => {
+		if (typeof v !== 'string' || !/^[a-zA-Z0-9_-]{1,20}$/.test(v)) fail(where);
+		return v;
+	};
+	const optional = (o, key, check) => (o[key] === undefined ? {} : { [key]: check(o[key]) });
+	const actors = list(w.actors, where, 60).map((a) => {
+		if (!WALK_ACTORS.includes(a?.kind)) fail(where);
+		return {
+			id: id(a.id),
+			kind: a.kind,
+			x: coord(a.x),
+			y: coord(a.y),
+			...optional(a, 'label', (v) => text(v, where, 12)),
+			...optional(a, 'face', (v) => num(v, where, -360, 360)),
+			...optional(a, 'from', time),
+			...optional(a, 'until', time),
+		};
+	});
+	const ids = new Set(actors.map((a) => a.id));
+	if (ids.size !== actors.length) fail(where);
+	const actor = (v) => {
+		if (!ids.has(v)) fail(where);
+		return v;
+	};
+	const point = (v) => {
+		if (!Array.isArray(v) || v.length !== 2) fail(where);
+		return [coord(v[0]), coord(v[1])];
+	};
+	const walk = {
+		arena: {
+			radius: num(w.arena?.radius, where, 10, 60),
+			theme: WALK_THEMES.includes(w.arena?.theme) ? w.arena.theme : 'hyjal',
+		},
+		actors,
+		steps: list(w.steps, where, 20).map((s) => ({
+			at: time(s?.at),
+			title: text(s?.title, where, 80),
+		})),
+		lines: list(w.lines, where, 80).map((l) => ({
+			at: time(l?.at),
+			end: time(l?.end),
+			text: text(l?.text, where, 600),
+		})),
+		cams: list(w.cams, where, 80).map((c) => ({
+			at: time(c?.at),
+			x: coord(c.x),
+			y: coord(c.y),
+			dist: num(c.dist, where, 5, 200),
+			tilt: num(c.tilt, where, 10, 90),
+			yaw: num(c.yaw, where, -720, 720),
+			...optional(c, 'dur', (v) => num(v, where, 0, 20)),
+		})),
+		moves: list(w.moves, where, 600).map((m) => ({
+			at: time(m?.at),
+			id: actor(m.id),
+			x: coord(m.x),
+			y: coord(m.y),
+			...optional(m, 'dur', (v) => num(v, where, 0, 30)),
+		})),
+		fx: list(w.fx, where, 400).map((f) => {
+			if (!WALK_FX.includes(f?.kind)) fail(where);
+			const fx = { at: time(f.at), until: time(f.until), kind: f.kind };
+			if (fx.until <= fx.at) fail(where);
+			if (f.tone !== undefined) {
+				if (!WALK_TONES.includes(f.tone)) fail(where);
+				fx.tone = f.tone;
+			}
+			Object.assign(
+				fx,
+				optional(f, 'id', actor),
+				optional(f, 'x', coord),
+				optional(f, 'y', coord),
+				optional(f, 'r', (v) => num(v, where, 0, 60)),
+				optional(f, 'a', (v) => num(v, where, -360, 360)),
+				optional(f, 'spread', (v) => num(v, where, 0, 360)),
+				optional(f, 'text', (v) => text(v, where, 60)),
+			);
+			if (f.kind === 'beam') Object.assign(fx, { from: actor(f.from), to: actor(f.to) });
+			if (f.kind === 'path') Object.assign(fx, { from: point(f.from), to: point(f.to) });
+			return fx;
+		}),
+	};
+	if (!walk.steps.length || !walk.lines.length || !walk.cams.length) fail(where);
+	return walk;
+}
 export function validateGuide(g) {
 	if (!g || typeof g !== 'object' || Array.isArray(g)) fail('el archivo');
 	if (typeof g.id !== 'string' || !/^[a-z0-9-]{2,60}$/.test(g.id)) fail('el id');
@@ -151,6 +247,7 @@ export function validateGuide(g) {
 		text: text(n?.text, 'la narración', 600),
 		step: Math.round(num(n?.step, 'la narración', 0, guide.map.steps.length - 1)),
 	}));
+	if (g.walk !== undefined) guide.walk = validateWalk(g.walk);
 	if (JSON.stringify(guide).length > MAX_GUIDE_CHARS) fail('su tamaño');
 	return guide;
 }

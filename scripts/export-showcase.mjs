@@ -1,6 +1,6 @@
 import { iconAssets } from '../public/icon-assets.js';
 import { mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { resolve, join, dirname } from 'node:path';
 import { defaults } from '../src/database-core.mjs';
 
 // Only approved public defaults and public assets: never export a database or sessions.
@@ -98,6 +98,8 @@ for (const file of [
 	'gm-cases-ui.js',
 	'roster-planner.js',
 	'guides-view.js',
+	'guide-walk.js',
+	'vendor/three-lite.js',
 	'public-views.js',
 	'public-layout.js',
 	'profile-view.js',
@@ -136,6 +138,7 @@ for (const file of [
 	'assets/app-icon-512.png',
 	'site.webmanifest',
 ]) {
+	mkdirSync(dirname(join(destination, file)), { recursive: true });
 	if (file.endsWith('.js') && memberApp) {
 		const code = readFileSync(new URL(file, source), 'utf8').replaceAll(
 			'href="/reclutamiento"',

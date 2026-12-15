@@ -145,6 +145,8 @@ try {
 		'gm-cases-ui.js',
 		'roster-planner.js',
 		'guides-view.js',
+		'guide-walk.js',
+		'vendor/three-lite.js',
 		'public-views.js',
 		'public-layout.js',
 		'profile-view.js',

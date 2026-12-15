@@ -5,3 +5,4 @@ data/
 backups/
 docs/imported/
 package-lock.json
+public/vendor/
