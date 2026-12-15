@@ -54,6 +54,10 @@ export async function mountRaidEvents(host, ctx, { manage = false, mine = false 
 		selected = null,
 		lineupOpen = false;
 	const filters = { from: '', category: '', roster: '', state: '', mine };
+	// What the list shows: upcoming callups (default) or the history, and which kind.
+	let view = 'next',
+		kind = '',
+		shown = 12;
 	const manager = me.permissions.includes('attendance.manage');
 	const options = (values, value = '') =>
 		values
@@ -114,35 +118,36 @@ export async function mountRaidEvents(host, ctx, { manage = false, mine = false 
 				<h2>${mine ? 'Mis próximas convocatorias' : 'Convocatorias'}</h2>
 				<button type="button" class="secondary" data-refresh>Actualizar</button>
 			</div>
-			<p>
-				Horarios de Madrid.
-				${
-					result.publisher === 'bot'
-						? 'Las convocatorias las publica el bot de la hermandad: lo que se apunta en Discord aparece aquí al momento.'
-						: 'Las inscripciones se sincronizan con Raid-Helper aproximadamente cada cinco minutos.'
-				}
-				«Confirmado» indica inscripción activa, no asistencia histórica.
+			<p class="ev-intro">
+				Hora de Madrid ·
+				${result.publisher === 'bot' ? 'lo que se apunta en Discord aparece aquí al momento' : 'se sincroniza con Raid-Helper cada cinco minutos'}${result.configured ? ` · última sincronización ${esc(date(result.sync?.last_success))}` : ''}
 			</p>
-			${!result.configured ? '<p class="notice">El bot de inscripciones está pendiente de conectar: sigue los pasos de «Bot de inscripciones en Discord», más abajo.</p>' : ''}${manager && result.sync?.error ? `<p class="error">${esc(result.sync.error)}</p>` : ''}${result.configured ? `<p class="muted">Última sincronización: ${esc(date(result.sync?.last_success))}</p>` : ''}
-			<form class="filters" data-filters>
-				${input('Desde', 'from', filters.from, 'date')}<label
-					>Tipo<select name="category">
-						<option value="">Todos</option>
-						${options(categories, filters.category)}
-					</select></label
-				><label
-					>Roster<select name="roster">
-						<option value="">Todos</option>
-						${options([...new Set(result.events.map((e) => e.roster))], filters.roster)}
-					</select></label
-				><label
-					>Estado<select name="state">
-						<option value="">Todos</option>
-						${options(['Abierta', 'Finalizada', 'Cancelada', 'Pendiente de publicación'], filters.state)}
-					</select></label
-				>${me.user ? /* HTML */ `<label><input type="checkbox" name="mine" ${filters.mine ? 'checked' : ''} />Solo mis inscripciones</label>` : ''}
-			</form>
-			<div class="grid event-grid" data-event-cards></div>
+			${!result.configured ? '<p class="notice">El bot de inscripciones está pendiente de conectar: sigue los pasos de «Bot de inscripciones en Discord», más abajo.</p>' : ''}${manager && result.sync?.error ? `<p class="error">${esc(result.sync.error)}</p>` : ''}
+			<div class="ev-bar">
+				<div class="ev-views" role="tablist" aria-label="Qué convocatorias ver" data-views></div>
+				<div class="ev-kinds" role="group" aria-label="Tipo" data-kinds></div>
+				${manager && manage ? '<button type="button" class="ev-new" data-new>+ Nueva convocatoria</button>' : ''}
+			</div>
+			<details
+				class="ev-more"
+				${filters.from || filters.roster || filters.state || filters.mine ? ' open' : ''}
+			>
+				<summary>Más filtros</summary>
+				<form class="filters" data-filters>
+					${input('Desde', 'from', filters.from, 'date')}<label
+						>Roster<select name="roster">
+							<option value="">Todos</option>
+							${options([...new Set(result.events.map((e) => e.roster))], filters.roster)}
+						</select></label
+					><label
+						>Estado<select name="state">
+							<option value="">Todos</option>
+							${options(['Abierta', 'Finalizada', 'Cancelada', 'Pendiente de publicación'], filters.state)}
+						</select></label
+					>${me.user ? /* HTML */ `<label><input type="checkbox" name="mine" ${filters.mine ? 'checked' : ''} />Solo mis inscripciones</label>` : ''}
+				</form>
+			</details>
+			<div class="ev-list" data-event-cards></div>
 			<div data-event-detail></div>
 			${
 				manager && manage
@@ -214,6 +219,14 @@ export async function mountRaidEvents(host, ctx, { manage = false, mine = false 
 			cards();
 		};
 		cards();
+		const newButton = host.querySelector('[data-new]');
+		if (newButton)
+			newButton.onclick = () => {
+				const box = host.querySelector('[data-create]');
+				box.open = true;
+				box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+				box.querySelector('[name="title"]')?.focus({ preventScroll: true });
+			};
 		const create = host.querySelector('[data-create-form]');
 		if (create) {
 			create.dataset.requestId = crypto.randomUUID();
@@ -306,45 +319,128 @@ export async function mountRaidEvents(host, ctx, { manage = false, mine = false 
 		}
 	}
 	function cards() {
-		const rows = result.events
-			.filter(
-				(e) =>
-					(!filters.from || madrid(e.starts_at).slice(0, 10) >= filters.from) &&
-					(!filters.category || e.category === filters.category) &&
-					(!filters.roster || e.roster === filters.roster) &&
-					(!filters.state || e.state === filters.state) &&
-					(!filters.mine || ((e.mine || []).length && e.state === 'Abierta')),
+		const now = Date.now();
+		// Upcoming: still open, waiting to be published, or started less than 3 hours ago.
+		const upcoming = (e) =>
+			['Abierta', 'Pendiente de publicación'].includes(e.state) ||
+			(e.state !== 'Cancelada' && Date.parse(e.ends_at || e.starts_at) > now);
+		const official = (e) => e.category !== 'Voluntaria';
+		const base = result.events.filter(
+			(e) =>
+				(!filters.from || madrid(e.starts_at).slice(0, 10) >= filters.from) &&
+				(!filters.roster || e.roster === filters.roster) &&
+				(!filters.state || e.state === filters.state) &&
+				(!filters.mine || ((e.mine || []).length && e.state === 'Abierta')),
+		);
+		const inView = base.filter((e) => (view === 'next' ? upcoming(e) : !upcoming(e)));
+		const count = (k) => inView.filter((e) => !k || e.category === k).length;
+		host.querySelector('[data-views]').innerHTML = [
+			['next', 'Próximas', base.filter(upcoming).length],
+			['past', 'Historial', base.filter((e) => !upcoming(e)).length],
+		]
+			.map(
+				([id, label, n]) =>
+					`<button type="button" role="tab" aria-selected="${view === id}" data-view="${id}">${label}<b>${n}</b></button>`,
 			)
-			.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-		host.querySelector('[data-event-cards]').innerHTML = rows.length
-			? rows
-					.map(
-						(e) =>
-							/* HTML */ `<article class="card">
-								<span class="eyebrow">${esc(e.category)} · ${esc(e.state)}</span>
-								<h3>${esc(e.title)}</h3>
-								<p>${esc(date(e.starts_at))}<br />Hasta ${esc(date(e.ends_at))}</p>
-								<p>${esc(e.roster)}${e.organizer ? `<br>Responsable: ${esc(e.organizer)}` : ''}</p>
-								<p>
-									<strong>${e.occupied} / ${e.capacity ?? 'sin límite indicado'}</strong> plazas
-									ocupadas${e.available !== null ? ` · ${e.available} libres` : ''}
-								</p>
-								<p>
-									${
-										Object.entries(e.roles)
-											.map(([name, n]) => `${esc(name)}: ${n}`)
-											.join(' · ') || 'Sin inscripciones confirmadas'
-									}
-								</p>
-								${e.mine?.length ? `<p>Tu inscripción: ${e.mine.map((s) => esc(s.status)).join(', ')}</p>` : ''}
-								<div class="actions">
-									${e.canDelete ? `<button type="button" class="secondary danger" data-delete-event="${esc(e.id)}">Borrar convocatoria</button>` : ''}${me.user && e.signups ? `<button type="button" data-event="${esc(e.id)}">Ver convocatoria</button>` : ''}${e.canManage && e.signups ? `<button type="button" class="secondary" data-lineup="${esc(e.id)}">Alineación</button>` : ''}${e.discordUrl ? /* HTML */ `<a class="button secondary" href="${esc(e.discordUrl)}" target="_blank" rel="noopener noreferrer">Discord ↗</a>` : ''}
-								</div>
-								${e.job ? /* HTML */ `<p class="notice">${esc(jobLabel(e.job.status))} · ${esc(e.job.error || 'Esperando sincronización')}</p>` : ''}
-							</article>`,
+			.join('');
+		host.querySelector('[data-kinds]').innerHTML = [
+			['', 'Todas'],
+			...categories.map((c) => [
+				c,
+				c === 'Oficial' ? 'Oficiales' : c === 'Extraordinaria' ? 'Extraordinarias' : 'Voluntarias',
+			]),
+		]
+			.filter(([k]) => !k || count(k) || kind === k)
+			.map(
+				([k, label]) =>
+					`<button type="button" class="ev-kind${k ? ' is-' + k.toLowerCase() : ''}" aria-pressed="${kind === k}" data-kind="${esc(k)}">${label} <b>${count(k)}</b></button>`,
+			)
+			.join('');
+		const rows = inView
+			.filter((e) => !kind || e.category === kind)
+			.sort((a, b) =>
+				view === 'next'
+					? a.starts_at.localeCompare(b.starts_at)
+					: b.starts_at.localeCompare(a.starts_at),
+			);
+		const day = (v, o) => new Date(v).toLocaleString('es-ES', { timeZone: 'Europe/Madrid', ...o });
+		const actions = (e) =>
+			`${me.user && e.signups ? `<button type="button" data-event="${esc(e.id)}">Ver</button>` : ''}${e.canManage && e.signups ? `<button type="button" class="secondary" data-lineup="${esc(e.id)}">Alineación</button>` : ''}${e.discordUrl ? `<a class="button secondary" href="${esc(e.discordUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir en Discord">Discord ↗</a>` : ''}${e.canDelete ? `<button type="button" class="secondary danger ev-del" data-delete-event="${esc(e.id)}" aria-label="Borrar convocatoria de la web" title="Borrar de la web">✕</button>` : ''}`;
+		const fill = (e) =>
+			e.capacity ? Math.min(100, Math.round(((e.occupied || 0) / e.capacity) * 100)) : 0;
+		const card = (e) =>
+			/* HTML */ `<article
+				class="ev-card is-${esc(e.category.toLowerCase())}${e.state === 'Cancelada' ? ' is-cancelled' : ''}"
+			>
+				<div class="ev-date" aria-hidden="true">
+					<small>${esc(day(e.starts_at, { weekday: 'short' }))}</small
+					><strong>${esc(day(e.starts_at, { day: 'numeric' }))}</strong
+					><small>${esc(day(e.starts_at, { month: 'short' }))}</small>
+				</div>
+				<div class="ev-main">
+					<span class="ev-tags"
+						><span class="ev-tag">${esc(e.category)}</span
+						>${e.state !== 'Abierta' ? `<span class="ev-state">${esc(e.state)}</span>` : ''}${e.mine?.length ? `<span class="ev-mine">Tú: ${e.mine.map((x) => esc(x.status)).join(', ')}</span>` : ''}</span
+					>
+					<h3>${esc(e.title)}</h3>
+					<p class="ev-meta">
+						${esc(day(e.starts_at, { hour: '2-digit', minute: '2-digit' }))}–${esc(day(e.ends_at, { hour: '2-digit', minute: '2-digit' }))}
+						· ${esc(e.roster)}${e.organizer ? ` · ${esc(e.organizer)}` : ''}
+					</p>
+					<div
+						class="ev-fill"
+						title="${
+							Object.entries(e.roles)
+								.map(([n, v]) => `${esc(n)}: ${v}`)
+								.join(' · ') || 'Sin inscripciones'
+						}"
+					>
+						<span><b>${e.occupied}</b>${e.capacity ? ` / ${e.capacity}` : ''} apuntados</span
+						><i data-fill="${fill(e)}"></i>
+					</div>
+					${e.job ? `<p class="notice">${esc(jobLabel(e.job.status))} · ${esc(e.job.error || 'Esperando sincronización')}</p>` : ''}
+				</div>
+				<div class="actions ev-actions">${actions(e)}</div>
+			</article>`;
+		const row = (e) =>
+			/* HTML */ `<li
+				class="ev-row is-${esc(e.category.toLowerCase())}${e.state === 'Cancelada' ? ' is-cancelled' : ''}"
+			>
+				<time>${esc(day(e.starts_at, { day: 'numeric', month: 'short' }))}</time>
+				<span class="ev-row-title"
+					><strong>${esc(e.title)}</strong
+					><small
+						>${esc(e.category)}${e.state !== 'Finalizada' ? ' · ' + esc(e.state) : ''} ·
+						${e.occupied}${e.capacity ? '/' + e.capacity : ''}</small
+					></span
+				>
+				<span class="actions ev-actions">${actions(e)}</span>
+			</li>`;
+		const group = (label, list) =>
+			list.length
+				? `<section class="ev-group"><h3 class="ev-group-head">${label} <b>${list.length}</b></h3><div class="ev-cards">${list.map(card).join('')}</div></section>`
+				: '';
+		const list = host.querySelector('[data-event-cards]');
+		list.innerHTML = !rows.length
+			? `<p class="ev-empty">${view === 'next' ? 'No hay convocatorias próximas' + (kind ? ' de este tipo' : '') + '.' : 'No hay convocatorias pasadas con estos filtros.'}</p>`
+			: view === 'next'
+				? group('Raids de la hermandad', rows.filter(official)) +
+					group(
+						'Grupos voluntarios',
+						rows.filter((e) => !official(e)),
 					)
-					.join('')
-			: '<p class="notice">No hay convocatorias que coincidan con estos filtros.</p>';
+				: `<ul class="ev-rows">${rows.slice(0, shown).map(row).join('')}</ul>${rows.length > shown ? `<button type="button" class="secondary ev-more-rows" data-more>Ver ${Math.min(12, rows.length - shown)} más (${rows.length - shown} restantes)</button>` : ''}`;
+		list
+			.querySelectorAll('[data-fill]')
+			.forEach((i) => i.style.setProperty('--fill', i.dataset.fill + '%'));
+		host
+			.querySelectorAll('[data-view]')
+			.forEach((b) => (b.onclick = () => ((view = b.dataset.view), (shown = 12), cards())));
+		host
+			.querySelectorAll('[data-kind]')
+			.forEach((b) => (b.onclick = () => ((kind = b.dataset.kind), cards())));
+		const more = list.querySelector('[data-more]');
+		if (more) more.onclick = () => ((shown += 12), cards());
 		host.querySelectorAll('[data-delete-event]').forEach((button) => {
 			button.onclick = async () => {
 				if (

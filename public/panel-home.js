@@ -125,10 +125,20 @@ export async function mountPanelHome(el, { api, esc, me, data }, open) {
 	if (raids && attendance) {
 		const withRecords = new Set(attendance.rows.map((r) => r.raid_id));
 		const now = Date.now();
+		// Only the guild's own raids need a roll call: voluntary groups (dungeons, LBRS/UBRS…)
+		// and bot raids with no callup behind them are left out; raids made by hand count.
+		const kinds = new Map();
+		for (const e of events?.events || []) {
+			kinds.set(e.id, e.category);
+			if (e.externalId) kinds.set(e.externalId, e.category);
+		}
+		const official = (r) =>
+			r.source === 'manual' || ['Oficial', 'Extraordinaria'].includes(kinds.get(r.external_id));
 		const missing = raids.filter(
 			(r) =>
 				Date.parse(r.starts_at) < now &&
 				Date.parse(r.starts_at) > now - 14 * DAY &&
+				official(r) &&
 				!withRecords.has(r.id),
 		);
 		cards.push({
@@ -157,6 +167,16 @@ export async function mountPanelHome(el, { api, esc, me, data }, open) {
 		['DPS', mains.filter((c) => !['Tanque', 'Sanador'].includes(c.role)).length, targets.dps],
 	];
 	const pending = cards.filter((c) => c.urgent).length;
+	// One tap to the tools used every raid night.
+	const quick = [
+		['attendance.manage', 'raids', '⚔', 'Convocatorias'],
+		['attendance.manage', 'attendance', '✓', 'Pasar lista'],
+		['loot.manage', 'loot', '◆', 'Repartir botín'],
+		['roster.read', 'roster', '☰', 'Roster'],
+		['applications.manage', 'applications', '✉', 'Candidaturas'],
+	]
+		.filter(([p]) => can(p))
+		.map(([, ...rest]) => rest);
 
 	el.innerHTML = /* HTML */ `<div class="ph">
 		<header class="ph-head">
@@ -167,14 +187,38 @@ export async function mountPanelHome(el, { api, esc, me, data }, open) {
 				${pending ? 'Empieza por lo que está marcado.' : 'No hay nada esperando a los oficiales.'}
 			</p>
 		</header>
-		<ul class="ph-cards">
-			${cards
-				.map(
-					(c) =>
-						`<li class="ph-card${c.urgent ? ' is-urgent' : ''}"><strong>${c.n}</strong><span>${esc(c.label)}</span>${c.detail ? `<small>${esc(c.detail)}</small>` : ''}<button type="button" class="${c.urgent ? '' : 'secondary'}" data-open-tab="${c.tab}">${esc(c.go)} →</button></li>`,
-				)
-				.join('')}
-		</ul>
+		${
+			pending
+				? `<ul class="ph-cards">${cards
+						.filter((c) => c.urgent)
+						.map(
+							(c) =>
+								`<li class="ph-card is-urgent"><strong>${c.n}</strong><span>${esc(c.label)}</span>${c.detail ? `<small>${esc(c.detail)}</small>` : ''}<button type="button" data-open-tab="${c.tab}">${esc(c.go)} →</button></li>`,
+						)
+						.join('')}</ul>`
+				: ''
+		}
+		${
+			cards.some((c) => !c.urgent)
+				? `<p class="ph-ok"><span>Al día:</span>${cards
+						.filter((c) => !c.urgent)
+						.map(
+							(c) =>
+								`<button type="button" class="ph-ok-item" data-open-tab="${c.tab}">✓ 0 ${esc(c.label)}</button>`,
+						)
+						.join('')}</p>`
+				: ''
+		}
+		${
+			quick.length
+				? `<nav class="ph-quick" aria-label="Accesos rápidos">${quick
+						.map(
+							([tab, icon, label]) =>
+								`<button type="button" data-open-tab="${tab}"><span aria-hidden="true">${icon}</span>${esc(label)}</button>`,
+						)
+						.join('')}</nav>`
+				: ''
+		}
 		${
 			openApps.length
 				? `<section class="ph-panel ph-apps"><header><small>Candidaturas pendientes · ${openApps.length}</small><button type="button" class="secondary" data-open-tab="applications">Ver todas →</button></header><ul>${openApps
