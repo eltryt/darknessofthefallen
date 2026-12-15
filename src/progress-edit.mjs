@@ -6,6 +6,7 @@ import { HttpError, text } from './domain.mjs';
 // or drop one that was never attempted). Bosses keep their id, state and first kill, so
 // renaming «Onixya» or replacing provisional names never loses progress.
 export async function progressEditApi({ db, user, path, method, body, send, requirePermission }) {
+	if (await killRaidsApi({ db, user, path, method, body, send, requirePermission })) return true;
 	const match = path.match(/^\/api\/progress\/([^/]+)$/);
 	if (!match || method !== 'PATCH') return false;
 	requirePermission('progress.manage');
@@ -57,5 +58,41 @@ export async function progressEditApi({ db, user, path, method, body, send, requ
 		});
 	});
 	send(200, { id });
+	return true;
+}
+
+// The raids where a defeated boss fell. Achievements for a first kill go to whoever
+// attended one of them: two groups may kill it the same night, and a dungeon run that
+// overlaps the raid must not take the credit. An empty list goes back to the night rule.
+async function killRaidsApi({ db, user, path, method, body, send, requirePermission }) {
+	const match = path.match(/^\/api\/progress\/([^/]+)\/bosses\/([^/]+)\/raids$/);
+	if (!match || method !== 'PUT') return false;
+	requirePermission('progress.manage');
+	const [id, bossId] = match.slice(1).map(decodeURIComponent);
+	const row = db.prepare('SELECT data FROM progress WHERE id=?').get(id);
+	if (!row) throw new HttpError(404, 'Raid de progreso no encontrada.');
+	const record = JSON.parse(row.data),
+		boss = (record.bosses || []).find((b) => b.id === bossId);
+	if (!boss) throw new HttpError(404, 'Boss no encontrado.');
+	if (boss.status !== 'Derrotado' || !boss.firstKill)
+		throw new HttpError(400, 'Marca primero el boss como derrotado.');
+	const v = await body();
+	if (!Array.isArray(v.raidIds) || v.raidIds.length > 10)
+		throw new HttpError(400, 'Indica hasta 10 raids.');
+	const raidIds = [...new Set(v.raidIds.map((r) => String(r)))];
+	for (const raidId of raidIds)
+		if (!db.prepare('SELECT 1 FROM raids WHERE id=?').get(raidId))
+			throw new HttpError(400, 'Esa raid no existe.');
+	const previous = boss.killRaidIds || [];
+	boss.killRaidIds = raidIds;
+	transaction(db, () => {
+		db.prepare('UPDATE progress SET data=? WHERE id=?').run(JSON.stringify(record), id);
+		audit(db, user.id, 'progress.kill_raids', `${id}/${bossId}`, {
+			boss: boss.name,
+			before: previous,
+			after: raidIds,
+		});
+	});
+	send(200, { ok: true, raidIds });
 	return true;
 }

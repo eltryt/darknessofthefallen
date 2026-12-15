@@ -78,6 +78,21 @@ test('editing a progress raid keeps each boss and its progress', async () => {
 		assert.ok(
 			db.prepare("SELECT 1 FROM audit WHERE action='progress.edited' AND target=?").get(id),
 		);
+		// The raids where a boss fell: only once it is defeated, only raids that exist.
+		const raidsPath = `/api/progress/${id}/bosses/${onyxia.id}/raids`;
+		db.prepare('INSERT INTO raids(id,title,starts_at) VALUES(?,?,?)').run('r40', 'Raid de 40', now);
+		assert.equal((await call('lead', raidsPath, 'PUT', { raidIds: ['r40'] })).status, 400);
+		await call('lead', `/api/progress/${id}/bosses/${onyxia.id}`, 'PATCH', {
+			status: 'Derrotado',
+			firstKill: now,
+		});
+		assert.equal((await call('m', raidsPath, 'PUT', { raidIds: ['r40'] })).status, 403);
+		assert.equal((await call('lead', raidsPath, 'PUT', { raidIds: ['nope'] })).status, 400);
+		assert.equal((await call('lead', raidsPath, 'PUT', { raidIds: ['r40', 'r40'] })).status, 200);
+		const killed = (await call('lead', '/api/progress')).body[0].data.bosses[1];
+		assert.deepEqual(killed.killRaidIds, ['r40']);
+		assert.equal(killed.status, 'Derrotado');
+		assert.ok(db.prepare("SELECT 1 FROM audit WHERE action='progress.kill_raids'").get());
 	} finally {
 		await new Promise((r) => server.close(r));
 		db.close();

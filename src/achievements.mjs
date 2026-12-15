@@ -348,6 +348,14 @@ function lootSince(db, since) {
 		.map((row) => JSON.parse(row.data))
 		.filter((l) => (l.date || '') >= since);
 }
+// The raids where a boss fell: the ones an officer recorded on the boss (several
+// groups can kill it the same night, and a dungeon run can overlap the raid), or else
+// the raid whose night contains the kill.
+function killRaids(raids, boss) {
+	if (Array.isArray(boss.killRaidIds) && boss.killRaidIds.length) return boss.killRaidIds;
+	const night = nightOf(raids, boss.kill);
+	return night ? [night.id] : [];
+}
 // Raid nights with attempts recorded in Progreso and no victory that night.
 function attemptNights(db, since, raids) {
 	const records = db
@@ -355,16 +363,16 @@ function attemptNights(db, since, raids) {
 		.all()
 		.map((row) => JSON.parse(row.data));
 	const history = records.flatMap((r) => r.history || []).filter((h) => (h.date || '') >= since);
-	const kills = new Set(
-		[
-			...history.filter((h) => h.status === 'Derrotado').map((h) => h.date),
-			...records
-				.flatMap((r) => (r.bosses || []).map((b) => b.firstKill))
-				.filter((d) => d && d >= since),
-		]
-			.map((d) => nightOf(raids, d)?.id)
+	const kills = new Set([
+		...history
+			.filter((h) => h.status === 'Derrotado')
+			.map((h) => nightOf(raids, h.date)?.id)
 			.filter(Boolean),
-	);
+		...records
+			.flatMap((r) => r.bosses || [])
+			.filter((b) => b.firstKill && b.firstKill >= since)
+			.flatMap((b) => killRaids(raids, { ...b, kill: b.firstKill })),
+	]);
 	return new Set(
 		history
 			.filter((h) => h.status === 'En progreso')
@@ -392,6 +400,7 @@ function firstKills(db, since) {
 			bosses: (raid.bosses || []).map((b) => ({
 				name: b.name,
 				kill: b.firstKill && b.firstKill >= since ? b.firstKill : null,
+				killRaidIds: Array.isArray(b.killRaidIds) ? b.killRaidIds : [],
 			})),
 		}));
 }
@@ -415,20 +424,18 @@ export function playerMetrics(db, userId, since, shared = sharedData(db, since))
 	}
 	const days = new Set(attended.map((r) => madridDay(r.starts_at))),
 		attendedIds = new Set(attended.map((r) => r.raid_id));
-	// A kill is witnessed when the player attended that raid night.
-	const present = (iso) => {
-		const night = nightOf(raids, iso);
-		return night ? attendedIds.has(night.id) : days.has(madridDay(iso));
+	// A kill is witnessed when the player attended the raid where it fell.
+	const present = (boss) => {
+		const ids = killRaids(raids, boss);
+		return ids.length ? ids.some((id) => attendedIds.has(id)) : days.has(madridDay(boss.kill));
 	};
-	const witnessed = progress.flatMap((raid) =>
-		raid.bosses.filter((b) => b.kill && present(b.kill)),
-	);
+	const witnessed = progress.flatMap((raid) => raid.bosses.filter((b) => b.kill && present(b)));
 	const conqueror = progress.some(
-		(raid) => raid.bosses.length && raid.bosses.every((b) => b.kill && present(b.kill)),
+		(raid) => raid.bosses.length && raid.bosses.every((b) => b.kill && present(b)),
 	);
 	// Onyxia's first kill, whatever spelling the progress record uses.
 	const dragonslayer = progress.some((raid) =>
-		raid.bosses.some((b) => b.kill && /onyxia|onixya|onixia/i.test(b.name) && present(b.kill)),
+		raid.bosses.some((b) => b.kill && /onyxia|onixya|onixia/i.test(b.name) && present(b)),
 	);
 	const currentMonth = madridDay(new Date().toISOString()).slice(0, 7),
 		byMonth = {};
@@ -533,7 +540,7 @@ export function guildMetrics(db, since, shared = sharedData(db, since)) {
 			 WHERE r.starts_at>=? AND r.starts_at>=? AND a.status IN (${COUNTED.map(() => '?').join(',')})`,
 		)
 		.get(since, month, ...COUNTED).n;
-	const killNights = new Set(kills.map((b) => nightOf(raids, b.kill)?.id).filter(Boolean));
+	const killNights = new Set(kills.flatMap((b) => killRaids(raids, b)));
 	let streak = 0,
 		unstoppable = false;
 	for (const r of raids) {

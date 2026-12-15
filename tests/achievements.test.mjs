@@ -297,3 +297,48 @@ test('Matadragones goes to whoever was present at the first kill of Onyxia', asy
 		await f.close();
 	}
 });
+
+test('a first kill goes only to the raids recorded on the boss, even with overlapping runs', async () => {
+	const f = await fixture();
+	try {
+		// A dungeon run earlier that evening, the raid, and two groups of 20 the night before.
+		const dungeon = f.raid('2026-07-07', { bea: 'Asistió' });
+		f.db
+			.prepare('UPDATE raids SET starts_at=? WHERE id=?')
+			.run('2026-07-07T17:30:00.000Z', dungeon);
+		const raid = f.raid('2026-07-07', { ana: 'Asistió', bea: 'Ausente' });
+		const groupA = f.raid('2026-07-06', { ana: 'Asistió' });
+		const groupB = f.raid('2026-07-06', { bea: 'Reserva' });
+		const boss = (id, name, firstKill, killRaidIds) => ({
+			id,
+			name,
+			status: 'Derrotado',
+			firstKill,
+			killRaidIds,
+		});
+		f.db.prepare('INSERT INTO progress(id,data) VALUES(?,?),(?,?)').run(
+			'o',
+			JSON.stringify({
+				name: 'Onyxia',
+				bosses: [boss('o1', 'Onyxia', '2026-07-07T23:02:00.000Z', [raid])],
+			}),
+			'h',
+			JSON.stringify({
+				name: 'Cima Hyjal',
+				bosses: [
+					boss('h1', 'Bandalar', '2026-07-06T20:00:00.000Z', [groupA, groupB]),
+					{ id: 'h2', name: 'Otro', status: 'No intentado', firstKill: null },
+				],
+			}),
+		);
+		const ana = (await f.request('/api/achievements', 'ana')).body;
+		assert.equal(find(ana, 'dragonslayer').tier, 3);
+		assert.equal(find(ana, 'witness').value, 2);
+		const bea = (await f.request('/api/achievements', 'bea')).body;
+		// The dungeon run overlaps the kill, but the boss names the raid.
+		assert.equal(find(bea, 'dragonslayer').tier, 0);
+		assert.equal(find(bea, 'witness').value, 1);
+	} finally {
+		await f.close();
+	}
+});
