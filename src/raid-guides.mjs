@@ -144,6 +144,13 @@ export function validateGuide(g) {
 		}),
 	};
 	if (!guide.map.steps.length || !guide.abilities.length) fail('el mapa y las habilidades');
+	// The audio's script: when each sentence starts (seconds) and which map step it explains,
+	// so «Escúchala» walks the map along with the voice.
+	guide.narration = list(g.narration || [], 'la narración', 30).map((n) => ({
+		at: num(n?.at, 'la narración', 0, 600),
+		text: text(n?.text, 'la narración', 600),
+		step: Math.round(num(n?.step, 'la narración', 0, guide.map.steps.length - 1)),
+	}));
 	if (JSON.stringify(guide).length > MAX_GUIDE_CHARS) fail('su tamaño');
 	return guide;
 }

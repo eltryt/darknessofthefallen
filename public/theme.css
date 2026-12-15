@@ -13547,6 +13547,15 @@ input[type='datetime-local']::-webkit-calendar-picker-indicator {
 body:has(.gd) {
 	overflow-x: clip;
 }
+/* The site styles every <header> as a padded flex bar; inside the guides they are plain blocks. */
+:where(.gd) header {
+	display: block;
+	gap: normal;
+	padding: 0;
+	border: 0;
+	background: none;
+	box-shadow: none;
+}
 .gd-art-onyxia {
 	--art: url('/assets/art/onyxia.webp');
 }
@@ -13696,17 +13705,148 @@ body:has(.gd) {
 	position: relative;
 	width: 100vw;
 	margin-left: calc(50% - 50vw);
-	padding: clamp(56px, 9vw, 120px) 0 clamp(40px, 6vw, 72px);
+	overflow: hidden;
+	padding: clamp(48px, 7vw, 96px) 0 0;
 	background:
-		linear-gradient(90deg, #0b0b0d 18%, #0b0b0dcc 48%, #0b0b0d55),
-		linear-gradient(0deg, var(--bg, #0b0b0d), transparent 45%),
-		var(--art) center 35% / cover no-repeat;
+		radial-gradient(ellipse 55% 38% at 50% 100%, #d9b56f2a, transparent 70%),
+		radial-gradient(ellipse 80% 70% at 50% 0%, #6d1f2c33, transparent 70%),
+		linear-gradient(180deg, #0b0b0d, #121015 55%, #0b0b0d);
+	text-align: center;
 	isolation: isolate;
 }
+.gd-cover::before {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	background: var(--art) center 30% / cover no-repeat;
+	opacity: 0.16;
+	filter: saturate(0.5) blur(2px);
+	mask-image: linear-gradient(180deg, #000, transparent 80%);
+	content: '';
+}
+.gd-cover::after {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	height: 1px;
+	background: linear-gradient(90deg, transparent, #d9b56f88, transparent);
+	content: '';
+}
 .gd-cover-in {
-	max-width: 1180px;
+	max-width: 860px;
 	margin: 0 auto;
 	padding-inline: clamp(18px, 4vw, 40px);
+}
+.gd-cover .gd-lead {
+	margin-inline: auto;
+}
+.gd-cover .gd-stats,
+.gd-cover .gd-jump {
+	justify-content: center;
+}
+.gd-cast {
+	position: relative;
+	height: clamp(200px, 26vw, 300px);
+	margin-top: clamp(28px, 4vw, 48px);
+}
+.gd-cast::before {
+	position: absolute;
+	bottom: -30px;
+	left: 50%;
+	width: min(980px, 92vw);
+	height: 90px;
+	background: radial-gradient(ellipse, #d9b56f30, #000a 55%, transparent 72%);
+	transform: translateX(-50%);
+	content: '';
+}
+.gd-cast-track {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+}
+.gd-cast-boss {
+	position: absolute;
+	bottom: 0;
+	left: 50%;
+	display: flex;
+	align-items: flex-end;
+	justify-content: center;
+	width: clamp(150px, 20vw, 260px);
+	height: 100%;
+	transform-origin: 50% 100%;
+	transition:
+		transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1),
+		opacity 0.7s,
+		filter 0.7s;
+	cursor: pointer;
+}
+.gd-cast-boss img {
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+	object-position: center bottom;
+	pointer-events: none;
+}
+.gd-cast-boss.is-soon img {
+	filter: grayscale(0.7);
+}
+.gd-cast-nav {
+	position: absolute;
+	top: 50%;
+	z-index: 20;
+	display: grid;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	min-height: 0;
+	padding: 0;
+	border: 1px solid #ffffff33;
+	border-radius: 50%;
+	background: #0b0b0dcc;
+	color: var(--gd-ink);
+	font-size: 18px;
+	cursor: pointer;
+	transform: translateY(-50%);
+}
+.gd-cast-nav:hover {
+	border-color: var(--gd-gold);
+	color: var(--gd-gold);
+}
+.gd-cast-nav.is-prev {
+	left: max(16px, calc(50% - 480px));
+}
+.gd-cast-nav.is-next {
+	right: max(16px, calc(50% - 480px));
+}
+.gd .gd-cast-info {
+	position: relative;
+	width: 100%;
+	max-width: none;
+	text-align: center;
+	display: grid;
+	gap: 2px;
+	justify-items: center;
+	margin: 0;
+	padding: 14px 0 26px;
+	cursor: pointer;
+}
+.gd-cast-info small {
+	color: var(--gd-gold);
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.18em;
+	text-transform: uppercase;
+}
+.gd-cast-info strong {
+	font-family: var(--gd-display);
+	font-size: clamp(1.3rem, 2.4vw, 1.8rem);
+	font-weight: 700;
+}
+.gd-cast-info span {
+	color: var(--gd-dim);
+	font-size: 13px;
 }
 .gd-stats {
 	display: flex;
@@ -13785,6 +13925,7 @@ body:has(.gd) {
 	gap: 14px;
 }
 .gd-card {
+	--tint: #d9b56f;
 	position: relative;
 	display: flex;
 	flex-direction: column;
@@ -13793,9 +13934,13 @@ body:has(.gd) {
 	overflow: hidden;
 	border: 1px solid #ffffff1c;
 	background:
-		radial-gradient(ellipse at 50% 40%, #d9b56f26, transparent 62%),
-		linear-gradient(0deg, #0b0b0d 10%, #0b0b0de8 34%, #0b0b0d99 70%, #0b0b0dd0),
-		var(--art) center / cover no-repeat;
+		radial-gradient(ellipse 70% 16% at 50% 70%, #000c, transparent 70%),
+		radial-gradient(
+			ellipse 75% 55% at 50% 48%,
+			color-mix(in srgb, var(--tint) 26%, transparent),
+			transparent 70%
+		),
+		linear-gradient(180deg, #141117, #0b0b0d 78%);
 	color: var(--gd-ink);
 	text-decoration: none;
 	isolation: isolate;
@@ -13803,6 +13948,35 @@ body:has(.gd) {
 		transform 0.3s,
 		border-color 0.3s,
 		box-shadow 0.3s;
+}
+.gd-card::before {
+	position: absolute;
+	inset: 0;
+	z-index: -2;
+	background: var(--art) center / cover no-repeat;
+	opacity: 0.14;
+	filter: saturate(0.4) blur(1.5px);
+	mask-image: linear-gradient(180deg, #000 10%, transparent 75%);
+	content: '';
+}
+.gd-card::after {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: -1;
+	height: 46%;
+	background: linear-gradient(0deg, #0b0b0d 30%, transparent);
+	content: '';
+}
+.gd-card.gd-art-onyxia {
+	--tint: #ff7a2e;
+}
+.gd-card.gd-art-hyjal {
+	--tint: #a78bfa;
+}
+.gd-card.gd-art-barrow {
+	--tint: #5ab8d6;
 }
 a.gd-card:hover {
 	border-color: #d9b56fa0;
@@ -13812,7 +13986,7 @@ a.gd-card:hover {
 .gd-card-body {
 	position: absolute;
 	inset: 7% 4% 28%;
-	z-index: -1;
+	z-index: 0;
 	width: 92%;
 	height: 65%;
 	object-fit: contain;
@@ -13825,6 +13999,7 @@ a.gd-card:hover .gd-card-body {
 }
 .gd-card-num {
 	position: absolute;
+	z-index: 2;
 	top: 12px;
 	left: 14px;
 	color: var(--gd-gold);
@@ -13835,6 +14010,7 @@ a.gd-card:hover .gd-card-body {
 }
 .gd-card-audio {
 	position: absolute;
+	z-index: 2;
 	top: 12px;
 	right: 12px;
 	display: grid;
@@ -13852,6 +14028,8 @@ a.gd-card:hover .gd-card-body {
 	fill: currentColor;
 }
 .gd-card-text {
+	position: relative;
+	z-index: 1;
 	display: grid;
 	gap: 6px;
 	padding: 16px 16px 18px;
@@ -13873,11 +14051,9 @@ a.gd-card:hover .gd-card-body {
 	-webkit-line-clamp: 3;
 }
 .gd-card.is-soon {
+	--tint: #6b6560;
 	border-style: dashed;
 	border-color: #ffffff1a;
-	background:
-		linear-gradient(0deg, #0b0b0d 10%, #0b0b0de6 50%, #0b0b0dbb),
-		var(--art) center / cover no-repeat;
 }
 .gd-card.is-soon .gd-card-body {
 	opacity: 0.32;
@@ -13889,6 +14065,7 @@ a.gd-card:hover .gd-card-body {
 }
 .gd-card-lock {
 	position: absolute;
+	z-index: 2;
 	top: 38%;
 	left: 50%;
 	display: grid;
@@ -14449,6 +14626,81 @@ a.gd-card:hover .gd-card-body {
 	font-weight: 700;
 	text-anchor: middle;
 }
+.gd-caption {
+	position: absolute;
+	right: 4%;
+	bottom: 2%;
+	left: 4%;
+	z-index: 2;
+	display: grid;
+	gap: 6px;
+	padding: 12px 16px 14px;
+	overflow: hidden;
+	border: 1px solid #d9b56f66;
+	background: #0b0b0de6;
+	box-shadow: 0 10px 30px #000c;
+	backdrop-filter: blur(8px);
+}
+.gd-caption[hidden] {
+	display: none;
+}
+.gd-caption.is-new {
+	animation: gd-caption-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes gd-caption-in {
+	from {
+		opacity: 0;
+		transform: translateY(8px);
+	}
+}
+.gd-caption-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--gd-gold);
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+}
+.gd-caption-head .gd-ico {
+	width: 12px;
+	height: 12px;
+	fill: currentColor;
+	animation: gd-pulse-ico 1.2s ease-in-out infinite;
+}
+.gd-caption-head small::before {
+	content: 'Escuchando · ';
+}
+@keyframes gd-pulse-ico {
+	50% {
+		opacity: 0.35;
+	}
+}
+.gd-caption p {
+	margin: 0;
+	color: #fff;
+	font-size: clamp(14px, 1.4vw, 16.5px);
+	font-weight: 600;
+	line-height: 1.45;
+}
+.gd-caption i {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	height: 2px;
+	background: var(--gd-gold);
+	transform: scaleX(var(--cue, 0));
+	transform-origin: left;
+	transition: transform 0.25s linear;
+}
+.gd-guide.is-guided .gd-map-stage {
+	box-shadow: inset 0 0 0 1px #d9b56f33;
+}
+.gd-guide.is-guided .gd-step-card {
+	animation: gd-caption-in 0.45s both;
+}
 .gd-step-card {
 	display: grid;
 	gap: 14px;
@@ -14726,6 +14978,11 @@ a.gd-card:hover .gd-card-body {
 @media (max-width: 860px) {
 	.gd {
 		gap: 44px;
+	}
+	.gd-caption {
+		position: relative;
+		inset: auto;
+		margin-top: 8px;
 	}
 	.gd-banner-in {
 		grid-template-columns: 1fr;

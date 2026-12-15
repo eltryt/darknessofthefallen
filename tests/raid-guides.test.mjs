@@ -188,3 +188,20 @@ test('raid guides: validation keeps only the known fields', () => {
 	assert.throws(() => validateGuide(sample({ npc: '1" onerror="x' })));
 	assert.throws(() => validateGuide(sample({ name: '' })));
 });
+
+test('a guide keeps its narration: when each sentence starts and which map step it explains', () => {
+	const narration = [
+		{ at: 0, text: 'Empieza.', step: 0 },
+		{ at: 4.5, text: 'Y luego.', step: 1 },
+	];
+	assert.deepEqual(validateGuide(sample({ narration })).narration, narration);
+	assert.deepEqual(validateGuide(sample()).narration, []);
+	assert.throws(
+		() => validateGuide(sample({ narration: [{ at: 1, text: 'Fuera.', step: 5 }] })),
+		/narración/,
+	);
+	assert.throws(
+		() => validateGuide(sample({ narration: [{ at: -1, text: 'Antes.', step: 0 }] })),
+		/narración/,
+	);
+});

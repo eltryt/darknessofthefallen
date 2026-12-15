@@ -123,6 +123,19 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 				<span class="gd-card-text"><strong>${esc(b.name)}</strong><em>${esc(b.summary)}</em></span>
 			</a>`;
 		};
+		// The cover's carousel: every boss with a 3D model, in raid and boss order (with a guide
+		// or not), the one in front lit and named; it turns by itself and with the arrows.
+		const castList = raids.flatMap((raid) =>
+			ordered(raid)
+				.filter((b) => b.npc && hasBody(b.npc))
+				.map((b) => ({ ...b, raidName: raid.name })),
+		);
+		const cast = castList
+			.map(
+				(b, i) =>
+					`<a class="gd-cast-boss${b.soon ? ' is-soon' : ''}" data-cast="${i}" ${b.soon ? 'aria-disabled="true"' : `href="/guias?jefe=${encodeURIComponent(b.id)}"`} title="${esc(b.name)}"><img src="${body(b.npc)}" alt="${esc(b.name)}" decoding="async" loading="${i < 6 ? 'eager' : 'lazy'}"></a>`,
+			)
+			.join('');
 		root.innerHTML = `<div class="gd gd-index">
 			<header class="gd-cover gd-art-hyjal">
 				<div class="gd-cover-in">
@@ -137,6 +150,16 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 					</ul>
 					<nav class="gd-jump" aria-label="Bandas">${raids.map((r) => `<a href="#${esc(r.id)}">${esc(r.name)} <small>${r.bosses.length}</small></a>`).join('')}</nav>
 				</div>
+				${
+					cast
+						? `<div class="gd-cast" data-carousel>
+					<div class="gd-cast-track">${cast}</div>
+					<button type="button" class="gd-cast-nav is-prev" data-cast-prev aria-label="Jefe anterior">←</button>
+					<button type="button" class="gd-cast-nav is-next" data-cast-next aria-label="Jefe siguiente">→</button>
+				</div>
+				<p class="gd-cast-info" aria-live="polite"><small></small><strong></strong><span></span></p>`
+						: ''
+				}
 			</header>
 			${raids
 				.map((raid) => {
@@ -153,7 +176,66 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 				.join('')}
 			${canManage ? uploadBox() : ''}
 		</div>`;
+		bindCarousel(root, castList);
 		if (canManage) bindUpload(root);
+	}
+
+	function bindCarousel(root, list) {
+		const box = root.querySelector('[data-carousel]');
+		if (!box || !list.length) return;
+		const items = [...box.querySelectorAll('[data-cast]')],
+			info = root.querySelector('.gd-cast-info'),
+			n = items.length,
+			still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		let at = Math.max(
+				0,
+				list.findIndex((b) => b.raid === 'onyxia' || b.name === 'Onyxia'),
+			),
+			timer = null;
+		const place = () => {
+			const gap = Math.min(190, box.clientWidth / 6.2);
+			items.forEach((el, i) => {
+				let d = (((i - at) % n) + n) % n;
+				if (d > n / 2) d -= n;
+				const far = Math.abs(d);
+				el.style.transform = `translateX(calc(-50% + ${d * gap}px)) scale(${Math.max(0.42, 1 - far * 0.17)})`;
+				el.style.opacity = far > 3 ? '0' : String(1 - far * 0.2);
+				el.style.zIndex = String(10 - far);
+				el.style.filter = far
+					? `brightness(${1 - far * 0.18}) drop-shadow(0 10px 14px #000)`
+					: 'drop-shadow(0 0 34px #d9b56f50) drop-shadow(0 12px 16px #000)';
+				el.classList.toggle('is-front', far === 0);
+				el.tabIndex = far === 0 && !list[i].soon ? 0 : -1;
+			});
+			const b = list[at];
+			info.querySelector('small').textContent = `${b.raidName} · Jefe ${b.order || at + 1}`;
+			info.querySelector('strong').textContent = b.name;
+			info.querySelector('span').textContent = b.soon ? 'Guía en preparación' : 'Ver la guía →';
+		};
+		const go = (i) => {
+			at = (i + n) % n;
+			place();
+		};
+		const play = () => {
+			clearInterval(timer);
+			if (!still) timer = setInterval(() => go(at + 1), 3200);
+		};
+		items.forEach((el, i) =>
+			el.addEventListener('click', (e) => {
+				if (i === at && !list[i].soon) return;
+				e.preventDefault();
+				go(i);
+				play();
+			}),
+		);
+		box.querySelector('[data-cast-prev]').onclick = () => (go(at - 1), play());
+		box.querySelector('[data-cast-next]').onclick = () => (go(at + 1), play());
+		box.onmouseenter = () => clearInterval(timer);
+		box.onmouseleave = play;
+		info.onclick = () => !list[at].soon && (location.href = items[at].href);
+		addEventListener('resize', place);
+		place();
+		play();
 	}
 
 	// The leader's upload: a .json with { guides: [{ guide, audio?, audioLength? }] },
@@ -276,7 +358,8 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 			</footer>
 		</article>`;
 
-		const map = bindMap(root, g, () => role);
+		const hooks = {};
+		const map = bindMap(root, g, () => role, hooks);
 		const applyRole = () => {
 			root
 				.querySelectorAll('[data-pick]')
@@ -311,32 +394,96 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 				}
 			};
 		});
-		bindAudio(root);
+		bindAudio(root, g, map, hooks);
 	}
 
-	// Both «Escúchala» buttons (banner and sticky bar) drive the one <audio>.
-	function bindAudio(root) {
+	// Both «Escúchala» buttons (banner and sticky bar) and the map's «Reproducir» drive the one
+	// <audio>. With the guide's narration (when each sentence starts and which step it explains)
+	// listening becomes a guided tour: the page goes to the map, each step comes in as the voice
+	// reaches it, the sentence shows as a subtitle, and choosing a step jumps the audio there.
+	function bindAudio(root, g, map, hooks) {
 		const audio = root.querySelector('[data-audio]'),
 			buttons = [...root.querySelectorAll('[data-play]')];
 		if (!audio || !buttons.length) return;
+		const cues = map ? g.narration || [] : [];
+		const guided = cues.length > 0;
 		const labels = buttons.map((b) => b.querySelector('span').textContent);
-		const paint = (playing) =>
+		const caption = root.querySelector('.gd-caption');
+		let cue = -1;
+		const paint = (playing) => {
 			buttons.forEach((b, i) => {
 				b.classList.toggle('is-playing', playing);
 				b.setAttribute('aria-pressed', String(playing));
 				b.querySelector('svg path').setAttribute('d', iconPaths[playing ? 'pause' : 'play']);
 				b.querySelector('span').textContent = playing ? 'Pausa' : labels[i];
 			});
+			if (guided) map.setAuto(playing);
+		};
+		const toMap = () =>
+			map.box.closest('.gd-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+		const toggle = (fromBanner) => {
+			if (!audio.paused) return audio.pause();
+			if (guided && (fromBanner || audio.ended || audio.currentTime < 0.3)) toMap();
+			if (audio.ended) audio.currentTime = 0;
+			audio.play();
+		};
 		buttons.forEach((b) => {
-			b.onclick = () => (audio.paused ? audio.play() : audio.pause());
+			b.onclick = () => toggle(!b.closest('.gd-rolebar'));
 		});
+		if (guided) {
+			hooks.auto = () => (toggle(false), true);
+			hooks.pick = (step) => {
+				if (audio.paused) return false;
+				const first =
+					cues.find((c) => c.step === step && c.at > audio.currentTime) ||
+					cues.find((c) => c.step === step);
+				if (!first) return false;
+				audio.currentTime = first.at + 0.05;
+				return true;
+			};
+		}
+		const say = (i) => {
+			cue = i;
+			const c = cues[i];
+			root.classList.toggle('is-guided', i >= 0);
+			if (!caption) return;
+			caption.hidden = i < 0;
+			if (i < 0) return;
+			caption.querySelector('p').textContent = c.text;
+			caption.querySelector('small').textContent = `${i + 1} / ${cues.length}`;
+			caption.classList.remove('is-new');
+			void caption.offsetWidth;
+			caption.classList.add('is-new');
+			map.show(c.step);
+		};
 		const bar = root.querySelector('.gd-audio-progress');
 		audio.ontimeupdate = () => {
 			if (bar && audio.duration)
 				bar.style.transform = `scaleX(${audio.currentTime / audio.duration})`;
+			if (!guided || audio.paused) return;
+			let i = -1;
+			cues.forEach((c, n) => {
+				if (audio.currentTime + 0.05 >= c.at) i = n;
+			});
+			if (i !== cue) say(i);
+			const c = cues[i];
+			if (caption && c) {
+				const end = cues[i + 1]?.at ?? audio.duration;
+				caption.style.setProperty(
+					'--cue',
+					String(Math.min(1, (audio.currentTime - c.at) / (end - c.at || 1))),
+				);
+			}
 		};
-		audio.onplay = () => paint(true);
-		audio.onpause = audio.onended = () => paint(false);
+		audio.onplay = () => {
+			paint(true);
+			if (guided && cue < 0) say(0);
+		};
+		audio.onpause = () => paint(false);
+		audio.onended = () => {
+			paint(false);
+			say(-1);
+		};
 		audio.onerror = () => toast('No se pudo cargar el audio');
 	}
 
@@ -357,6 +504,7 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 			<p class="gd-headline" aria-live="polite"></p>
 			<div class="gd-map-body">
 				<div class="gd-map-stage">
+					<div class="gd-caption" hidden aria-live="polite"><span class="gd-caption-head">${icon('play')}<small></small></span><p></p><i aria-hidden="true"></i></div>
 					<svg viewBox="-2 -2 104 68" role="img" aria-label="Mapa del combate contra ${esc(g.name)}">
 						<defs>
 							<clipPath id="gd-clip"><circle r="5.2"/></clipPath>
@@ -402,7 +550,7 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 					<div class="gd-todo" hidden><small></small><strong></strong></div>
 					<div class="gd-map-foot">
 						<button type="button" class="gd-btn is-small" data-prev aria-label="Paso anterior">←</button>
-						<button type="button" class="gd-btn is-small is-primary" data-auto aria-pressed="false">${icon('play')}<span>Reproducir</span></button>
+						<button type="button" class="gd-btn is-small is-primary" data-auto aria-pressed="false">${icon('play')}<span>${g.audio && g.narration?.length ? 'Escuchar paso a paso' : 'Reproducir'}</span></button>
 						<button type="button" class="gd-btn is-small" data-next aria-label="Paso siguiente">→</button>
 					</div>
 				</aside>
@@ -429,14 +577,15 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 		}
 		return `<g class="gd-tok gd-t-${t.kind}" data-tok="${esc(t.id)}" data-kind="${esc(t.kind)}"><g class="gd-tok-in">${shape}${label}</g></g>`;
 	}
-	function bindMap(root, g, currentRole) {
+	function bindMap(root, g, currentRole, hooks = {}) {
 		const box = root.querySelector('[data-map]');
 		if (!box) return null;
 		const steps = g.map.steps,
 			STEP_MS = 6000;
 		let at = 0,
 			timer = null;
-		const auto = box.querySelector('[data-auto]');
+		const auto = box.querySelector('[data-auto]'),
+			autoLabel = auto.querySelector('span').textContent;
 		const show = (i) => {
 			at = (i + steps.length) % steps.length;
 			const s = steps[at],
@@ -475,7 +624,7 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 		const setAuto = (on) => {
 			auto.classList.toggle('is-playing', on);
 			auto.setAttribute('aria-pressed', String(on));
-			auto.querySelector('span').textContent = on ? 'Parar' : 'Reproducir';
+			auto.querySelector('span').textContent = on ? 'Parar' : autoLabel;
 			auto.querySelector('svg path').setAttribute('d', iconPaths[on ? 'pause' : 'play']);
 		};
 		const stop = () => {
@@ -484,21 +633,19 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 			setAuto(false);
 			show(at);
 		};
+		// While the narrated audio plays, a step chosen by hand moves the audio there instead.
+		const go = (i) => {
+			if (hooks.pick?.((i + steps.length) % steps.length)) return;
+			if (timer) stop();
+			show(i);
+		};
 		box.querySelectorAll('[data-step]').forEach((b) => {
-			b.onclick = () => {
-				if (timer) stop();
-				show(Number(b.dataset.step));
-			};
+			b.onclick = () => go(Number(b.dataset.step));
 		});
-		box.querySelector('[data-prev]').onclick = () => {
-			if (timer) stop();
-			show(at - 1);
-		};
-		box.querySelector('[data-next]').onclick = () => {
-			if (timer) stop();
-			show(at + 1);
-		};
+		box.querySelector('[data-prev]').onclick = () => go(at - 1);
+		box.querySelector('[data-next]').onclick = () => go(at + 1);
 		auto.onclick = () => {
+			if (hooks.auto?.()) return;
 			if (timer) return stop();
 			timer = setInterval(() => show(at + 1), STEP_MS);
 			setAuto(true);
@@ -506,7 +653,15 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 			show(at);
 		};
 		show(0);
-		return { refresh: () => show(at) };
+		return {
+			box,
+			refresh: () => show(at),
+			show: (i) => {
+				if (timer) stop();
+				if (i !== at) show(i);
+			},
+			setAuto,
+		};
 	}
 
 	return { render };
