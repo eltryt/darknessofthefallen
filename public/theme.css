@@ -15516,3 +15516,149 @@ a.gd-card:hover .gd-card-body {
 	color: var(--gold);
 	font-size: 16px;
 }
+
+/* Wishlist: «Por jefe» / «Mi lista por ranura» */
+.wish-views {
+	display: inline-flex;
+	gap: 4px;
+	margin: 14px 0 6px;
+	padding: 4px;
+	border: 1px solid #a68a5b38;
+	border-radius: 12px;
+	background: #141215;
+}
+.wish-views button {
+	min-height: 40px;
+	padding: 6px 14px;
+	border: 0;
+	border-radius: 9px;
+	background: transparent;
+	box-shadow: none;
+	color: #cfc7bb;
+	font-weight: 600;
+}
+.wish-views button[aria-selected='true'] {
+	background: #2a2116;
+	color: var(--gold);
+}
+.slot-summary {
+	margin: 8px 0 14px;
+	color: var(--muted);
+}
+.slot-summary strong {
+	color: #f3ead8;
+}
+.slot-groups {
+	display: grid;
+	gap: 14px;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+	align-items: start;
+}
+.slot-group {
+	padding: 12px;
+	border: 1px solid #a68a5b30;
+	border-radius: 14px;
+	background: #141215;
+}
+.slot-group h3 {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	margin: 0 0 8px;
+	font-size: 15px;
+	color: var(--gold);
+}
+.slot-group h3 small {
+	color: var(--muted);
+	font-weight: 400;
+}
+.slot-group ul {
+	display: grid;
+	gap: 4px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.slot-row {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	padding: 6px 8px;
+	border-radius: 8px;
+}
+.slot-row:hover {
+	background: #1e1a17;
+}
+.slot-row img,
+.slot-noicon {
+	flex: none;
+	width: 36px;
+	height: 36px;
+	border: 1px solid #0008;
+	border-radius: 6px;
+}
+.slot-noicon {
+	display: grid;
+	place-items: center;
+	background: #2a2116;
+	color: var(--muted);
+}
+.slot-what {
+	display: grid;
+	flex: 1;
+	min-width: 0;
+}
+.slot-what strong {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.slot-what small {
+	color: var(--muted);
+}
+.slot-row.quality-uncommon .slot-what a {
+	color: #1eff00;
+}
+.slot-row.quality-rare .slot-what a {
+	color: #0070dd;
+}
+.slot-row.quality-epic .slot-what a {
+	color: #a335ee;
+}
+.slot-row.quality-legendary .slot-what a {
+	color: #ff8000;
+}
+.slot-row .pill {
+	flex: none;
+}
+.slot-got {
+	display: inline-flex;
+	flex: none;
+	gap: 6px;
+	align-items: center;
+	color: var(--muted);
+	font-size: 13px;
+	cursor: pointer;
+}
+.slot-row.is-obtained {
+	opacity: 0.6;
+}
+.slot-row.is-obtained .slot-got {
+	color: #7fd88a;
+}
+.slot-row .slot-open {
+	flex: none;
+	min-height: 32px;
+	padding: 4px 10px;
+}
+@media (max-width: 640px) {
+	.slot-row {
+		flex-wrap: wrap;
+	}
+	.slot-what {
+		flex-basis: calc(100% - 46px);
+	}
+	.slot-row .pill {
+		margin-left: 46px;
+	}
+}

@@ -19,7 +19,45 @@ const filters = [
 ];
 const PRIORITIES = [1, 2, 3, 4, 5];
 // Which raid, boss and item were open: saving reloads the section, and it reopens here.
-const memory = { raid: null, boss: null, item: null };
+const memory = { raid: null, boss: null, item: null, view: 'boss' };
+// The «Mi lista» view: every marked item of the character, by equipment slot in the
+// paperdoll's order, so nobody has to open each boss to see what they asked for.
+const SLOTS = [
+	['head', 'Cabeza'],
+	['neck', 'Cuello'],
+	['shoulders', 'Hombros'],
+	['back', 'Espalda'],
+	['chest', 'Pecho'],
+	['wrist', 'Muñecas'],
+	['hands', 'Manos'],
+	['waist', 'Cintura'],
+	['legs', 'Piernas'],
+	['feet', 'Pies'],
+	['finger', 'Anillos'],
+	['trinket', 'Abalorios'],
+	['main_hand', 'Armas'],
+	['off_hand', 'Mano izquierda'],
+	['ranged', 'A distancia y reliquias'],
+	['other', 'Fichas, libros y otros'],
+];
+// Tier tokens carry no slot in the loot tables: their icon tells which piece they are.
+const TOKEN_ICONS = [
+	['inv_helmet', 'head'],
+	['inv_shoulder', 'shoulders'],
+	['inv_chest', 'chest'],
+	['inv_boots', 'feet'],
+	['inv_gauntlets', 'hands'],
+	['inv_pants', 'legs'],
+	['inv_belt', 'waist'],
+	['inv_bracer', 'wrist'],
+];
+export function slotOf(item) {
+	const slot = String(item?.slot || '').replace(/\d+$/, '');
+	if (SLOTS.some(([id]) => id === slot)) return slot;
+	if (/arrojadiza/i.test(item?.type || '')) return 'ranged';
+	const icon = String(item?.icon || '');
+	return TOKEN_ICONS.find(([prefix]) => icon.startsWith(prefix))?.[1] || 'other';
+}
 function savedRaid() {
 	try {
 		return localStorage.getItem('wishlist-raid-id');
@@ -98,6 +136,7 @@ export async function mountWishlist(host, character, refresh, ctx) {
 		boss: memory.boss,
 		item: memory.item,
 		filter: 'all',
+		view: memory.view,
 		query: '',
 		draft: null,
 	};
@@ -271,6 +310,65 @@ export async function mountWishlist(host, character, refresh, ctx) {
 			.join('')}</ul></section>`;
 	}
 
+	// Every wish of the character, grouped by slot: BiS first, then by priority; what is
+	// already obtained goes last in its slot.
+	function slotList() {
+		if (!wishes.length)
+			return '<p class="muted wish-none">Aún no has marcado nada. Abre un jefe en «Por jefe» y haz clic en el botín que quieras.</p>';
+		const rank = (w) => [
+			w.data.obtained ? 1 : 0,
+			w.data.status === 'BiS' ? 0 : 1,
+			Number(w.data.priority) || 9,
+		];
+		const byRank = (a, b) => {
+			const x = rank(a.w),
+				y = rank(b.w);
+			return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+		};
+		const groups = new Map(SLOTS.map(([id]) => [id, []]));
+		for (const w of wishes) {
+			const home = wishByItem.has(itemKey(w.data.item)) ? homeOf(w) : null;
+			groups.get(home ? slotOf(home.item) : 'other').push({ w, home });
+		}
+		const got = wishes.filter((w) => w.data.obtained).length;
+		const row = ({ w, home }) => {
+			const item = home?.item;
+			const where = home
+				? `${home.boss.name} · ${home.raid.name}`
+				: [w.data.boss, w.data.raid].filter(Boolean).join(' · ');
+			const icon = item
+				? `<img src="${iconUrl(item.icon)}" alt="" width="36" height="36" loading="lazy" decoding="async">`
+				: '<span class="slot-noicon" aria-hidden="true">?</span>';
+			const name = item
+				? `<a href="${wowheadItemUrl(item.id)}">${esc(item.name)}</a>`
+				: itemLink(w.data.item, itemIds, esc);
+			const open = home
+				? `<button type="button" class="secondary slot-open" data-open-wish="${esc(w.id)}">Ver</button>`
+				: '';
+			return `<li class="slot-row quality-${esc(item?.quality || 'common')}${w.data.obtained ? ' is-obtained' : ''}">${icon}<span class="slot-what"><strong>${name}</strong><small>${esc(where)}</small></span><span class="pill ${wishClass(w.data.status)}">${esc(wishLabel(w.data.status))} · ${Number(w.data.priority)}</span><label class="slot-got" title="Márcalo cuando ya lo tengas"><input type="checkbox" data-got="${esc(w.id)}" ${w.data.obtained ? 'checked' : ''}><span>Conseguido</span></label>${open}</li>`;
+		};
+		return `<p class="slot-summary"><strong>${wishes.length}</strong> marcados · <strong>${got}</strong> conseguidos · <strong>${wishes.length - got}</strong> por conseguir</p>
+			<div class="slot-groups">${SLOTS.filter(([id]) => groups.get(id).length)
+				.map(([id, label]) => {
+					const list = groups.get(id).sort(byRank);
+					const done = list.filter((x) => x.w.data.obtained).length;
+					return `<section class="slot-group" aria-label="${esc(label)}"><h3>${esc(label)}<small>${done}/${list.length}</small></h3><ul>${list.map(row).join('')}</ul></section>`;
+				})
+				.join('')}</div>`;
+	}
+	function viewSwitch() {
+		const views = [
+			['boss', 'Por jefe'],
+			['slots', `Mi lista por ranura (${wishes.length})`],
+		];
+		return `<div class="wish-views" role="tablist" aria-label="Cómo ver la wishlist">${views
+			.map(
+				([id, label]) =>
+					`<button type="button" role="tab" data-view="${id}" aria-selected="${state.view === id}">${label}</button>`,
+			)
+			.join('')}</div>`;
+	}
+
 	function render() {
 		const raid = currentRaid();
 		const bis = wishes.filter((w) => w.data.status === 'BiS').length;
@@ -296,16 +394,21 @@ export async function mountWishlist(host, character, refresh, ctx) {
 				</dl>
 			</div>
 			${windowNotice(win, esc)}${ownRequests(requests, character, esc)} ${searchBox()}
-			${raidPicker()}
-			<div class="wish-filters" role="group" aria-label="Filtrar objetos">
-				${filters
-					.map(
-						([id, label]) =>
-							`<button type="button" class="chip" data-filter="${id}" aria-pressed="${state.filter === id}">${label}</button>`,
-					)
-					.join('')}
-			</div>
-			${bossRoster(raid)} ${lootPanel(raid)} ${othersList()}
+			${viewSwitch()}
+			${
+				state.view === 'slots'
+					? slotList()
+					: `${raidPicker()}
+					<div class="wish-filters" role="group" aria-label="Filtrar objetos">
+						${filters
+							.map(
+								([id, label]) =>
+									`<button type="button" class="chip" data-filter="${id}" aria-pressed="${state.filter === id}">${label}</button>`,
+							)
+							.join('')}
+					</div>
+					${bossRoster(raid)} ${lootPanel(raid)} ${othersList()}`
+			}
 			<details class="catalog-note">
 				<summary>¿De dónde sale el botín de cada jefe?</summary>
 				<p>
@@ -328,7 +431,22 @@ export async function mountWishlist(host, character, refresh, ctx) {
 	}
 	function select(patch) {
 		Object.assign(state, patch);
-		Object.assign(memory, { raid: state.raid, boss: state.boss, item: state.item });
+		Object.assign(memory, {
+			raid: state.raid,
+			boss: state.boss,
+			item: state.item,
+			view: state.view,
+		});
+	}
+	// Open an item in the boss view, with its editor ready.
+	function openItem(raid, boss, item) {
+		select({ view: 'boss', raid: raid.id, boss: boss.id, item: item.id });
+		rememberRaid(state.raid);
+		if (!shows(item)) state.filter = 'all';
+		state.query = '';
+		state.draft = newDraft(item);
+		render();
+		host.querySelector('#loot-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	}
 
 	// Outside the deadline the change goes to the loot officers with a short reason.
@@ -435,14 +553,7 @@ export async function mountWishlist(host, character, refresh, ctx) {
 			(b) =>
 				(b.onclick = () => {
 					const hit = everyItem[Number(b.dataset.hit)];
-					if (!hit) return;
-					select({ raid: hit.raid.id, boss: hit.boss.id, item: hit.item.id });
-					rememberRaid(state.raid);
-					if (!shows(hit.item)) state.filter = 'all';
-					state.query = '';
-					state.draft = newDraft(hit.item);
-					render();
-					host.querySelector('#loot-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+					if (hit) openItem(hit.raid, hit.boss, hit.item);
 				}),
 		);
 	}
@@ -470,6 +581,32 @@ export async function mountWishlist(host, character, refresh, ctx) {
 
 	function bind() {
 		bindSearch();
+		host.querySelectorAll('[data-view]').forEach(
+			(b) =>
+				(b.onclick = () => {
+					select({ view: b.dataset.view });
+					render();
+				}),
+		);
+		host.querySelectorAll('[data-open-wish]').forEach(
+			(b) =>
+				(b.onclick = () => {
+					const w = wishes.find((x) => x.id === b.dataset.openWish);
+					const home = w && homeOf(w);
+					if (home) openItem(home.raid, home.boss, home.item);
+				}),
+		);
+		host.querySelectorAll('[data-got]').forEach(
+			(box) =>
+				(box.onchange = () =>
+					void run(
+						() =>
+							api('/api/wishlists/' + encodeURIComponent(box.dataset.got), 'PATCH', {
+								obtained: box.checked,
+							}),
+						box.checked ? 'Marcado como conseguido' : 'Marcado como pendiente',
+					)),
+		);
 		host.querySelectorAll('[data-raid]').forEach(
 			(b) =>
 				(b.onclick = () => {
