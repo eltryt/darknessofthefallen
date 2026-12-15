@@ -338,6 +338,38 @@ test('a first kill goes only to the raids recorded on the boss, even with overla
 		// The dungeon run overlaps the kill, but the boss names the raid.
 		assert.equal(find(bea, 'dragonslayer').tier, 0);
 		assert.equal(find(bea, 'witness').value, 1);
+		// Two groups the same evening are one night: two kill nights are not a streak of three.
+		assert.equal(ana.guild.find((x) => x.id === 'unstoppable').tier, 0);
+	} finally {
+		await f.close();
+	}
+});
+
+test('Imparables counts raid nights, not raids: two groups the same evening are one night', async () => {
+	const f = await fixture();
+	try {
+		const a = f.raid('2026-07-06', { ana: 'Asistió' });
+		const b = f.raid('2026-07-06', { bea: 'Asistió' });
+		const c = f.raid('2026-07-07', { ana: 'Asistió' });
+		const boss = (id, firstKill, killRaidIds) => ({
+			id,
+			name: id,
+			status: 'Derrotado',
+			firstKill,
+			killRaidIds,
+		});
+		f.db.prepare('INSERT INTO progress(id,data) VALUES(?,?)').run(
+			'p',
+			JSON.stringify({
+				name: 'Raid',
+				bosses: [
+					boss('x', '2026-07-06T21:00:00.000Z', [a, b]),
+					boss('y', '2026-07-07T21:00:00.000Z', [c]),
+				],
+			}),
+		);
+		const ana = (await f.request('/api/achievements', 'ana')).body;
+		assert.equal(ana.guild.find((x) => x.id === 'unstoppable').tier, 0);
 	} finally {
 		await f.close();
 	}

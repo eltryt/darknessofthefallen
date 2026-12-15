@@ -541,10 +541,16 @@ export function guildMetrics(db, since, shared = sharedData(db, since)) {
 		)
 		.get(since, month, ...COUNTED).n;
 	const killNights = new Set(kills.flatMap((b) => killRaids(raids, b)));
+	// Streak over raid nights: groups raiding the same evening are one night.
+	const nightKills = new Map();
+	for (const r of raids) {
+		const day = madridDay(r.starts_at);
+		nightKills.set(day, nightKills.get(day) || killNights.has(r.id));
+	}
 	let streak = 0,
 		unstoppable = false;
-	for (const r of raids) {
-		streak = killNights.has(r.id) ? streak + 1 : 0;
+	for (const killed of nightKills.values()) {
+		streak = killed ? streak + 1 : 0;
 		if (streak >= 3) unstoppable = true;
 	}
 	const months = new Set(raids.map((r) => madridDay(r.starts_at).slice(0, 7))).size;
