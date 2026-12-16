@@ -647,6 +647,9 @@ test('loot officer handles loot and member sheets, never guild management', asyn
 		'armory.read',
 		'armory.review',
 		'guides.read',
+		// Like every officer: everyone's attendance, and lineups sent as call-ups.
+		'attendance.manage',
+		'planner.use',
 	];
 	for (const permission of Object.keys(permissions))
 		assert.equal(
@@ -714,6 +717,8 @@ test('recruitment officer manages applications only', async () => {
 		'roster.read',
 		'applications.manage',
 		'guides.read',
+		'attendance.manage',
+		'planner.use',
 	];
 	for (const permission of Object.keys(permissions))
 		assert.equal(

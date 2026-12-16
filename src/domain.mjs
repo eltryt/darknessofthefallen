@@ -61,6 +61,8 @@ export const permissions = {
 };
 // Ranks outside the hierarchy: they hold exactly these permissions, nothing inherited.
 // The loot officer handles loot and reads members' sheets and notes, without guild management.
+// Like every officer, both scoped ones see everyone's attendance and take it, and draft lineups
+// in the roster simulator and send them as call-ups.
 export const scopedRanks = {
 	loot_officer: [
 		'community.read',
@@ -70,6 +72,8 @@ export const scopedRanks = {
 		'armory.read',
 		'armory.review',
 		'guides.read',
+		'attendance.manage',
+		'planner.use',
 	],
 	// The recruitment officer reviews and answers applications, without guild management.
 	recruitment_officer: [
@@ -78,6 +82,8 @@ export const scopedRanks = {
 		'roster.read',
 		'applications.manage',
 		'guides.read',
+		'attendance.manage',
+		'planner.use',
 	],
 };
 export function can(user, permission) {
