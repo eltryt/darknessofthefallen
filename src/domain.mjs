@@ -48,8 +48,10 @@ export const permissions = {
 	'armory.read': 'raid_leader',
 	'armory.review': 'officer',
 	'armory.configure': 'leader',
-	// Panel → Simulador de rosters: only the GM drafts the two 20-player rosters.
+	// Panel → Simulador de rosters: only the GM decides who else may open it.
 	'planner.manage': 'leader',
+	// Officers draft lineups there and send them as call-ups by rank, with no access list.
+	'planner.use': 'officer',
 	// The GM corrects any member's role and spec (Panel → Roster and the roster simulator).
 	'character.role': 'leader',
 	// Guías de raid (/guias): boss guides for raiders and up, not for members or visitors.

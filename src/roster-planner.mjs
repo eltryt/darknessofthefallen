@@ -52,7 +52,7 @@ export function plannerAccess(db) {
 }
 export function canPlan(db, user) {
 	if (!user) return false;
-	if (can(user, 'planner.manage')) return true;
+	if (can(user, 'planner.use')) return true;
 	return user.rank !== 'visitor' && plannerAccess(db).includes(user.id);
 }
 function writeData(db, data, user) {
@@ -63,14 +63,15 @@ function writeData(db, data, user) {
 	).run(JSON.stringify(data), now, user.id);
 	return now;
 }
-// Members who could be let in: anyone with a web account above visitor, GM aside.
+// Members who could be let in: anyone with a web account above visitor, officers and GM aside
+// (they open it by rank).
 function candidates(db) {
 	return db
 		.prepare(
 			"SELECT id,display_name AS name,rank FROM users WHERE rank<>'visitor' ORDER BY display_name",
 		)
 		.all()
-		.filter((u) => !can(u, 'planner.manage'));
+		.filter((u) => !can(u, 'planner.use'));
 }
 
 // The saved plan; characters archived or no longer main since then show as empty slots.

@@ -44,10 +44,10 @@ async function fixture() {
 	return { db, call, close: () => new Promise((r) => server.close(r)) };
 }
 
-test('only the GM opens the roster simulator', async () => {
+test('the GM and the officers open the roster simulator, nobody else', async () => {
 	const f = await fixture();
 	try {
-		assert.equal((await f.call('off')).status, 403);
+		assert.equal((await f.call('off')).status, 200);
 		assert.equal((await f.call('ana')).status, 403);
 		const r = await f.call('gm');
 		assert.equal(r.status, 200);
@@ -112,7 +112,7 @@ test('the GM saves two rosters and the same person may be in both', async () => 
 		);
 		assert.ok(r.body.plan.updatedAt);
 		// Nobody else may change it.
-		assert.equal((await f.call('off', 'PUT', { rosters: [] })).status, 403);
+		assert.equal((await f.call('ana', 'PUT', { rosters: [] })).status, 403);
 	} finally {
 		await f.close();
 	}
@@ -227,10 +227,16 @@ test('the GM lets a member open the simulator; only the GM changes who', async (
 	const f = await fixture();
 	try {
 		assert.equal((await f.call('ana')).status, 403);
-		// Only the GM sees and changes the access list.
+		// Officers open it by rank (and send call-ups from it), without being on the list.
+		const off = await f.call('off');
+		assert.equal(off.status, 200);
+		assert.equal(off.body.canCallup, true);
+		assert.equal(off.body.access, undefined);
+		// Only the GM sees and changes the access list; officers are not offered on it.
 		const gm = await f.call('gm');
 		assert.deepEqual(gm.body.access, []);
 		assert.ok(gm.body.candidates.some((u) => u.id === 'ana'));
+		assert.ok(!gm.body.candidates.some((u) => u.id === 'off'));
 		assert.equal(
 			(await f.call('off', 'PUT', { access: ['off'] }, '/api/roster-planner/access')).status,
 			403,
@@ -285,7 +291,7 @@ test('rosters are kept by name in «Guardados», survive edits and are archived,
 		const path = '/api/roster-planner/saved';
 		// An empty roster is not kept; only those who open the simulator keep rosters.
 		assert.equal((await f.call('gm', 'POST', { roster: 1 }, path)).status, 400);
-		assert.equal((await f.call('off', 'POST', { roster: 0 }, path)).status, 403);
+		assert.equal((await f.call('ana', 'POST', { roster: 0 }, path)).status, 403);
 		const kept = await f.call('gm', 'POST', { roster: 0, name: 'Hyjal miércoles' }, path);
 		assert.equal(kept.status, 201);
 		assert.deepEqual(

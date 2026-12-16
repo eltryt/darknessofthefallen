@@ -755,7 +755,7 @@ export async function mountRosterPlanner(target, { api, esc, toast }) {
 		const names = new Map(data.candidates.map((u) => [u.id, u.name]));
 		const inside = data.access.filter((id) => names.has(id));
 		accessBox.innerHTML = `<summary>Quién más puede abrirlo <b>${inside.length}</b></summary>
-			<p>Pueden ver y mover los rosters como tú. Solo tú das o quitas este acceso.</p>
+			<p>Los oficiales ya entran por su rango. Aquí das acceso a alguien más: verá y moverá los rosters como tú. Solo tú das o quitas este acceso.</p>
 			<ul class="rp-access-list">${
 				inside
 					.map(
