@@ -357,6 +357,8 @@ export function mountWalk(host, walk, { audio, bodyUrl, bodyFor, bossName, total
 
 	const flames = [];
 	let fl = () => 0.62;
+	// Shared with the actors (the treant adds), so it lives outside the drawn arena.
+	const barkMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
 	if (room) {
 		const built = buildRoom(room, new THREE.TextureLoader());
 		scene.add(built.group);
@@ -397,7 +399,6 @@ export function mountWalk(host, walk, { audio, bodyUrl, bodyFor, bossName, total
 			roughness: 1,
 			flatShading: true,
 		});
-		const barkMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
 		const rockMat = new THREE.MeshStandardMaterial({
 			color: 0x6b6a66,
 			roughness: 1,
