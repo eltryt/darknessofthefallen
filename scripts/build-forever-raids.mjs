@@ -72,8 +72,15 @@ export const foreverRaids = [
 			'Elder Tangleclaw',
 			'Well of Sorrow',
 		],
+		// Loot of the last four bosses that drops already but nobody has tied to its boss yet
+		// (Wowhead news 384265, 16 Dec 2026). Listed apart until Method or Wowhead place it.
+		unplaced: [
+			278944, 278665, 278671, 278670, 278957, 278980, 280212, 279499, 278945, 278940, 278976,
+			278971, 278556, 279503, 278608, 278972, 278978, 278979,
+		],
 	},
 ];
+const UNPLACED = 'Últimos jefes (jefe por confirmar)';
 const TRASH = 'Bichos de la banda';
 // Bosses that keep their Classic portrait (public/assets/bosses/<npc>.webp).
 const portraits = { Onyxia: 10184 };
@@ -276,8 +283,17 @@ async function main() {
 			bosses.push({ id: `${raid.id}-${slug(name)}`, npc, name, portrait: Boolean(npc), items });
 			console.log(`  ${raid.name} · ${name}: ${items.length} objetos`);
 		}
+		const placed = new Set(bosses.flatMap((b) => b.items.map((i) => i.id)));
+		const unplaced = (raid.unplaced || []).filter((id) => !placed.has(id));
+		if (unplaced.length) {
+			const items = [];
+			for (let i = 0; i < unplaced.length; i += 6)
+				items.push(...(await Promise.all(unplaced.slice(i, i + 6).map((id) => item(id)))));
+			bosses.push({ id: `${raid.id}-sin-jefe`, npc: null, name: UNPLACED, portrait: false, items });
+			console.log(`  ${raid.name} · ${UNPLACED}: ${items.length} objetos`);
+		}
 		// Progress order, unknown bosses after them and trash last.
-		const rank = (b) => (b.name === TRASH ? 1e4 : (raid.order || []).indexOf(b.name) + 1 || 1e3);
+		const rank = (b) => (b.name === TRASH ? 1e4 : b.name === UNPLACED ? 9e3 : (raid.order || []).indexOf(b.name) + 1 || 1e3);
 		bosses.sort((a, b) => rank(a) - rank(b));
 		raids.push({ id: raid.id, name: raid.name, size: raid.size, bosses });
 	}
