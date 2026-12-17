@@ -37,6 +37,7 @@ export function durableDatabase(
 	plannerCallupsSchema,
 	raidGuidesSchema,
 	raidRoomsSchema,
+	wishlistBossMovesSchema,
 ) {
 	const execute = (sql, parameters = []) => storage.sql.exec(sql, ...parameters);
 	// Rows read so far (Cloudflare bills Durable Objects by rows read): the worker measures
@@ -200,6 +201,11 @@ export function durableDatabase(
 			!db.prepare('SELECT version FROM schema_migrations WHERE version=33').get()
 		)
 			db.exec(raidRoomsSchema);
+		if (
+			wishlistBossMovesSchema &&
+			!db.prepare('SELECT version FROM schema_migrations WHERE version=34').get()
+		)
+			db.exec(wishlistBossMovesSchema);
 	});
 	return db;
 }

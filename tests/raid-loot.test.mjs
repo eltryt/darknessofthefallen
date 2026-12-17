@@ -216,3 +216,33 @@ test('the wishlist saves BiS, Mejora mayor and Mejora menor with priority and no
 		db.close();
 	}
 });
+
+test('the wishes of Dreamless Sky Epaulets move from Gharalis to Nythus, like the loot', () => {
+	const db = openDatabase(':memory:'),
+		wish = (id, item, boss) =>
+			db
+				.prepare('INSERT INTO wishlists VALUES(?,?,?)')
+				.run(id, 'u1', JSON.stringify({ item, raid: 'Cima Hyjal', boss, priority: 1 }));
+	db.prepare("INSERT INTO users VALUES('u1','Zalgo','raider','2026-12-01')").run();
+	wish('w1', 'Dreamless Sky Epaulets', 'Gharalis the Abyssal');
+	wish('w2', 'Another Item', 'Gharalis the Abyssal');
+	db.prepare('DELETE FROM schema_migrations WHERE version=34').run();
+	db.exec(
+		readFileSync(new URL('../migrations/034_wishlist_boss_moves.sql', import.meta.url), 'utf8'),
+	);
+	const boss = (id) =>
+		JSON.parse(db.prepare('SELECT data FROM wishlists WHERE id=?').get(id).data).boss;
+	assert.equal(boss('w1'), 'Nythus the Dreambound');
+	assert.equal(boss('w2'), 'Gharalis the Abyssal');
+	assert.equal(
+		catalog.raids
+			.flatMap((r) => r.bosses)
+			.find((b) => b.items.some((i) => i.name === 'Dreamless Sky Epaulets'))?.name,
+		'Nythus the Dreambound',
+	);
+	const trace = db.prepare("SELECT * FROM audit WHERE action='wishlist.boss_moved'").all();
+	assert.deepEqual(
+		trace.map((a) => [a.target, JSON.parse(a.changes).after.boss]),
+		[['w1', 'Nythus the Dreambound']],
+	);
+});
