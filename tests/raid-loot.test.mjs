@@ -76,7 +76,7 @@ test('the catalogue has the three Forever raids, every boss with loot', () => {
 		[
 			['onyxia', 'Guarida de Onyxia', 40, 1],
 			['hyjal', 'Cima Hyjal', 20, 14],
-			['barrow', 'Cavernas del Túmulo', 10, 6],
+			['barrow', 'Cavernas del Túmulo', 10, 10],
 		],
 	);
 	assert.deepEqual(
