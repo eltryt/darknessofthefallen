@@ -16378,3 +16378,27 @@ a.gd-card:hover .gd-card-body {
 .wb-item .wb-note {
 	font-size: 0.78em;
 }
+
+/* Panel → Botín: pasting the RCLootCouncil history */
+.rc-import {
+	margin: 18px 0;
+	padding: 12px 16px;
+	border: 1px solid rgba(201, 162, 90, 0.3);
+	border-radius: 8px;
+	background: rgba(20, 16, 12, 0.6);
+}
+.rc-import summary {
+	cursor: pointer;
+	color: #f0c070;
+	font-weight: 600;
+}
+.rc-import textarea {
+	width: 100%;
+	margin: 8px 0;
+	font-family: ui-monospace, Consolas, monospace;
+	font-size: 0.8em;
+}
+.rc-result {
+	margin: 8px 0 0;
+	color: #cfc4ae;
+}

@@ -139,6 +139,80 @@ function notifyLootOfficers(db, kind, targetId) {
 		).run(randomUUID(), kind, targetId, u.id, `${kind}:${targetId}:${u.id}`, now());
 }
 
+// A character got an item: every wishlist row of that character for that item is marked
+// obtained (with its history row), so the wishlist follows the loot actually handed out.
+// Runs inside the caller's transaction; returns how many rows it marked.
+export function markWishObtained(db, actorId, characterId, item) {
+	const key = norm(item);
+	if (!characterId || !key) return 0;
+	let marked = 0;
+	for (const row of db
+		.prepare("SELECT * FROM wishlists WHERE json_extract(data,'$.characterId')=?")
+		.all(characterId)) {
+		const before = JSON.parse(row.data);
+		if (before.obtained || norm(before.item) !== key) continue;
+		const after = { ...before, obtained: true };
+		db.prepare('UPDATE wishlists SET data=? WHERE id=?').run(JSON.stringify(after), row.id);
+		audit(db, actorId, 'wishlist.obtained', row.id, { before, after });
+		recordWishChange(db, { actorId, entryId: row.id, ownerId: row.user_id, before, after });
+		marked++;
+	}
+	return marked;
+}
+
+// RCLootCouncil → web: the CSV of the addon's «Exportar» in the loot history (or its TSV).
+// Returns one object per line, keyed by the header names.
+export function parseRcExport(raw) {
+	const textIn = String(raw || '')
+		.replace(/^\uFEFF/, '')
+		.trim();
+	const firstLine = textIn.split(/\r?\n/, 1)[0];
+	const sep = firstLine.includes('\t') ? '\t' : ',';
+	const rows = [];
+	let field = '',
+		row = [],
+		quoted = false;
+	for (let i = 0; i < textIn.length; i++) {
+		const ch = textIn[i];
+		if (quoted) {
+			if (ch === '"' && textIn[i + 1] === '"') ((field += '"'), i++);
+			else if (ch === '"') quoted = false;
+			else field += ch;
+		} else if (ch === '"' && field === '') quoted = true;
+		else if (ch === sep) (row.push(field), (field = ''));
+		else if (ch === '\n' || ch === '\r') {
+			if (ch === '\r' && textIn[i + 1] === '\n') i++;
+			(row.push(field), rows.push(row), (row = []), (field = ''));
+		} else field += ch;
+	}
+	(row.push(field), rows.push(row));
+	const header = rows.shift().map((h) => h.trim());
+	if (!header.includes('player') || !header.includes('item') || !header.includes('response'))
+		throw new HttpError(
+			400,
+			'No parece una exportación del RCLootCouncil: en el historial, elige «CSV» en Exportar y copia todo el texto.',
+		);
+	return rows
+		.filter((r) => r.some((c) => c.trim()))
+		.map((r) => Object.fromEntries(header.map((h, i) => [h, (r[i] ?? '').trim()])));
+}
+
+// RCLootCouncil response buttons → the request types of the web.
+const rcResponses = {
+	bis: 'BiS',
+	'major upgrade': 'Mejora mayor',
+	'mejora mayor': 'Mejora mayor',
+	'minor upgrade': 'Mejora menor',
+	'mejora menor': 'Mejora menor',
+	offspec: 'Offspec',
+	'off spec': 'Offspec',
+	'off-spec': 'Offspec',
+};
+const rcRaids = {
+	'hyjal summit': 'Cima Hyjal',
+	"onyxia's lair": 'Guarida de Onyxia',
+};
+
 // History row for every add, change or removal; runs inside the caller's transaction.
 export function recordWishChange(db, { actorId, entryId, ownerId, before, after, requestId }) {
 	const action = !before ? 'added' : !after ? 'removed' : 'changed';
@@ -243,6 +317,91 @@ export async function lootRulesApi({
 }) {
 	const log = (action, target, before, after) =>
 		audit(db, user.id, action, target, { before, after });
+
+	// Panel → Botín: an officer pastes the RCLootCouncil export. Each award becomes a loot
+	// record (an award already imported, by its RC id, is skipped) and the winner's wishlist
+	// marks the item obtained. Disenchant/bank awards are not handed to a player and are left out.
+	if (path === '/api/loot/rc-import' && method === 'POST') {
+		requirePermission('loot.manage');
+		const v = await body();
+		if (typeof v.text !== 'string' || v.text.length > 2_000_000)
+			throw new HttpError(400, 'Pega el texto exportado del RCLootCouncil.');
+		const lines = parseRcExport(v.text);
+		const characters = db
+			.prepare('SELECT id,user_id,name,surname FROM characters WHERE archived_at IS NULL')
+			.all();
+		const findCharacter = (player) => {
+			const full = norm(player.replace(/-[^-\s]+$/, ''));
+			const first = full.split(/\s+/)[0];
+			return (
+				characters.find((c) => norm([c.name, c.surname].filter(Boolean).join(' ')) === full) ||
+				characters.find((c) => norm(c.name) === first)
+			);
+		};
+		const result = { imported: 0, repeated: 0, skipped: 0, marked: 0, unknown: [] };
+		transaction(db, () => {
+			for (const line of lines) {
+				const item = (line.item.match(/\[([^\]]+)\]/) || [])[1] || line.item;
+				if (!line.player || !item || /^true$/i.test(line.isAwardReason)) {
+					result.skipped++;
+					continue;
+				}
+				const character = findCharacter(line.player);
+				if (!character) {
+					if (!result.unknown.includes(line.player)) result.unknown.push(line.player);
+					continue;
+				}
+				result.marked += markWishObtained(db, user.id, character.id, item);
+				const rcId = line.id || `${line.player}|${line.date}|${line.time}|${item}`;
+				if (db.prepare("SELECT 1 FROM loot WHERE json_extract(data,'$.rcId')=?").get(rcId)) {
+					result.repeated++;
+					continue;
+				}
+				const unix = Number(String(line.id || '').split('-')[0]);
+				const date =
+					unix > 1e9
+						? new Date(unix * 1000).toISOString()
+						: new Date(
+								`${line.date.replace(/\//g, '-')}T${line.time || '00:00:00'}Z`,
+							).toISOString();
+				const instance = line.instance.replace(/-\d+ Player$/i, '');
+				const record = {
+					item,
+					raidId: '',
+					raidTitle: rcRaids[norm(instance)] || instance || 'Raid',
+					boss: line.boss || '',
+					recipientCharacterId: character.id,
+					recipientUserId: character.user_id,
+					recipientName: [character.name, character.surname].filter(Boolean).join(' '),
+					date,
+					reason: `Repartido con el RCLootCouncil${line.owner && line.owner !== 'Unknown' ? ` (${line.owner})` : ''}.`,
+					notes: line.note && line.note !== 'nil' ? `Nota del jugador: ${line.note}` : '',
+					method: 'RCLootCouncil',
+					requestType: rcResponses[norm(line.response)] || '',
+					rcResponse: line.response,
+					rcId,
+					candidates: [
+						{
+							id: character.id,
+							name: [character.name, character.surname].filter(Boolean).join(' '),
+						},
+					],
+					council: [],
+					status: 'Asignado',
+				};
+				const id = randomUUID();
+				db.prepare('INSERT INTO loot(id,data,created_at) VALUES(?,?,?)').run(
+					id,
+					JSON.stringify(record),
+					now(),
+				);
+				log('loot.imported', id, null, record);
+				result.imported++;
+			}
+		});
+		send(200, result);
+		return true;
+	}
 
 	// Panel → Wishlists: a Discord DM from the bot to raiders who have no wishlist yet, with the
 	// link to make it. GET says when each one was last reminded; POST sends to the chosen ones.

@@ -480,6 +480,27 @@ export async function operationTab(tab, el, ctx) {
 					: `<div class="section-head"><h2>Botín</h2>${tutorialButton('botin', 'Ver tutorial')}</div>`
 			}
 			<div id="loot-form"></div>
+			${
+				permitted('loot.manage')
+					? /* HTML */ `<details class="rc-import">
+							<summary>Subir el historial del RCLootCouncil</summary>
+							<p>
+								En el juego, abre el historial del RCLootCouncil (<code>/rc history</code>), elige
+								<b>CSV</b> en «Exportar», copia todo el texto y pégalo aquí. Cada entrega pasa al
+								historial de botín y se marca como conseguida en la wishlist de quien se la llevó.
+								Lo que ya se subió no se duplica, así que puedes pegar el historial entero cada vez.
+							</p>
+							<textarea
+								id="rc-text"
+								rows="6"
+								spellcheck="false"
+								placeholder="player,date,time,id,item,…"
+							></textarea>
+							<button type="button" id="rc-send">Subir al historial</button>
+							<p id="rc-result" class="rc-result" role="status"></p>
+						</details>`
+					: ''
+			}
 			${ctx.embedded ? '' : '<h3 class="loot-history-title">Historial de botín</h3>'}
 			<p class="muted">
 				Ganadores, candidatos, método y motivo de cada decisión. Las anulaciones conservan su
@@ -522,6 +543,27 @@ export async function operationTab(tab, el, ctx) {
 			],
 		);
 		loadTooltips();
+		const rcSend = el.querySelector('#rc-send');
+		if (rcSend)
+			rcSend.onclick = async () => {
+				const textArea = el.querySelector('#rc-text'),
+					out = el.querySelector('#rc-result');
+				if (!textArea.value.trim()) return (out.textContent = 'Pega primero el texto exportado.');
+				rcSend.disabled = true;
+				out.textContent = 'Subiendo…';
+				try {
+					const r = await api('/api/loot/rc-import', 'POST', { text: textArea.value });
+					out.textContent =
+						`Nuevas entregas: ${r.imported}. Ya estaban: ${r.repeated}. Wishlists marcadas como conseguidas: ${r.marked}.` +
+						(r.skipped ? ` Desencantado o banco (no se suben): ${r.skipped}.` : '') +
+						(r.unknown.length ? ` Sin personaje en la web: ${r.unknown.join(', ')}.` : '');
+					textArea.value = '';
+					if (r.imported) setTimeout(refresh, 2500);
+				} catch (error) {
+					out.textContent = error.message;
+				}
+				rcSend.disabled = false;
+			};
 		el.querySelector('#loot-list').onclick = async (e) => {
 			const del = e.target.closest('[data-delete-loot]'),
 				voidButton = e.target.closest('[data-void]'),

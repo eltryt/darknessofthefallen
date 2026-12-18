@@ -28,7 +28,12 @@ const wishStates = ['BiS', 'Mejora mayor', 'Mejora menor', 'Me interesa', 'Pasar
 const wishStatus = (value) => choice(value, wishStates, 'estado');
 const methods = ['Loot Council', 'Roll', 'Soft Reserve', 'DKP', 'Híbrido'];
 // Wishlist deadline, change history and loot request types (Normas de raid, 22/11/2026).
-import { assertWishlistEditable, recordWishChange, requestTypes } from './loot-rules.mjs';
+import {
+	assertWishlistEditable,
+	markWishObtained,
+	recordWishChange,
+	requestTypes,
+} from './loot-rules.mjs';
 
 export function publicProgress(db) {
 	return db
@@ -506,6 +511,8 @@ export async function operations(ctx) {
 					now(),
 				);
 				log('loot.assigned', id, null, record);
+				// The winner's wishlist follows: the item is marked obtained.
+				markWishObtained(db, user.id, recipient.id, record.item);
 			});
 			send(201, { id });
 			return true;

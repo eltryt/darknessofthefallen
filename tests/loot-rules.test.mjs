@@ -430,3 +430,47 @@ test('loot records the request type, Offspec included, and shows it to members',
 		await f.close();
 	}
 });
+
+test('the RCLootCouncil export becomes loot history and marks the wishlist obtained', async () => {
+	const f = await fixture();
+	try {
+		const c = await f.character('raider', 'Sombra');
+		assert.equal((await f.wish('raider', c, 'Corrupted Helm of the Warden')).status, 201);
+		const csv =
+			'player,date,time,id,item,itemID,itemString,response,votes,class,instance,boss,difficultyID,mapID,groupSize,gear1,gear2,responseID,isAwardReason,subType,equipLoc,note,owner\r\n' +
+			'Sombra Adiestrado,2026/12/17,23:27:00,1797546434-3,"|cnIQ4:|Hitem:279031::|h[Corrupted Helm of the Warden]|h|r",,,Bis,0,ROGUE,Onyxia\'s Lair-40 Player,Onyxia,9,249,40,,,1,false,,,"Es mi bis, de verdad",Tryt Urador\r\n' +
+			'Tryt Urador,2026/12/17,23:25:00,1797546312-1,"|cnIQ4:|Hitem:1::|h[Master\'s Belt]|h|r",,,Disenchant,0,WARLOCK,Onyxia\'s Lair-40 Player,Onyxia,9,249,40,,,1,true,,,,Tryt Urador\r\n' +
+			'Nadie Conocido,2026/12/17,23:26:00,1797546399-2,"|h[Deceit]|h",,,Major upgrade,0,ROGUE,Onyxia\'s Lair-40 Player,Onyxia,9,249,40,,,1,false,,,,Tryt Urador\r\n';
+		// Only loot managers may upload it.
+		assert.equal(
+			(await f.request('/api/loot/rc-import', 'raider', 'POST', { text: csv })).status,
+			403,
+		);
+		const first = await f.request('/api/loot/rc-import', 'raid_leader', 'POST', { text: csv });
+		assert.equal(first.status, 200);
+		assert.deepEqual(
+			{ ...first.body },
+			{ imported: 1, repeated: 0, skipped: 1, marked: 1, unknown: ['Nadie Conocido'] },
+		);
+		const loot = (await f.request('/api/loot', 'raid_leader')).body;
+		assert.equal(loot.length, 1);
+		assert.equal(loot[0].data.item, 'Corrupted Helm of the Warden');
+		assert.equal(loot[0].data.requestType, 'BiS');
+		assert.equal(loot[0].data.raidTitle, 'Guarida de Onyxia');
+		assert.equal(loot[0].data.date, new Date(1797546434 * 1000).toISOString());
+		const [mine] = (await f.request('/api/wishlists', 'raider')).body;
+		assert.equal(mine.data.obtained, true);
+		// Pasting the same history again duplicates nothing.
+		const again = await f.request('/api/loot/rc-import', 'raid_leader', 'POST', { text: csv });
+		assert.equal(again.body.imported, 0);
+		assert.equal(again.body.repeated, 1);
+		assert.equal((await f.request('/api/loot', 'raid_leader')).body.length, 1);
+		// Anything else is refused with a hint.
+		assert.equal(
+			(await f.request('/api/loot/rc-import', 'raid_leader', 'POST', { text: 'hola' })).status,
+			400,
+		);
+	} finally {
+		await f.close();
+	}
+});
