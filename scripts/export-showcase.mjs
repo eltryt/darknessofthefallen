@@ -73,6 +73,7 @@ for (const file of [
 	'roster-ui.js',
 	'wishlist-ui.js',
 	'wish-states.js',
+	'addon-export.js',
 	'raid-catalog.js',
 	'boss-bodies.js',
 	'loot-distribute.js',

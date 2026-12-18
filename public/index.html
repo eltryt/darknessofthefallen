@@ -25,6 +25,7 @@
 		<script src="/boot-state.js"></script>
 		<script type="module" src="/app.js"></script>
 		<!-- Every module app.js imports, fetched in parallel instead of level by level. tests/performance.test.mjs keeps this list complete. -->
+		<link rel="modulepreload" href="/addon-export.js" />
 		<link rel="modulepreload" href="/analytics.js" />
 		<link rel="modulepreload" href="/armory-admin-ui.js" />
 		<link rel="modulepreload" href="/armory-catalog.js" />

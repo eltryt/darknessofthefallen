@@ -6,6 +6,7 @@ import { wishLabel, wishClass } from './wish-states.js';
 import { characterLink } from './roster-ui.js';
 import { loadItemNames, itemLink, itemKey, loadTooltips } from './wowhead.js';
 import { loadRaidCatalog, itemIconUrl } from './raid-catalog.js';
+import { buildAddonExport } from './addon-export.js';
 
 const markOrder = { BiS: 0, 'Mejora mayor': 1, 'Mejora menor': 2 };
 const markIcon = { BiS: '★', 'Mejora mayor': '▲', 'Mejora menor': '△' };
@@ -320,6 +321,39 @@ export async function mountWishlistBoard(host, ctx, rows) {
 		}
 		render();
 	};
+	// The whole wishlist as text for the Darkness Wishlist addon, with this month's attendance
+	// and loot so the game shows the same order as the loot distribution.
+	const copyForAddon = async (button) => {
+		button.disabled = true;
+		try {
+			const [attendance, loot] = await Promise.all([
+				api('/api/attendance').catch(() => null),
+				api('/api/loot').catch(() => []),
+			]);
+			const out = buildAddonExport({ wishes: rows, roster, catalog, attendance, loot });
+			const box = host.querySelector('[data-addon-out]');
+			let copied = false;
+			try {
+				await navigator.clipboard.writeText(out.text);
+				copied = true;
+			} catch {
+				box.hidden = false;
+				box.querySelector('textarea').value = out.text;
+				box.querySelector('textarea').select();
+			}
+			if (copied) box.hidden = true;
+			toast(
+				`${copied ? 'Copiado' : 'Listo'}: ${out.wishes} objetos pedidos de ${out.raiders} raiders. En el juego, /dw importar y Ctrl+V.` +
+					(out.missing.length
+						? ` Sin id de objeto, no van: ${out.missing.slice(0, 5).join(', ')}${out.missing.length > 5 ? '…' : ''}.`
+						: ''),
+			);
+		} catch (error) {
+			toast(error.message);
+		} finally {
+			button.disabled = false;
+		}
+	};
 	const render = () => {
 		host.innerHTML = /* HTML */ `<div class="wb">
 			${alertBox()}
@@ -327,6 +361,21 @@ export async function mountWishlistBoard(host, ctx, rows) {
 				<span><b>${withList}</b> con wishlist</span>
 				<span><b>${chars.size - withList}</b> sin wishlist</span>
 				<span><b>${rows.length}</b> objetos pedidos</span>
+				<button
+					type="button"
+					class="secondary wb-addon"
+					data-addon
+					title="Texto para pegar en el juego con /dw importar (addon Darkness Wishlist)"
+				>
+					Copiar para el addon
+				</button>
+			</div>
+			<div class="wb-addon-out" data-addon-out hidden>
+				<p>
+					No se ha podido copiar solo: selecciona el texto, cópialo con Ctrl+C y pégalo en el juego
+					con <code>/dw importar</code>.
+				</p>
+				<textarea readonly rows="6" aria-label="Texto para el addon"></textarea>
 			</div>
 			<div class="wb-tools">
 				<div class="wb-views" role="group" aria-label="Vista">
@@ -374,6 +423,7 @@ export async function mountWishlistBoard(host, ctx, rows) {
 		</div>`;
 		const out = host.querySelector('[data-out]');
 		const redraw = () => (out.innerHTML = state.view === 'raider' ? raiderView() : itemView());
+		host.querySelector('[data-addon]').onclick = (e) => copyForAddon(e.currentTarget);
 		const remindAll = host.querySelector('[data-remind-all]');
 		if (remindAll)
 			remindAll.onclick = () =>

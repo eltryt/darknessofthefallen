@@ -1,0 +1,107 @@
+// The text the loot officers paste in the game for the Darkness Wishlist addon (/dw importar).
+// One record per line, fields joined by «;» (addons/DarknessWishlist/Datos.lua reads it):
+//   DWISH;1;<readable date>;<unix time>
+//   R;<character>;<WoW class token>;<attendance this month 0-100 or empty>;<loot this month>
+//   W;<item id>;<character>;<B|M|m>;<priority 1-5>;<1 if obtained>;<notes>
+//   I;<item id>;<item name>;<boss>
+// Rows only keep the item's name, so the id comes from the raid catalogue (or the row's own
+// itemId, for old BiS rows); items without one can't be matched in the game and are counted.
+import { itemKey } from './wowhead.js';
+import { wishLabel, isWanted } from './wish-states.js';
+
+export const ADDON_EXPORT_VERSION = 1;
+const classTokens = {
+	Guerrero: 'WARRIOR',
+	Paladín: 'PALADIN',
+	Cazador: 'HUNTER',
+	Pícaro: 'ROGUE',
+	Sacerdote: 'PRIEST',
+	Chamán: 'SHAMAN',
+	Mago: 'MAGE',
+	Brujo: 'WARLOCK',
+	Druida: 'DRUID',
+};
+const marks = { BiS: 'B', 'Mejora mayor': 'M', 'Mejora menor': 'm' };
+// «;» splits fields, new lines split records and «|» starts an escape code in the game.
+const clean = (value, max = 120) =>
+	String(value ?? '')
+		.replace(/[;\r\n|]+/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim()
+		.slice(0, max);
+
+export function buildAddonExport({
+	wishes = [],
+	roster = [],
+	catalog = { raids: [] },
+	attendance = null,
+	loot = [],
+	now = new Date(),
+}) {
+	const items = new Map();
+	for (const raid of catalog.raids || [])
+		for (const boss of raid.bosses || [])
+			for (const item of boss.items || [])
+				if (!items.has(itemKey(item.name)))
+					items.set(itemKey(item.name), { ...item, boss: boss.name });
+	const chars = new Map(roster.map((c) => [c.id, c]));
+	const month = now.toISOString().slice(0, 7);
+	const monthly = new Map(
+		(attendance?.metrics?.monthly || [])
+			.filter((m) => m.month === month)
+			.map((m) => [m.userId, m.percentage]),
+	);
+	const got = new Map();
+	for (const r of loot)
+		if (r.data?.status !== 'Anulado' && String(r.data?.date || '').startsWith(month))
+			got.set(r.data.recipientUserId, (got.get(r.data.recipientUserId) || 0) + 1);
+
+	const lines = [],
+		raiders = new Map(),
+		used = new Map(),
+		missing = new Set();
+	for (const w of wishes) {
+		const d = w.data || {};
+		const mark = marks[wishLabel(d.status)];
+		if (!isWanted(d.status) || !mark || !d.characterName) continue;
+		const found = items.get(itemKey(d.item));
+		const id = Number(found?.id || d.itemId);
+		if (!Number.isInteger(id) || id <= 0) {
+			missing.add(d.item);
+			continue;
+		}
+		const c = chars.get(d.characterId);
+		const name = clean(c?.name || d.characterName, 40);
+		if (!raiders.has(name)) {
+			const pct = c ? monthly.get(c.user_id) : undefined;
+			raiders.set(
+				name,
+				`R;${name};${classTokens[c?.class] || ''};${pct == null ? '' : Math.round(pct)};${c ? got.get(c.user_id) || 0 : ''}`,
+			);
+		}
+		const priority = Math.min(5, Math.max(1, Number(d.priority) || 5));
+		lines.push(`W;${id};${name};${mark};${priority};${d.obtained ? 1 : 0};${clean(d.notes, 200)}`);
+		if (!used.has(id))
+			used.set(id, `I;${id};${clean(found?.name || d.item)};${clean(found?.boss || d.boss)}`);
+	}
+	const readable = now.toLocaleString('es-ES', {
+		timeZone: 'Europe/Madrid',
+		day: 'numeric',
+		month: 'short',
+		hour: '2-digit',
+		minute: '2-digit',
+	});
+	const text = [
+		`DWISH;${ADDON_EXPORT_VERSION};${clean(readable, 40)};${Math.floor(now.getTime() / 1000)}`,
+		...raiders.values(),
+		...lines,
+		...used.values(),
+	].join('\n');
+	return {
+		text,
+		wishes: lines.length,
+		raiders: raiders.size,
+		items: used.size,
+		missing: [...missing],
+	};
+}

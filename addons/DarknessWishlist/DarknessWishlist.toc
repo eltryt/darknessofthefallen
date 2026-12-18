@@ -1,0 +1,9 @@
+## Interface: 16001, 16002, 16003
+## Title: |cffe6b84fDarkness|r Wishlist
+## Notes: Muestra la wishlist de la hermandad al repartir el botín. /dw
+## Author: Darkness of the Fallen
+## Version: 0.1.0
+## SavedVariables: DarknessWishlistDB
+
+Datos.lua
+Reparto.lua

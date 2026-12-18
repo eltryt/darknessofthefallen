@@ -15964,6 +15964,20 @@ a.gd-card:hover .gd-card-body {
 	color: var(--text, #f1e6cf);
 	font-size: 1.15em;
 }
+.wb-summary {
+	align-items: center;
+}
+.wb-addon {
+	margin-left: auto;
+}
+.wb-addon-out {
+	margin: 0 0 14px;
+}
+.wb-addon-out textarea {
+	width: 100%;
+	font-family: ui-monospace, monospace;
+	font-size: 12px;
+}
 .wb-tools {
 	display: flex;
 	flex-wrap: wrap;
