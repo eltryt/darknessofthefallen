@@ -1,7 +1,7 @@
 import { mayView } from './raid-events.mjs';
 import { randomUUID } from 'node:crypto';
 import { audit, transaction } from './database-core.mjs';
-import { HttpError, text, choice, can, attendanceMetrics } from './domain.mjs';
+import { HttpError, text, choice, can, attendanceMetrics, ranks } from './domain.mjs';
 
 const now = () => new Date().toISOString();
 const requireRecord = (value, message = 'Registro no encontrado.') => {
@@ -270,6 +270,37 @@ export async function operations(ctx) {
 	if (path === '/api/members' && method === 'GET') {
 		requirePermission('roster.read');
 		send(200, db.prepare('SELECT id,display_name,rank FROM users ORDER BY display_name').all());
+		return true;
+	}
+	// Removing someone from the guild: the account and its history stay for audits,
+	// but their characters leave the roster, the rank drops to visitor and every
+	// open session ends. Logging in again only restores what Discord roles allow.
+	const removal = path.match(/^\/api\/members\/([^/]+)\/remove$/);
+	if (removal && method === 'POST') {
+		requirePermission('members.manage');
+		const id = decodeURIComponent(removal[1]);
+		const target = requireRecord(
+			db.prepare('SELECT id,display_name,rank FROM users WHERE id=?').get(id),
+			'Miembro no encontrado.',
+		);
+		if (target.id === user.id) throw new HttpError(400, 'No puedes darte de baja a ti mismo.');
+		if (ranks.indexOf(target.rank) >= ranks.indexOf(user.rank))
+			throw new HttpError(403, 'Solo puedes dar de baja a rangos inferiores al tuyo.');
+		const result = transaction(db, () => {
+			const at = now();
+			const archived = db
+				.prepare(
+					'UPDATE characters SET archived_at=?,is_main=0 WHERE user_id=? AND archived_at IS NULL',
+				)
+				.run(at, id).changes;
+			db.prepare("UPDATE users SET rank='visitor',updated_at=? WHERE id=?").run(at, id);
+			const sessions = db.prepare('DELETE FROM sessions WHERE user_id=?').run(id).changes;
+			db.prepare('UPDATE council_members SET active=0,updated_at=? WHERE user_id=?').run(at, id);
+			db.prepare('DELETE FROM push_subscriptions WHERE user_id=?').run(id);
+			log('member.removed', id, { rank: target.rank }, { rank: 'visitor', archived, sessions });
+			return { id, name: target.display_name, archived, sessions };
+		});
+		send(200, result);
 		return true;
 	}
 	if (path === '/api/council') {

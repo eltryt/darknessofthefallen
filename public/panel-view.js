@@ -82,6 +82,86 @@ export function createPanelView(context) {
 		panelOpen = show;
 	}
 	let panelOpen = () => {};
+
+	// Guild members with a web account. "Dar de baja" archives their characters,
+	// drops them to visitor and closes their sessions; it never touches Discord.
+	async function membersTab(el) {
+		const order = [
+			'visitor',
+			'member',
+			'raider',
+			'raid_leader',
+			'loot_officer',
+			'recruitment_officer',
+			'officer',
+			'leader',
+		];
+		const label = {
+			visitor: 'Visitante',
+			member: 'Miembro',
+			raider: 'Raider',
+			raid_leader: 'Raid Leader',
+			loot_officer: 'Oficial de Loot',
+			recruitment_officer: 'Oficial de Reclutamiento',
+			officer: 'Oficial',
+			leader: 'GM',
+		};
+		const [members, roster] = await Promise.all([api('/api/members'), api('/api/roster')]);
+		const count = {};
+		for (const c of roster) count[c.user_id] = (count[c.user_id] || 0) + 1;
+		const mine = order.indexOf(me.user.rank);
+		const rows = members.filter((m) => !m.id.startsWith('manual:'));
+		el.innerHTML = /* HTML */ `<h2>Miembros de la web</h2>
+			<p class="notice">
+				Dar de baja archiva sus personajes (dejan de salir en el roster), le pasa a Visitante y
+				cierra sus sesiones. No cambia sus roles de Discord: si vuelve a entrar, la web solo le da
+				lo que permitan esos roles.
+			</p>
+			${table(
+				['Nombre', 'Rango', 'Personajes', ''],
+				rows.map(
+					(m) =>
+						/* HTML */ `<tr>
+							<td>${esc(m.display_name)}</td>
+							<td>${esc(label[m.rank] || m.rank)}</td>
+							<td>${count[m.id] || 0}</td>
+							<td>
+								${
+									m.id !== me.user.id &&
+									order.indexOf(m.rank) < mine &&
+									(m.rank !== 'visitor' || count[m.id])
+										? `<button type="button" class="secondary" data-remove="${esc(m.id)}" data-name="${esc(m.display_name)}">Dar de baja</button>`
+										: ''
+								}
+							</td>
+						</tr>`,
+				),
+			)}`;
+		el.querySelectorAll('[data-remove]').forEach(
+			(b) =>
+				(b.onclick = async () => {
+					if (
+						!confirm(
+							`¿Dar de baja a ${b.dataset.name}? Se archivarán sus personajes, pasará a Visitante y se cerrarán sus sesiones.`,
+						)
+					)
+						return;
+					b.disabled = true;
+					try {
+						const r = await api(
+							`/api/members/${encodeURIComponent(b.dataset.remove)}/remove`,
+							'POST',
+							{},
+						);
+						toast(`${r.name} dado de baja: ${r.archived} personajes archivados.`);
+						await membersTab(el);
+					} catch (e) {
+						b.disabled = false;
+						toast(e.message);
+					}
+				}),
+		);
+	}
 	async function panelTab(tab) {
 		// A new host disconnects the previous tab's polling and isolates late responses.
 		const el = document.createElement('section');
@@ -116,6 +196,10 @@ export function createPanelView(context) {
 		}
 		if (tab === 'guides') {
 			await guideAdmin(el, context);
+			return;
+		}
+		if (tab === 'members') {
+			await membersTab(el);
 			return;
 		}
 		if (await operationTab(tab, el, operationsContext())) return;
