@@ -1018,3 +1018,18 @@ Publicado: `7628b5a`; backend `38652910420`, Pages `38652910475` y validación `
 - 2026-12-17: Wishlist: los 4 deseos de Dreamless Sky Epaulets (Zalgo, Adrios, Kalavin y Calvus) pasan de Gharalis the Abyssal a Nythus the Dreambound, con el visto bueno del GM. Migración 034_wishlist_boss_moves.sql: solo ese objeto con ese jefe; cada cambio queda en la auditoría como wishlist.boss_moved (actor system). Commits del cambio y de las pruebas (ya son 34 migraciones). El primer deploy, 50149373771, falló por esas dos pruebas; el bueno es 50149628310. Comprobado en producción.
 - 2026-12-17: Wishlist: 18 objetos de los cuatro últimos jefes de Cavernas del Túmulo que ya caen (noticia 384265 de Wowhead, 16/12) pero sin jefe publicado en Method ni Wowhead. Van en la entrada «Últimos jefes (jefe por confirmar)» (lista unplaced de scripts/build-forever-raids.mjs), que se salta los que ya tengan jefe. Entre ellos están Buriza-Do Kyanon (la ballesta que pidió Mishuko) y Edge of Obsession (daga, por la consulta de Zeríze). Cuando se sepa el jefe: quitar el id de unplaced, regenerar y mover los deseos guardados con una migración como la 034. Deploy 50159435965.
 - 2026-12-18: Retratos de Del'lynar Songwood (259911), Ravus (259905, también para «Ravus and Darlissa») y Sonya Darkhallow (259912), sacados del render de Wowhead Forever (display 142070, 105317 y 142071) con scripts/build-forever-raids.mjs; añadidos a boss-portraits.js y boss-bodies.js. Los usan las guías nuevas del Túmulo. Deploy 50200206946.
+
+## Wishlists de los raiders y RCLootCouncil — 18 de diciembre de 2026
+
+- Panel → Wishlists rediseñado (`public/wishlist-board.js`): vista por raider (tarjeta con
+  tira de iconos de lo pendiente; abierta ocupa toda la fila con los jefes en columnas) y por
+  objeto (quién lo quiere, BiS primero). Iconos del catálogo con el borde de su calidad.
+- Permiso nuevo `wishlists.read` (raid_leader+), también para `loot_officer` y
+  `recruitment_officer` (Infusiones, Adrios, Colhados): solo lectura.
+- Aviso de raiders sin wishlist y botón para mandarles un privado del bot con el enlace
+  (`/api/wishlist-reminders`, auditado como `wishlist.reminded`). El líder pidió no usarlo aún.
+- Repartir botín → «Subir el historial del RCLootCouncil»: se pega el CSV del historial
+  (`/api/loot/rc-import`, loot.manage). Sin duplicados por id del RC; desencantar/banco no
+  se suben; marca como conseguido en la wishlist. El reparto manual también lo marca.
+- Primera carga hecha con el historial del líder: 18 entregas, 13 wishlists marcadas.
+- Commits 65ee9e8, 6a92de2, cf75427, e478536; despliegues backend correctos.
