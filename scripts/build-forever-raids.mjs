@@ -107,6 +107,9 @@ export const foreverModels = {
 	Amethrax: [259907, 144670],
 	'Elder Tangleclaw': [259904, 145087],
 	'Well of Sorrow': [259866, 144287],
+	"Del'lynar Songwood": [259911, 142070],
+	'Ravus and Darlissa': [259905, 105317],
+	'Sonya Darkhallow': [259912, 142071],
 };
 const MODEL = (display) =>
 	`https://wow.zamimg.com/modelviewer/classicplus/webthumbs/npc/${display % 256}/${display}.webp`;
