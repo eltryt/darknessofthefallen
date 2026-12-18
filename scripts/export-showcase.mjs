@@ -90,6 +90,7 @@ for (const file of [
 	'journey-board.js',
 	'pvp-board.js',
 	'roulette.js',
+	'inventory-view.js',
 	'roulette-sound.js',
 	'item-catalog.js',
 	'wowhead.js',

@@ -1,0 +1,11 @@
+## Interface: 16001, 16002, 16003
+## Title: |cffc9a25aDotF|r Sync
+## Notes: Guarda tus personajes (equipo, bolsas, banco, oro y profesiones) para subirlos a darknessofthefallen.com. /dotfsync
+## Author: Darkness of the Fallen
+## Version: 1.0.0
+## SavedVariables: DotFSyncDB
+
+## Interface: el número del cliente de WoW Forever (16001 en diciembre de 2026). Si el juego dice que el addon
+## está desactualizado, cámbialo por el que da /dump select(4, GetBuildInfo()) en el chat.
+
+DotFSync.lua

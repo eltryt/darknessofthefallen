@@ -1,0 +1,348 @@
+-- DotFSync: guarda en DotFSyncDB lo que llevan tus personajes para que el programa DotFSync
+-- lo suba a darknessofthefallen.com. Un addon no puede conectarse a internet: escribe en
+-- SavedVariables, y el juego vuelca ese archivo al disco con /reload, al cerrar sesión o al salir.
+--
+-- DotFSyncDB = {
+--   formato = 1, addon = "1.0.0", interfaz = 16001,
+--   personajes = {
+--     ["Reino-Nombre"] = { nombre, reino, clase, claseNombre, raza, faccion, nivel, sexo,
+--       oro (en cobre), capturado (epoch), profesiones = { {id, nombre, nivel, max} },
+--       equipo = { {hueco, huecoNombre, id, nombre, cantidad, calidad, ilvl, enlace} },
+--       bolsas = { {id, nombre, cantidad, calidad, ilvl, enlace} }, bolsasFecha,
+--       banco = { ... }, bancoFecha (nil hasta abrir el banco una vez) },
+--   },
+-- }
+
+local ADDON, VERSION = ..., "1.0.0"
+local PREFIX = "|cffc9a25aDotFSync|r: "
+local DELAY = 2 -- segundos: los eventos de un mismo momento se agrupan en una sola captura
+
+local function say(text) DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. text) end
+
+-- ---------------------------------------------------------------------------------------
+-- Compatibilidad: WoW Forever usa las API modernas (C_Container, C_Item); se cae a las
+-- antiguas si alguna no existe, para que el addon no se rompa con un parche del cliente.
+-- ---------------------------------------------------------------------------------------
+local Container = C_Container or {}
+local function numSlots(bag)
+	if Container.GetContainerNumSlots then return Container.GetContainerNumSlots(bag) or 0 end
+	if GetContainerNumSlots then return GetContainerNumSlots(bag) or 0 end
+	return 0
+end
+local function slotInfo(bag, slot)
+	if Container.GetContainerItemInfo then
+		local info = Container.GetContainerItemInfo(bag, slot)
+		if info then return info.hyperlink, info.stackCount, info.quality, info.itemID end
+		return nil
+	end
+	if GetContainerItemInfo then
+		local _, count, _, quality, _, _, link, _, _, id = GetContainerItemInfo(bag, slot)
+		return link, count, quality, id
+	end
+end
+local function itemLevel(link)
+	if C_Item and C_Item.GetDetailedItemLevelInfo then
+		local ok, lvl = pcall(C_Item.GetDetailedItemLevelInfo, link)
+		if ok and lvl then return lvl end
+	end
+	if GetDetailedItemLevelInfo then
+		local ok, lvl = pcall(GetDetailedItemLevelInfo, link)
+		if ok and lvl then return lvl end
+	end
+	local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	if getInfo then
+		local lvl = select(4, getInfo(link))
+		return lvl
+	end
+end
+
+-- El nombre va dentro del enlace (|h[Nombre]|h), así que no hace falta que el objeto
+-- esté en la caché del cliente para conocerlo.
+local function describe(link, count, quality, id)
+	if not link then return nil end
+	id = id or tonumber(link:match("item:(%d+)"))
+	if not id then return nil end -- mascotas de jaula y similares: no son objetos
+	return {
+		id = id,
+		nombre = link:match("|h%[(.-)%]|h") or ("Objeto " .. id),
+		cantidad = count or 1,
+		calidad = quality,
+		ilvl = itemLevel(link),
+		enlace = link,
+	}
+end
+
+-- Junta pilas iguales (mismo enlace) para que el archivo sea pequeño.
+local function collect(bags)
+	local list, byLink = {}, {}
+	for _, bag in ipairs(bags) do
+		for slot = 1, numSlots(bag) do
+			local link, count, quality, id = slotInfo(bag, slot)
+			local item = describe(link, count, quality, id)
+			if item then
+				local same = byLink[link]
+				if same then
+					same.cantidad = same.cantidad + item.cantidad
+				else
+					byLink[link] = item
+					list[#list + 1] = item
+				end
+			end
+		end
+	end
+	return list
+end
+
+local BagIndex = Enum and Enum.BagIndex
+local function bagList()
+	local bags = {}
+	if BagIndex and BagIndex.Backpack then
+		for _, key in ipairs({ "Backpack", "Bag_1", "Bag_2", "Bag_3", "Bag_4", "ReagentBag", "Keyring" }) do
+			if BagIndex[key] then bags[#bags + 1] = BagIndex[key] end
+		end
+	else
+		for bag = 0, NUM_BAG_SLOTS or 4 do bags[#bags + 1] = bag end
+		if KEYRING_CONTAINER then bags[#bags + 1] = KEYRING_CONTAINER end
+	end
+	return bags
+end
+local function bankList()
+	local bags = {}
+	if BagIndex and BagIndex.CharacterBankTab_1 then
+		for i = 1, 9 do
+			local tab = BagIndex["CharacterBankTab_" .. i]
+			if tab then bags[#bags + 1] = tab end
+		end
+	end
+	if #bags == 0 then
+		bags[1] = (BagIndex and BagIndex.Bank) or BANK_CONTAINER or -1
+		local first = (NUM_BAG_SLOTS or 4) + 1
+		for bag = first, first + (NUM_BANKBAGSLOTS or 7) - 1 do bags[#bags + 1] = bag end
+	end
+	return bags
+end
+
+local SLOT_NAMES = {
+	[1] = "Cabeza", [2] = "Cuello", [3] = "Hombros", [4] = "Camisa", [5] = "Pecho",
+	[6] = "Cintura", [7] = "Piernas", [8] = "Pies", [9] = "Muñecas", [10] = "Manos",
+	[11] = "Dedo 1", [12] = "Dedo 2", [13] = "Abalorio 1", [14] = "Abalorio 2",
+	[15] = "Espalda", [16] = "Mano derecha", [17] = "Mano izquierda", [18] = "A distancia",
+	[19] = "Tabardo",
+}
+local function equipment()
+	local list = {}
+	for slot = 1, 19 do
+		local link = GetInventoryItemLink("player", slot)
+		local item = describe(link, 1, GetInventoryItemQuality("player", slot), GetInventoryItemID("player", slot))
+		if item then
+			item.hueco, item.huecoNombre = slot, SLOT_NAMES[slot]
+			list[#list + 1] = item
+		end
+	end
+	return list
+end
+
+-- Profesiones: primero C_SkillInfo (WoW Forever), si no la lista clásica de habilidades.
+local PROFESSION_IDS = {
+	[164] = true, [165] = true, [171] = true, [182] = true, [186] = true, [197] = true,
+	[202] = true, [333] = true, [393] = true, [185] = true, [129] = true, [356] = true,
+	[633] = true, [755] = true, [773] = true,
+}
+local function professions()
+	local list = {}
+	local Skill = C_SkillInfo
+	if Skill and Skill.GetNumSkillLines and Skill.GetSkillLineInfo then
+		for i = 1, Skill.GetNumSkillLines() or 0 do
+			local info = Skill.GetSkillLineInfo(i)
+			if info and not info.isHeader and PROFESSION_IDS[info.skillID or info.skillLineID or 0] then
+				list[#list + 1] = {
+					id = info.skillID or info.skillLineID,
+					nombre = info.name or info.skillLineName,
+					nivel = info.rank or info.skillLineRank or 0,
+					max = info.maxRank or info.skillLineMaxRank or 0,
+				}
+			end
+		end
+		if #list > 0 then return list end
+	end
+	if GetNumSkillLines and GetSkillLineInfo then
+		local headers = {
+			[TRADE_SKILLS or "Profesiones"] = true, [SECONDARY_SKILLS or "Habilidades secundarias"] = true,
+			["Profesiones"] = true, ["Profesiones secundarias"] = true, ["Habilidades secundarias"] = true,
+			["Professions"] = true, ["Secondary Skills"] = true,
+		}
+		local inside = false
+		for i = 1, GetNumSkillLines() do
+			local name, isHeader, _, rank, _, _, maxRank = GetSkillLineInfo(i)
+			if isHeader then
+				inside = headers[name] or false
+			elseif inside and name then
+				list[#list + 1] = { nombre = name, nivel = rank or 0, max = maxRank or 0 }
+			end
+		end
+		if #list > 0 then return list end
+	end
+	if GetProfessions and GetProfessionInfo then
+		for _, index in ipairs({ GetProfessions() }) do
+			if index then
+				local name, _, rank, maxRank, _, _, skillLine = GetProfessionInfo(index)
+				list[#list + 1] = { id = skillLine, nombre = name, nivel = rank or 0, max = maxRank or 0 }
+			end
+		end
+	end
+	return list
+end
+
+-- ---------------------------------------------------------------------------------------
+-- Captura
+-- ---------------------------------------------------------------------------------------
+local bankOpen = false
+local dirty = {}
+local scheduled = false
+
+local function record()
+	DotFSyncDB = DotFSyncDB or {}
+	local db = DotFSyncDB
+	db.formato = 1
+	db.addon = VERSION
+	db.interfaz = select(4, GetBuildInfo())
+	db.personajes = db.personajes or {}
+	local name, realm = UnitName("player"), GetRealmName()
+	if not name or not realm or name == "" then return nil end
+	local key = realm .. "-" .. name
+	local char = db.personajes[key] or {}
+	db.personajes[key] = char
+	return char, key, name, realm
+end
+
+local function capture(parts)
+	local char, _, name, realm = record()
+	if not char then return end
+	local now = time()
+	local className, classFile = UnitClass("player")
+	char.nombre, char.reino = name, realm
+	char.clase, char.claseNombre = classFile, className
+	char.raza = select(2, UnitRace("player"))
+	char.faccion = UnitFactionGroup("player")
+	char.nivel = UnitLevel("player")
+	char.sexo = UnitSex("player")
+	char.oro = GetMoney()
+	char.capturado = now
+	if parts.equipo then char.equipo = equipment() end
+	if parts.bolsas then
+		char.bolsas = collect(bagList())
+		char.bolsasFecha = now
+	end
+	if parts.profesiones then
+		local list = professions()
+		if #list > 0 or not char.profesiones then char.profesiones = list end
+	end
+	if parts.banco and bankOpen then
+		local list = collect(bankList())
+		local first = not char.bancoFecha or (now - char.bancoFecha) > 60
+		char.banco = list
+		char.bancoFecha = now
+		if first then say("banco leído (" .. #list .. " objetos). Haz /reload cuando quieras subirlo.") end
+	end
+end
+
+local function flush()
+	scheduled = false
+	local parts = dirty
+	dirty = {}
+	capture(parts)
+end
+
+local function mark(...)
+	for i = 1, select("#", ...) do dirty[select(i, ...)] = true end
+	if not scheduled then
+		scheduled = true
+		C_Timer.After(DELAY, flush)
+	end
+end
+
+local frame = CreateFrame("Frame")
+local events = {
+	PLAYER_ENTERING_WORLD = function() mark("equipo", "bolsas", "profesiones") end,
+	BAG_UPDATE_DELAYED = function()
+		if bankOpen then mark("bolsas", "banco") else mark("bolsas") end
+	end,
+	PLAYER_EQUIPMENT_CHANGED = function() mark("equipo") end,
+	PLAYER_MONEY = function() mark() end,
+	PLAYER_LEVEL_UP = function() mark("profesiones") end,
+	SKILL_LINES_CHANGED = function() mark("profesiones") end,
+	BANKFRAME_OPENED = function()
+		bankOpen = true
+		mark("banco", "bolsas")
+	end,
+	BANKFRAME_CLOSED = function() bankOpen = false end,
+	PLAYERBANKSLOTS_CHANGED = function() if bankOpen then mark("banco") end end,
+	PLAYER_LOGOUT = function()
+		-- Última captura sin esperar: el juego guarda el archivo justo después.
+		capture({ equipo = true, bolsas = true })
+	end,
+}
+-- En los clientes modernos el banco avisa a través del gestor de interacciones.
+local BANKER = Enum and Enum.PlayerInteractionType and Enum.PlayerInteractionType.Banker
+if BANKER then
+	events.PLAYER_INTERACTION_MANAGER_FRAME_SHOW = function(kind)
+		if kind == BANKER then events.BANKFRAME_OPENED() end
+	end
+	events.PLAYER_INTERACTION_MANAGER_FRAME_HIDE = function(kind)
+		if kind == BANKER then bankOpen = false end
+	end
+end
+for event in pairs(events) do pcall(frame.RegisterEvent, frame, event) end
+frame:SetScript("OnEvent", function(_, event, ...) events[event](...) end)
+
+-- ---------------------------------------------------------------------------------------
+-- /dotfsync
+-- ---------------------------------------------------------------------------------------
+local function ago(stamp)
+	if not stamp then return "nunca" end
+	local s = time() - stamp
+	if s < 60 then return "hace un momento" end
+	if s < 3600 then return ("hace %d min"):format(math.floor(s / 60)) end
+	if s < 86400 then return ("hace %d h"):format(math.floor(s / 3600)) end
+	return date("el %d/%m a las %H:%M", stamp)
+end
+local function money(copper)
+	copper = copper or 0
+	return ("%d o %d p"):format(math.floor(copper / 10000), math.floor((copper % 10000) / 100))
+end
+local function count(list)
+	local n = 0
+	for _, item in ipairs(list or {}) do n = n + (item.cantidad or 1) end
+	return n
+end
+
+SLASH_DOTFSYNC1 = "/dotfsync"
+SlashCmdList.DOTFSYNC = function(arg)
+	arg = (arg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	if arg == "todos" then
+		local n = 0
+		for key, char in pairs((DotFSyncDB or {}).personajes or {}) do
+			n = n + 1
+			say(("%s · %s %s · capturado %s"):format(key, char.claseNombre or "?", char.nivel or "?", ago(char.capturado)))
+		end
+		if n == 0 then say("todavía no hay personajes guardados.") end
+		return
+	end
+	if arg == "banco" then
+		say("el banco solo se puede leer con su ventana abierta. Visita a un banquero con cada personaje: se guarda una copia con su fecha y se sube con las demás.")
+		return
+	end
+	flush()
+	local char = record()
+	if not char or not char.capturado then
+		say("todavía no hay captura de este personaje; espera unos segundos.")
+		return
+	end
+	say(("%s capturado %s."):format(char.nombre, ago(char.capturado)))
+	say(("%d objetos puestos · %d en bolsas · %s · %d profesiones."):format(
+		#(char.equipo or {}), count(char.bolsas), money(char.oro), #(char.profesiones or {})))
+	say(char.bancoFecha and ("banco: copia de %s (se actualiza al abrir el banco)."):format(ago(char.bancoFecha))
+		or "banco: sin leer todavía. Abre el banco una vez con este personaje.")
+	say("|cffffd08ahaz /reload para que el programa lo vea.|r El juego solo guarda al recargar o salir.")
+	say("|cff9d927f/dotfsync todos · tus personajes guardados  |  /dotfsync banco · cómo se lee el banco|r")
+end

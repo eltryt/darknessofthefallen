@@ -7,6 +7,7 @@ import { mountProfileHome } from './profile-home.js';
 import { mountJourney } from './journey-board.js';
 import { mountPvp } from './pvp-board.js';
 import { mountRoulette } from './roulette.js';
+import { mountInventory } from './inventory-view.js';
 import { contactForm } from './gm-ui.js';
 import { startProfileTour } from './profile-tour.js';
 import { medal, tierNames, progressOf } from './medals.js';
@@ -31,6 +32,7 @@ const icons = {
 	personajes:
 		'<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5v1"/>',
 	wishlist: '<path d="M6 3h12v18l-6-4-6 4Z"/>',
+	inventario: '<path d="M5 8h14l-1 12H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2M9 12h6"/>',
 	botin: '<path d="M4 9h16v11H4Z"/><path d="M3 5h18v4H3ZM12 5v15"/>',
 	convocatorias:
 		'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
@@ -47,6 +49,7 @@ const sections = [
 	['inicio', 'Inicio'],
 	['armeria', 'Armería'],
 	['personajes', 'Personajes'],
+	['inventario', 'Inventario'],
 	['wishlist', 'Wishlist / BiS'],
 	['botin', 'Botín'],
 	['convocatorias', 'Convocatorias'],
@@ -383,6 +386,7 @@ export function createProfileView(context) {
 				});
 			if (id === 'armeria') await armory(host);
 			if (id === 'personajes') characters(host);
+			if (id === 'inventario') await mountInventory(host, context);
 			if (id === 'wishlist') {
 				if (!me.permissions.includes('community.read')) return locked(host);
 				await mountWishlist(host, selectedCharacter(), refreshWishlist, context);

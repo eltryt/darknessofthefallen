@@ -10,3 +10,11 @@ dist/
 .wrangler/
 .dev.vars
 .dev.vars.*
+# DotFSync: la clave y el estado del programa de escritorio son locales, nunca al repo.
+desktop/DotFSync/config.json
+desktop/DotFSync/estado.json
+desktop/DotFSync/pendiente.json
+desktop/DotFSync/*.tmp
+desktop/DotFSync/build/
+desktop/DotFSync/dist/
+__pycache__/

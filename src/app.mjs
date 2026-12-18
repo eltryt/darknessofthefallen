@@ -13,6 +13,7 @@ import { raidGuidesApi, MAX_UPLOAD_BYTES } from './raid-guides.mjs';
 import { exportRecovery } from './recovery.mjs';
 import { backupApi } from './backup-api.mjs';
 import { raidsFeedApi } from './raids-feed-api.mjs';
+import { dotfsyncUpload, dotfsyncRead } from './dotfsync-api.mjs';
 import { pushApi, pushReady, enqueuePush } from './push-notifications.mjs';
 import { lootRulesApi } from './loot-rules.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -218,6 +219,7 @@ const files = {
 	'/journey-board.js': ['journey-board.js', 'text/javascript'],
 	'/pvp-board.js': ['pvp-board.js', 'text/javascript'],
 	'/roulette.js': ['roulette.js', 'text/javascript'],
+	'/inventory-view.js': ['inventory-view.js', 'text/javascript'],
 	'/roulette-sound.js': ['roulette-sound.js', 'text/javascript'],
 	'/item-catalog.js': ['item-catalog.js', 'text/javascript'],
 	'/wowhead.js': ['wowhead.js', 'text/javascript'],
@@ -458,6 +460,19 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 			// Token-authenticated, so it runs before cookie sessions and the browser-origin check.
 			if (await backupApi({ db, req, path, method, env, send, throttle })) return;
 			if (await raidsFeedApi({ db, req, path, method, env, send, throttle })) return;
+			if (
+				await dotfsyncUpload({
+					db,
+					req,
+					path,
+					method,
+					env,
+					send,
+					throttle,
+					readBody: (max) => largeBody(req, max),
+				})
+			)
+				return;
 			// Signed by Discord (Ed25519), so it also runs before sessions and the origin check.
 			if (path === '/api/discord/interactions' && method === 'POST') {
 				const answer = await raidBotInteraction(db, env, req, discordFetch);
@@ -482,6 +497,7 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 				throttle(req, path);
 			}
 			if (path === '/api/health') return send(200, { ok: true, version: '0.1.0' });
+			if (dotfsyncRead({ db, user, path, method, env, send })) return;
 			if (path === '/api/public' && method === 'GET')
 				return send(200, {
 					settings: s,

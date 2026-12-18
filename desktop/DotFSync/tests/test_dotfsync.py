@@ -1,0 +1,166 @@
+"""Pruebas del lector de SavedVariables y del envío. `python -m unittest discover -s tests`."""
+
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import sync_core as core  # noqa: E402
+from lua_reader import LuaError, loads, parse_saved_variables  # noqa: E402
+
+# Inventado, con la misma forma que escribe el juego (comentarios «-- [n]», escapes, UTF-8).
+SAMPLE = """
+DotFSyncDB = {
+\t["formato"] = 1,
+\t["addon"] = "1.0.0",
+\t["interfaz"] = 16001,
+\t["personajes"] = {
+\t\t["PvP-Tryt Urador"] = {
+\t\t\t["nombre"] = "Tryt Urador",
+\t\t\t["reino"] = "PvP",
+\t\t\t["clase"] = "WARLOCK",
+\t\t\t["claseNombre"] = "Brujo",
+\t\t\t["nivel"] = 60,
+\t\t\t["oro"] = 12843700,
+\t\t\t["capturado"] = 1797600000,
+\t\t\t["profesiones"] = {
+\t\t\t\t{
+\t\t\t\t\t["id"] = 197,
+\t\t\t\t\t["nombre"] = "Sastrería",
+\t\t\t\t\t["nivel"] = 300,
+\t\t\t\t\t["max"] = 300,
+\t\t\t\t}, -- [1]
+\t\t\t},
+\t\t\t["equipo"] = {
+\t\t\t\t{
+\t\t\t\t\t["hueco"] = 13,
+\t\t\t\t\t["id"] = 19337,
+\t\t\t\t\t["nombre"] = "The Black Book",
+\t\t\t\t\t["enlace"] = "|cffa335ee|Hitem:19337::::::::60:::::|h[The Black Book]|h|r",
+\t\t\t\t\t["ilvl"] = 76.5,
+\t\t\t\t\t["calidad"] = 4,
+\t\t\t\t\t["cantidad"] = 1,
+\t\t\t\t}, -- [1]
+\t\t\t},
+\t\t\t["bolsas"] = {
+\t\t\t\t{
+\t\t\t\t\t["id"] = 6265,
+\t\t\t\t\t["nombre"] = "Fragmento de \\"alma\\"\\n",
+\t\t\t\t\t["cantidad"] = 28,
+\t\t\t\t}, -- [1]
+\t\t\t},
+\t\t},
+\t},
+}
+OtraVariable = nil
+"""
+
+
+class LuaReaderTest(unittest.TestCase):
+    def test_reads_saved_variables(self):
+        data = core._utf8(parse_saved_variables(SAMPLE.encode("utf-8").decode("latin-1")))
+        db = data["DotFSyncDB"]
+        char = db["personajes"]["PvP-Tryt Urador"]
+        self.assertEqual(char["profesiones"][0]["nombre"], "Sastrería")
+        self.assertEqual(char["equipo"][0]["ilvl"], 76.5)
+        self.assertEqual(char["bolsas"][0]["nombre"], 'Fragmento de "alma"\n')
+        self.assertIsNone(data["OtraVariable"])
+
+    def test_values(self):
+        self.assertEqual(loads("{1, 2, 3}"), [1, 2, 3])
+        self.assertEqual(loads("{[1]='a', [3]='c'}"), {"1": "a", "3": "c"})
+        self.assertEqual(loads("{a = true, ['b'] = false}"), {"a": True, "b": False})
+        self.assertEqual(loads("-0x10"), -16)
+        self.assertEqual(loads("1e3"), 1000.0)
+        self.assertEqual(loads("[[largo]]"), "largo")
+        self.assertEqual(loads('"\\65\\066"'), "AB")
+        self.assertEqual(loads("{}"), [])
+
+    def test_never_runs_code(self):
+        for bad in ("os.execute('calc')", "{f()}", "{a = b}", "function() end", "{1 + 1}", '"x" .. "y"'):
+            with self.assertRaises(LuaError, msg=bad):
+                loads(bad)
+        with self.assertRaises(LuaError):
+            loads("{" * 100 + "}" * 100)
+
+
+class _Handler(BaseHTTPRequestHandler):
+    calls: list = []
+    statuses: list = []
+
+    def do_POST(self):  # noqa: N802
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        _Handler.calls.append((self.headers.get("Authorization"), body))
+        status = _Handler.statuses.pop(0) if _Handler.statuses else 200
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        keys = list(body["personajes"])
+        self.wfile.write(json.dumps({"ok": status == 200, "saved": keys, "older": []}).encode())
+
+    def log_message(self, *args):
+        pass
+
+
+class UploadTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        sv = root / "_forever_" / "WTF" / "Account" / "123#1" / "SavedVariables"
+        sv.mkdir(parents=True)
+        (sv / "DotFSync.lua").write_text(SAMPLE, encoding="utf-8")
+        core.PENDING_FILE = root / "pendiente.json"
+        self.server = HTTPServer(("127.0.0.1", 0), _Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.cfg = {
+            "url": f"http://127.0.0.1:{self.server.server_port}/api/dotfsync",
+            "clave": "clave-de-prueba",
+            "carpeta": str(root),  # la carpeta de encima de _forever_ también vale
+        }
+        _Handler.calls.clear()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.tmp.cleanup()
+
+    def test_finds_forever_folder_and_sends(self):
+        answer = core.send_now(self.cfg)
+        self.assertEqual(answer["saved"], ["PvP-Tryt Urador"])
+        auth, body = _Handler.calls[0]
+        self.assertEqual(auth, "Bearer clave-de-prueba")
+        self.assertEqual(body["personajes"]["PvP-Tryt Urador"]["nivel"], 60)
+        self.assertFalse(core.PENDING_FILE.exists())
+
+    def test_keeps_data_when_the_web_fails(self):
+        _Handler.statuses[:] = [503]
+        with self.assertRaises(core.UploadError) as caught:
+            core.send_now(self.cfg)
+        self.assertTrue(caught.exception.retry)
+        self.assertEqual(list(core.pending()["personajes"]), ["PvP-Tryt Urador"])
+
+    def test_bad_key_is_not_retried(self):
+        _Handler.statuses[:] = [401]
+        with self.assertRaises(core.UploadError) as caught:
+            core.send_now(self.cfg)
+        self.assertFalse(caught.exception.retry)
+
+    def test_no_connection_is_retried(self):
+        cfg = dict(self.cfg, url="http://127.0.0.1:9/api/dotfsync")
+        with self.assertRaises(core.UploadError) as caught:
+            core.send_now(cfg)
+        self.assertTrue(caught.exception.retry)
+
+    def test_backoff_grows_to_an_hour(self):
+        self.assertLess(core.next_delay(1), 70)
+        self.assertGreater(core.next_delay(4), 400)
+        self.assertLessEqual(core.next_delay(30), 3600 * 1.15)
+
+
+if __name__ == "__main__":
+    unittest.main()
