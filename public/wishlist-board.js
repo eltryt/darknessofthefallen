@@ -76,14 +76,20 @@ export async function mountWishlistBoard(host, ctx, rows) {
 		`<span class="wb-who" data-class="${esc(c.class || '')}">${characterLink(c.id, esc(c.name))}</span>`;
 
 	const itemRow = (r) =>
+		// One line per item (the open card spreads its bosses over columns): icon, mark, name,
+		// priority; the note, when there is one, goes under it.
 		/* HTML */ `<li class="wb-item ${quality(r.data.item)} ${r.data.obtained ? 'is-got' : ''}">
-			${icon(r.data.item, 34)}
+			${icon(r.data.item, 26)}
 			<span class="wb-line">
-				<span class="wb-name">${itemLink(r.data.item, ids, esc)}</span>
-				<span class="wb-meta">
-					${mark(r.data.status)}
+				<span class="wb-row">
+					<span
+						class="wb-glyph ${wishClass(r.data.status)}"
+						title="${esc(wishLabel(r.data.status))}"
+						>${markIcon[wishLabel(r.data.status)] || '·'}</span
+					>
+					<span class="wb-name">${itemLink(r.data.item, ids, esc)}</span>
 					<span class="wb-prio" title="Prioridad (1 es la más alta)">P${esc(r.data.priority)}</span>
-					${r.data.obtained ? '<small class="wb-where"><b>Conseguido</b></small>' : ''}
+					${r.data.obtained ? '<span class="wb-gotmark" title="Conseguido">✓</span>' : ''}
 				</span>
 				${r.data.notes ? `<small class="wb-note">“${esc(r.data.notes)}”</small>` : ''}
 			</span>
@@ -97,17 +103,18 @@ export async function mountWishlistBoard(host, ctx, rows) {
 		const got = list.filter((r) => r.data.obtained).length;
 		// The strip on the folded card: what they still want, BiS first, readable at a glance.
 		const pending = list.filter((r) => !r.data.obtained);
-		const strip = pending.length
-			? `<span class="wb-strip">${pending
-					.slice(0, 9)
-					.map(
-						(r) =>
-							`<span class="${quality(r.data.item)} ${wishClass(r.data.status)}" title="${esc(r.data.item)} · ${esc(wishLabel(r.data.status))}">${icon(r.data.item, 26)}</span>`,
-					)
-					.join(
-						'',
-					)}${pending.length > 9 ? `<span class="wb-more">+${pending.length - 9}</span>` : ''}</span>`
-			: '';
+		const strip =
+			pending.length && !open
+				? `<span class="wb-strip">${pending
+						.slice(0, 9)
+						.map(
+							(r) =>
+								`<span class="${quality(r.data.item)} ${wishClass(r.data.status)}" title="${esc(r.data.item)} · ${esc(wishLabel(r.data.status))}">${icon(r.data.item, 26)}</span>`,
+						)
+						.join(
+							'',
+						)}${pending.length > 9 ? `<span class="wb-more">+${pending.length - 9}</span>` : ''}</span>`
+				: '';
 		// Grouped by boss, in the order they come.
 		const bosses = new Map();
 		for (const r of list) {
@@ -115,7 +122,7 @@ export async function mountWishlistBoard(host, ctx, rows) {
 			bosses.set(k, [...(bosses.get(k) || []), r]);
 		}
 		return /* HTML */ `<article
-			class="wb-card ${list.length ? '' : 'is-empty'}"
+			class="wb-card ${list.length ? '' : 'is-empty'} ${open ? 'is-open' : ''}"
 			data-class="${esc(c.class || '')}"
 		>
 			<button

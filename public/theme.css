@@ -16322,3 +16322,59 @@ a.gd-card:hover .gd-card-body {
 	color: var(--muted, #b9ad97);
 	font-size: 0.85em;
 }
+
+/* Wishlists: an open card takes the whole row and spreads its bosses over columns, one line
+   per item, so a long wishlist stays a short block instead of an endless column. */
+.wb-card.is-open {
+	grid-column: 1 / -1;
+}
+.wb-card.is-open .wb-body {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+	gap: 2px 22px;
+	align-items: start;
+}
+.wb-card.is-open .wb-body > section {
+	min-width: 0;
+}
+.wb-card.is-open .wb-link {
+	grid-column: 1 / -1;
+}
+.wb-item {
+	padding: 2px 0;
+	align-items: center;
+}
+.wb-row {
+	display: flex;
+	gap: 6px;
+	align-items: baseline;
+	min-width: 0;
+}
+.wb-row .wb-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 0.92em;
+}
+.wb-glyph {
+	flex: none;
+	width: 1em;
+	text-align: center;
+}
+.wb-glyph.is-bis {
+	color: #f1c75b;
+}
+.wb-glyph.is-mejora-mayor {
+	color: #8fc2ff;
+}
+.wb-glyph.is-mejora-menor {
+	color: #b9b2a5;
+}
+.wb-gotmark {
+	color: #7fd49a;
+}
+.wb-item .wb-note {
+	font-size: 0.78em;
+}
