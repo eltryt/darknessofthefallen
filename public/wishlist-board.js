@@ -1,0 +1,302 @@
+// Panel → Botín → Wishlists: every raider's wishlist at a glance, to decide who gets an item.
+// Two views: «Por raider» (one card per raider of the Lista de Raiders, with what they asked
+// for, boss by boss) and «Por objeto» (each item with everyone who wants it, BiS first).
+// Read-only: the loot officers and the recruitment officers see it; nobody edits from here.
+import { wishLabel, wishClass } from './wish-states.js';
+import { characterLink } from './roster-ui.js';
+import { loadItemNames, itemLink, loadTooltips } from './wowhead.js';
+
+const markOrder = { BiS: 0, 'Mejora mayor': 1, 'Mejora menor': 2 };
+const markIcon = { BiS: '★', 'Mejora mayor': '▲', 'Mejora menor': '△' };
+const roleIcon = { Tanque: '🛡', Sanador: '✚', 'DPS melee': '⚔', 'DPS distancia': '➶' };
+const fold = (s) =>
+	String(s || '')
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase();
+
+export async function mountWishlistBoard(host, ctx, rows) {
+	const { api, esc } = ctx;
+	const [roster, ids] = await Promise.all([api('/api/roster').catch(() => []), loadItemNames()]);
+	loadTooltips();
+	const byChar = new Map();
+	for (const r of rows.filter((r) => r.data.status !== 'Pasar')) {
+		const list = byChar.get(r.data.characterId) || [];
+		list.push(r);
+		byChar.set(r.data.characterId, list);
+	}
+	// The raiders: each player's lead character in the Lista de Raiders (the main, or the
+	// first one), plus any other character of theirs that has a wishlist.
+	const listed = roster.filter((r) => r.in_list !== false && !r.archived_at);
+	const lead = new Map();
+	for (const r of [...listed].sort((a, b) => b.is_main - a.is_main))
+		if (!lead.has(r.user_id)) lead.set(r.user_id, r);
+	const chars = new Map();
+	for (const r of lead.values()) chars.set(r.id, r);
+	for (const id of byChar.keys()) {
+		const r = roster.find((c) => c.id === id);
+		if (r) chars.set(id, r);
+	}
+	// Wishlists of characters no longer in the roster still show, with what the row knows.
+	for (const [id, list] of byChar)
+		if (!chars.has(id))
+			chars.set(id, { id, name: list[0].data.characterName, class: '', role: '', spec: '' });
+	const raids = [...new Set(rows.map((r) => r.data.raid || 'Sin raid'))].sort((a, b) =>
+		a.localeCompare(b, 'es'),
+	);
+	const state = { view: 'raider', q: '', raid: '', role: '', show: 'all', open: new Set() };
+
+	const wantsOf = (id) =>
+		(byChar.get(id) || [])
+			.filter((r) => !state.raid || (r.data.raid || 'Sin raid') === state.raid)
+			.sort(
+				(a, b) =>
+					(a.data.obtained ? 1 : 0) - (b.data.obtained ? 1 : 0) ||
+					(markOrder[wishLabel(a.data.status)] ?? 3) - (markOrder[wishLabel(b.data.status)] ?? 3) ||
+					Number(a.data.priority) - Number(b.data.priority),
+			);
+	const mark = (status) =>
+		`<span class="wb-mark ${wishClass(status)}" title="${esc(wishLabel(status))}">${markIcon[wishLabel(status)] || '·'} ${esc(wishLabel(status))}</span>`;
+	const classTag = (c) =>
+		c.class ? `<span class="wb-class" data-class="${esc(c.class)}">${esc(c.class)}</span>` : '';
+	const who = (c) =>
+		`<span class="wb-who" data-class="${esc(c.class || '')}">${characterLink(c.id, esc(c.name))}</span>`;
+
+	const itemRow = (r) =>
+		/* HTML */ `<li class="wb-item ${r.data.obtained ? 'is-got' : ''}">
+			${mark(r.data.status)}
+			<span class="wb-name">${itemLink(r.data.item, ids, esc)}</span>
+			<span class="wb-prio" title="Prioridad (1 es la más alta)">P${esc(r.data.priority)}</span>
+			${r.data.obtained ? '<small class="wb-where"><b>Conseguido</b></small>' : ''}
+			${r.data.notes ? `<small class="wb-note">“${esc(r.data.notes)}”</small>` : ''}
+		</li>`;
+
+	const raiderCard = (c) => {
+		const list = wantsOf(c.id);
+		const open = state.open.has(c.id);
+		const count = (s) =>
+			list.filter((r) => !r.data.obtained && wishLabel(r.data.status) === s).length;
+		const got = list.filter((r) => r.data.obtained).length;
+		// Grouped by boss, in the order they come.
+		const bosses = new Map();
+		for (const r of list) {
+			const k = `${r.data.raid || 'Sin raid'} · ${r.data.boss || 'Sin jefe'}`;
+			bosses.set(k, [...(bosses.get(k) || []), r]);
+		}
+		return /* HTML */ `<article
+			class="wb-card ${list.length ? '' : 'is-empty'}"
+			data-class="${esc(c.class || '')}"
+		>
+			<button
+				type="button"
+				class="wb-head"
+				data-toggle="${esc(c.id)}"
+				aria-expanded="${open}"
+				${list.length ? '' : 'disabled'}
+			>
+				<span class="wb-title">
+					<strong>${esc(c.name)}</strong>
+					<small
+						>${roleIcon[c.role] || ''} ${esc([c.class, c.role].filter(Boolean).join(' · '))}</small
+					>
+				</span>
+				${
+					list.length
+						? `<span class="wb-counts"><span class="is-bis" title="BiS">★ ${count('BiS')}</span><span class="is-mejora-mayor" title="Mejora mayor">▲ ${count('Mejora mayor')}</span><span class="is-mejora-menor" title="Mejora menor">△ ${count('Mejora menor')}</span>${got ? `<span class="is-got" title="Conseguidos">✓ ${got}</span>` : ''}</span><span class="wb-caret" aria-hidden="true">${open ? '▾' : '▸'}</span>`
+						: '<span class="wb-none">Sin wishlist</span>'
+				}
+			</button>
+			${
+				open
+					? `<div class="wb-body">${[...bosses]
+							.map(
+								([boss, items]) =>
+									`<section><h4>${esc(boss)}</h4><ul>${items.map(itemRow).join('')}</ul></section>`,
+							)
+							.join('')}<p class="wb-link">${characterLink(c.id, 'Ver ficha completa →')}</p></div>`
+					: ''
+			}
+		</article>`;
+	};
+
+	const raiderView = () => {
+		const cards = [...chars.values()]
+			.filter((c) => !state.role || c.role === state.role)
+			.filter((c) => !state.q || fold(c.name).includes(fold(state.q)))
+			.map((c) => ({ c, n: wantsOf(c.id).length }))
+			.filter(({ n }) => (state.show === 'with' ? n : state.show === 'without' ? !n : true))
+			.sort((a, b) => !a.n - !b.n || a.c.name.localeCompare(b.c.name, 'es'));
+		return cards.length
+			? `<div class="wb-grid">${cards.map(({ c }) => raiderCard(c)).join('')}</div>`
+			: '<p class="wb-empty">Nadie coincide con el filtro.</p>';
+	};
+
+	const itemView = () => {
+		const items = new Map();
+		for (const [id, list] of byChar) {
+			const c = chars.get(id);
+			if (state.role && c.role !== state.role) continue;
+			for (const r of list) {
+				if (state.raid && (r.data.raid || 'Sin raid') !== state.raid) continue;
+				const k = r.data.item;
+				if (!items.has(k))
+					items.set(k, { name: k, boss: r.data.boss, raid: r.data.raid, wants: [] });
+				items.get(k).wants.push({ c, r });
+			}
+		}
+		const q = fold(state.q);
+		const list = [...items.values()]
+			.filter(
+				(i) =>
+					!q ||
+					fold(i.name).includes(q) ||
+					fold(i.boss).includes(q) ||
+					i.wants.some((w) => fold(w.c.name).includes(q)),
+			)
+			.sort(
+				(a, b) =>
+					(a.raid || '').localeCompare(b.raid || '', 'es') ||
+					(a.boss || '').localeCompare(b.boss || '', 'es') ||
+					a.name.localeCompare(b.name, 'es'),
+			);
+		if (!list.length) return '<p class="wb-empty">Nadie coincide con el filtro.</p>';
+		const bosses = new Map();
+		for (const i of list) {
+			const k = `${i.raid || 'Sin raid'} · ${i.boss || 'Sin jefe'}`;
+			bosses.set(k, [...(bosses.get(k) || []), i]);
+		}
+		return [...bosses]
+			.map(
+				([boss, items]) =>
+					/* HTML */ `<section class="wb-boss">
+						<h3>${esc(boss)}</h3>
+						<div class="wb-items">
+							${items
+								.map((i) => {
+									const wants = i.wants.sort(
+										(a, b) =>
+											(a.r.data.obtained ? 1 : 0) - (b.r.data.obtained ? 1 : 0) ||
+											(markOrder[wishLabel(a.r.data.status)] ?? 3) -
+												(markOrder[wishLabel(b.r.data.status)] ?? 3) ||
+											Number(a.r.data.priority) - Number(b.r.data.priority),
+									);
+									return /* HTML */ `<article class="wb-icard">
+										<h4>
+											${itemLink(i.name, ids, esc)}
+											<small>${wants.filter((w) => !w.r.data.obtained).length} lo quieren</small>
+										</h4>
+										<ul>
+											${wants
+												.map(
+													({ c, r }) =>
+														`<li class="${r.data.obtained ? 'is-got' : ''}">${mark(r.data.status)} ${who(c)} <span class="wb-prio">P${esc(r.data.priority)}</span>${r.data.obtained ? ' <small>Conseguido</small>' : ''}${r.data.notes ? `<small class="wb-note">“${esc(r.data.notes)}”</small>` : ''}</li>`,
+												)
+												.join('')}
+										</ul>
+									</article>`;
+								})
+								.join('')}
+						</div>
+					</section>`,
+			)
+			.join('');
+	};
+
+	const withList = [...chars.keys()].filter((id) => byChar.has(id)).length;
+	const render = () => {
+		host.innerHTML = /* HTML */ `<div class="wb">
+			<div class="wb-summary">
+				<span><b>${withList}</b> con wishlist</span>
+				<span><b>${chars.size - withList}</b> sin wishlist</span>
+				<span><b>${rows.length}</b> objetos pedidos</span>
+			</div>
+			<div class="wb-tools">
+				<div class="wb-views" role="group" aria-label="Vista">
+					<button
+						type="button"
+						class="chip"
+						data-view="raider"
+						aria-pressed="${state.view === 'raider'}"
+					>
+						Por raider
+					</button>
+					<button
+						type="button"
+						class="chip"
+						data-view="item"
+						aria-pressed="${state.view === 'item'}"
+					>
+						Por objeto
+					</button>
+				</div>
+				<input
+					type="search"
+					data-q
+					placeholder="${state.view === 'raider' ? 'Buscar raider…' : 'Buscar objeto, jefe o raider…'}"
+					value="${esc(state.q)}"
+					aria-label="Buscar"
+				/>
+				<select data-raid aria-label="Raid">
+					<option value="">Todas las raids</option>
+					${raids.map((r) => `<option ${r === state.raid ? 'selected' : ''}>${esc(r)}</option>`).join('')}
+				</select>
+				<select data-role aria-label="Rol">
+					<option value="">Todos los roles</option>
+					${Object.keys(roleIcon)
+						.map((r) => `<option ${r === state.role ? 'selected' : ''}>${esc(r)}</option>`)
+						.join('')}
+				</select>
+				${
+					state.view === 'raider'
+						? `<select data-show aria-label="Mostrar"><option value="all" ${state.show === 'all' ? 'selected' : ''}>Todos</option><option value="with" ${state.show === 'with' ? 'selected' : ''}>Con wishlist</option><option value="without" ${state.show === 'without' ? 'selected' : ''}>Sin wishlist</option></select><button type="button" class="secondary" data-all>${state.open.size ? 'Plegar todo' : 'Desplegar todo'}</button>`
+						: ''
+				}
+			</div>
+			<div data-out>${state.view === 'raider' ? raiderView() : itemView()}</div>
+		</div>`;
+		const out = host.querySelector('[data-out]');
+		const redraw = () => (out.innerHTML = state.view === 'raider' ? raiderView() : itemView());
+		host.querySelectorAll('[data-view]').forEach(
+			(b) =>
+				(b.onclick = () => {
+					state.view = b.dataset.view;
+					render();
+				}),
+		);
+		const q = host.querySelector('[data-q]');
+		q.oninput = () => {
+			state.q = q.value;
+			redraw();
+		};
+		host.querySelector('[data-raid]').onchange = (e) => {
+			state.raid = e.target.value;
+			redraw();
+		};
+		host.querySelector('[data-role]').onchange = (e) => {
+			state.role = e.target.value;
+			redraw();
+		};
+		const show = host.querySelector('[data-show]');
+		if (show)
+			show.onchange = () => {
+				state.show = show.value;
+				redraw();
+			};
+		const all = host.querySelector('[data-all]');
+		if (all)
+			all.onclick = () => {
+				if (state.open.size) state.open.clear();
+				else for (const id of byChar.keys()) state.open.add(id);
+				render();
+			};
+		out.onclick = (e) => {
+			const b = e.target.closest('[data-toggle]');
+			if (!b) return;
+			const id = b.dataset.toggle;
+			if (state.open.has(id)) state.open.delete(id);
+			else state.open.add(id);
+			redraw();
+		};
+	};
+	render();
+}

@@ -318,7 +318,7 @@ export async function operations(ctx) {
 		requirePermission('community.read');
 		if (method === 'GET') {
 			const all = url.searchParams.get('all') === 'true';
-			if (all) requirePermission('loot.manage');
+			if (all) requirePermission('wishlists.read');
 			const rows = all
 				? db.prepare('SELECT * FROM wishlists ORDER BY rowid DESC').all()
 				: db.prepare('SELECT * FROM wishlists WHERE user_id=? ORDER BY rowid DESC').all(user.id);

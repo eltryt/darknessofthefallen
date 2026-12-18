@@ -35,6 +35,8 @@ export const permissions = {
 	'attendance.manage': 'raid_leader',
 	'loot.delete': 'leader',
 	'loot.manage': 'raid_leader',
+	// Panel → Botín → Wishlists, read only: everyone's wishlist, to decide who gets an item.
+	'wishlists.read': 'raid_leader',
 	'progress.manage': 'raid_leader',
 	'recruitment.manage': 'officer',
 	// Applications only (list, status, notes, notify, delete): split from recruitment.manage
@@ -69,6 +71,7 @@ export const scopedRanks = {
 		'character.write',
 		'roster.read',
 		'loot.manage',
+		'wishlists.read',
 		'armory.read',
 		'armory.review',
 		'guides.read',
@@ -81,6 +84,8 @@ export const scopedRanks = {
 		'character.write',
 		'roster.read',
 		'applications.manage',
+		// They read everyone's wishlist (Panel → Botín → Wishlists) to help decide the loot.
+		'wishlists.read',
 		'guides.read',
 		'attendance.manage',
 		'planner.use',

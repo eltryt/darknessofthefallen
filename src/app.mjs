@@ -185,6 +185,7 @@ const files = {
 	'/roster-ui.js': ['roster-ui.js', 'text/javascript'],
 	'/wishlist-ui.js': ['wishlist-ui.js', 'text/javascript'],
 	'/wish-states.js': ['wish-states.js', 'text/javascript'],
+	'/wishlist-board.js': ['wishlist-board.js', 'text/javascript'],
 	'/raid-catalog.js': ['raid-catalog.js', 'text/javascript'],
 	'/boss-bodies.js': ['boss-bodies.js', 'text/javascript'],
 	'/loot-distribute.js': ['loot-distribute.js', 'text/javascript'],

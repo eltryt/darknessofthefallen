@@ -5,6 +5,7 @@ import { tutorialButton } from './tutorials.js';
 import { rosterCards, characterLink } from './roster-ui.js';
 import { mountAttendanceSheet } from './attendance-sheet.js';
 import { mountWishlistAdmin } from './wishlist-rules-ui.js';
+import { mountWishlistBoard } from './wishlist-board.js';
 import { mountLootDistribution } from './loot-distribute.js';
 import { editCharacterRole } from './roster-planner.js';
 const rankLabel = (rank) =>
@@ -836,32 +837,23 @@ export async function operationTab(tab, el, ctx) {
 	}
 	if (tab === 'wishlists') {
 		const rows = await api('/api/wishlists?all=true');
-		el.innerHTML =
-			'<h2>Wishlists de la hermandad</h2><div id="wishlist-admin"></div><h3>Wishlists actuales</h3><p>Lo que marca cada jugador (BiS, Mejora mayor o Mejora menor) y prioridad del 1 (más alta) al 5. No implican una asignación automática.</p><div id="wishlist-table"></div>';
-		await mountWishlistAdmin(el.querySelector('#wishlist-admin'), ctx, refresh);
-		paginated(
-			el.querySelector('#wishlist-table'),
-			['Personaje', 'Objeto', 'Raid / boss', 'Estado', 'Prioridad', 'Notas'],
-			rows,
-			(r) =>
-				/* HTML */ `<tr>
-					<td>${characterLink(r.data.characterId, esc(r.data.characterName))}</td>
-					<td>${esc(r.data.item)}</td>
-					<td>
-						${esc(r.data.raid || 'Sin raid')}<small class="cell-detail">${esc(r.data.boss)}</small>
-					</td>
-					<td>
-						${esc(wishLabel(r.data.status))}${r.data.obtained ? '<small class="cell-detail">Conseguido</small>' : ''}
-					</td>
-					<td>${r.data.priority}</td>
-					<td>${esc(r.data.notes)}</td>
-				</tr>`,
-			ctx,
-			[
-				'Nadie ha añadido objetos todavía',
-				'Cada miembro prepara su wishlist desde su perfil, eligiendo el botín de cada jefe.',
-			],
-		);
+		const admin = permitted('loot.manage');
+		// Wishlist change requests wait here: the section opens by itself when there are some.
+		const pending = admin
+			? (await api('/api/wishlist-requests?all=true').catch(() => [])).filter(
+					(r) => r.status === 'pending',
+				).length
+			: 0;
+		el.innerHTML = /* HTML */ `<div class="section-head"><h2>Wishlists de los raiders</h2></div>
+			<p>
+				Lo que ha pedido cada raider: ★ BiS, ▲ Mejora mayor, △ Mejora menor, y su prioridad del 1
+				(más alta) al 5. Ábrelo por raider o mira cada objeto con quién lo quiere. No asigna nada
+				por sí solo.
+			</p>
+			<div id="wishlist-board"></div>
+			${admin ? `<details class="wb-admin" ${pending ? 'open' : ''}><summary>Plazo, peticiones e historial${pending ? ` · <b>${pending} pendiente${pending === 1 ? '' : 's'}</b>` : ''}</summary><div id="wishlist-admin"></div></details>` : ''}`;
+		await mountWishlistBoard(el.querySelector('#wishlist-board'), ctx, rows);
+		if (admin) await mountWishlistAdmin(el.querySelector('#wishlist-admin'), ctx, refresh);
 		return true;
 	}
 	if (tab === 'roster') {

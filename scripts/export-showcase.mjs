@@ -82,6 +82,7 @@ for (const file of [
 	'roster-board.js',
 	'boss-portraits.js',
 	'wishlist-rules-ui.js',
+	'wishlist-board.js',
 	'sheet-parts.js',
 	'my-callups.js',
 	'journey-board.js',

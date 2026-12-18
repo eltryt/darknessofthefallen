@@ -15951,3 +15951,227 @@ a.gd-card:hover .gd-card-body {
 		left: 10px;
 	}
 }
+
+/* ===== Panel → Botín → Wishlists (wishlist-board.js): por raider y por objeto ===== */
+.wb-summary {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 18px;
+	margin: 8px 0 14px;
+	color: var(--muted, #b9ad97);
+}
+.wb-summary b {
+	color: var(--text, #f1e6cf);
+	font-size: 1.15em;
+}
+.wb-tools {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+	margin-bottom: 16px;
+}
+.wb-tools input[type='search'] {
+	flex: 1 1 200px;
+	min-width: 160px;
+}
+.wb-tools select,
+.wb-tools input {
+	width: auto;
+	margin: 0;
+}
+.wb-views {
+	display: inline-flex;
+	gap: 4px;
+}
+.wb-views .chip[aria-pressed='true'] {
+	background: #c9a25a;
+	color: #1d1408;
+	border-color: #c9a25a;
+}
+.wb-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+	gap: 10px;
+	align-items: start;
+}
+.wb-card {
+	border: 1px solid rgba(201, 162, 90, 0.22);
+	border-left: 4px solid var(--wb-class, #8a7a5c);
+	border-radius: 8px;
+	background: rgba(20, 16, 12, 0.6);
+}
+.wb-card.is-empty {
+	opacity: 0.55;
+}
+.wb-head {
+	display: flex;
+	width: 100%;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 12px;
+	background: none;
+	border: 0;
+	color: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.wb-head:disabled {
+	cursor: default;
+}
+.wb-title {
+	flex: 1;
+	display: grid;
+	min-width: 0;
+}
+.wb-title strong {
+	color: var(--wb-class, #f1e6cf);
+}
+.wb-title small,
+.wb-where,
+.wb-none {
+	color: var(--muted, #b9ad97);
+	font-size: 0.82em;
+}
+.wb-counts {
+	display: flex;
+	gap: 8px;
+	font-size: 0.88em;
+	white-space: nowrap;
+}
+.wb-counts .is-bis,
+.wb-mark.is-bis {
+	color: #f1c75b;
+}
+.wb-counts .is-mejora-mayor,
+.wb-mark.is-mejora-mayor {
+	color: #8fc2ff;
+}
+.wb-counts .is-mejora-menor,
+.wb-mark.is-mejora-menor {
+	color: #b9b2a5;
+}
+.wb-counts .is-got {
+	color: #7fd49a;
+}
+.wb-body {
+	padding: 0 12px 10px;
+	border-top: 1px solid rgba(201, 162, 90, 0.15);
+}
+.wb-body h4,
+.wb-icard h4 {
+	margin: 10px 0 4px;
+	font-size: 0.9em;
+	color: #c9a25a;
+}
+.wb-body ul,
+.wb-icard ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: 4px;
+}
+.wb-item {
+	display: grid;
+	grid-template-columns: auto 1fr auto;
+	gap: 2px 8px;
+	align-items: baseline;
+}
+.wb-item .wb-where,
+.wb-item .wb-note {
+	grid-column: 2 / -1;
+}
+.wb-mark {
+	font-size: 0.8em;
+	white-space: nowrap;
+}
+.wb-prio {
+	font-size: 0.78em;
+	padding: 0 6px;
+	border-radius: 10px;
+	background: rgba(201, 162, 90, 0.16);
+	white-space: nowrap;
+}
+.wb-note {
+	display: block;
+	font-style: italic;
+	color: var(--muted, #b9ad97);
+}
+.is-got .wb-name,
+.wb-icard li.is-got {
+	text-decoration: line-through;
+	opacity: 0.6;
+}
+.wb-link {
+	margin: 10px 0 0;
+	font-size: 0.85em;
+}
+.wb-boss h3 {
+	margin: 18px 0 8px;
+}
+.wb-items {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+	gap: 10px;
+}
+.wb-icard {
+	padding: 8px 12px 10px;
+	border: 1px solid rgba(201, 162, 90, 0.22);
+	border-radius: 8px;
+	background: rgba(20, 16, 12, 0.6);
+}
+.wb-icard h4 small {
+	color: var(--muted, #b9ad97);
+	font-weight: normal;
+}
+.wb-icard li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: baseline;
+}
+.wb-who {
+	color: var(--wb-class, inherit);
+}
+.wb-who a {
+	color: inherit;
+}
+.wb-empty {
+	color: var(--muted, #b9ad97);
+}
+.wb-admin {
+	margin-top: 24px;
+}
+.wb-admin > summary {
+	cursor: pointer;
+	font-weight: 600;
+	padding: 8px 0;
+}
+.wb [data-class='Guerrero'] {
+	--wb-class: #c69b6d;
+}
+.wb [data-class='Paladín'] {
+	--wb-class: #f48cba;
+}
+.wb [data-class='Cazador'] {
+	--wb-class: #aad372;
+}
+.wb [data-class='Pícaro'] {
+	--wb-class: #fff468;
+}
+.wb [data-class='Sacerdote'] {
+	--wb-class: #ffffff;
+}
+.wb [data-class='Chamán'] {
+	--wb-class: #0070dd;
+}
+.wb [data-class='Mago'] {
+	--wb-class: #3fc7eb;
+}
+.wb [data-class='Brujo'] {
+	--wb-class: #8788ee;
+}
+.wb [data-class='Druida'] {
+	--wb-class: #ff7c0a;
+}

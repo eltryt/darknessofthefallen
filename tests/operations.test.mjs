@@ -82,7 +82,7 @@ test('operations enforce all six ranks and deny anonymous access', async () => {
 				['/api/loot', 'community.read'],
 				['/api/council', 'community.read'],
 				['/api/wishlists', 'community.read'],
-				['/api/wishlists?all=true', 'loot.manage'],
+				['/api/wishlists?all=true', 'wishlists.read'],
 				['/api/progress', 'progress.manage'],
 				['/api/members', 'roster.read'],
 				['/api/export/csv?dataset=characters', 'backup.export'],

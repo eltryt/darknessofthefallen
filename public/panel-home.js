@@ -18,7 +18,7 @@ export const panelAreas = [
 		icon: '◆',
 		tabs: [
 			['loot.manage', 'loot', 'Repartir botín'],
-			['loot.manage', 'wishlists', 'Wishlists'],
+			['wishlists.read', 'wishlists', 'Wishlists'],
 			['settings.manage', 'council', 'Consejo de botín'],
 		],
 	},
