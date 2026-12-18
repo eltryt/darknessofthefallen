@@ -37,8 +37,13 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 		for (const boss of raid.bosses)
 			for (const item of boss.items) info.set(itemKey(item.name), item);
 	const quality = (name) => 'quality-' + (info.get(itemKey(name))?.quality || 'common');
-	const icon = (name, size) =>
-		`<span class="loot-icon wb-icon is-${size}"><img src="${itemIconUrl(info.get(itemKey(name))?.icon)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async"></span>`;
+	// Items outside the catalogue (old raid loot) get a quiet empty slot, not the red «?».
+	const icon = (name, size) => {
+		const found = info.get(itemKey(name))?.icon;
+		return found
+			? `<span class="loot-icon wb-icon is-${size}"><img src="${itemIconUrl(found)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async"></span>`
+			: `<span class="loot-icon wb-icon is-${size} is-blank" aria-hidden="true"></span>`;
+	};
 	// Class colour of the winner: by character id when the API gives it, else by name.
 	const classOf = new Map();
 	for (const c of roster) {

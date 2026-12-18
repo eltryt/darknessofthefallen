@@ -16670,3 +16670,6 @@ a.gd-card:hover .gd-card-body {
 .lh-night h4 span::first-letter {
 	text-transform: uppercase;
 }
+.wb-icon.is-blank {
+	background: radial-gradient(circle at 50% 35%, rgba(201, 162, 90, 0.18), rgba(20, 16, 12, 0.9));
+}
