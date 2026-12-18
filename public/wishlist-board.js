@@ -4,7 +4,8 @@
 // Read-only: the loot officers and the recruitment officers see it; nobody edits from here.
 import { wishLabel, wishClass } from './wish-states.js';
 import { characterLink } from './roster-ui.js';
-import { loadItemNames, itemLink, loadTooltips } from './wowhead.js';
+import { loadItemNames, itemLink, itemKey, loadTooltips } from './wowhead.js';
+import { loadRaidCatalog, itemIconUrl } from './raid-catalog.js';
 
 const markOrder = { BiS: 0, 'Mejora mayor': 1, 'Mejora menor': 2 };
 const markIcon = { BiS: '★', 'Mejora mayor': '▲', 'Mejora menor': '△' };
@@ -16,9 +17,21 @@ const fold = (s) =>
 		.toLowerCase();
 
 export async function mountWishlistBoard(host, ctx, rows) {
-	const { api, esc } = ctx;
-	const [roster, ids] = await Promise.all([api('/api/roster').catch(() => []), loadItemNames()]);
+	const { api, esc, toast } = ctx;
+	const [roster, ids, catalog] = await Promise.all([
+		api('/api/roster').catch(() => []),
+		loadItemNames(),
+		loadRaidCatalog().catch(() => ({ raids: [] })),
+	]);
 	loadTooltips();
+	// Icon and quality of every raid item, by name: the wishlist rows only keep the name.
+	const info = new Map();
+	for (const raid of catalog.raids)
+		for (const boss of raid.bosses)
+			for (const item of boss.items) info.set(itemKey(item.name), item);
+	const quality = (name) => 'quality-' + (info.get(itemKey(name))?.quality || 'common');
+	const icon = (name, size) =>
+		`<span class="loot-icon wb-icon" style="--wb-icon:${size}px"><img src="${itemIconUrl(info.get(itemKey(name))?.icon)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async"></span>`;
 	const byChar = new Map();
 	for (const r of rows.filter((r) => r.data.status !== 'Pasar')) {
 		const list = byChar.get(r.data.characterId) || [];
@@ -63,12 +76,17 @@ export async function mountWishlistBoard(host, ctx, rows) {
 		`<span class="wb-who" data-class="${esc(c.class || '')}">${characterLink(c.id, esc(c.name))}</span>`;
 
 	const itemRow = (r) =>
-		/* HTML */ `<li class="wb-item ${r.data.obtained ? 'is-got' : ''}">
-			${mark(r.data.status)}
-			<span class="wb-name">${itemLink(r.data.item, ids, esc)}</span>
-			<span class="wb-prio" title="Prioridad (1 es la más alta)">P${esc(r.data.priority)}</span>
-			${r.data.obtained ? '<small class="wb-where"><b>Conseguido</b></small>' : ''}
-			${r.data.notes ? `<small class="wb-note">“${esc(r.data.notes)}”</small>` : ''}
+		/* HTML */ `<li class="wb-item ${quality(r.data.item)} ${r.data.obtained ? 'is-got' : ''}">
+			${icon(r.data.item, 34)}
+			<span class="wb-line">
+				<span class="wb-name">${itemLink(r.data.item, ids, esc)}</span>
+				<span class="wb-meta">
+					${mark(r.data.status)}
+					<span class="wb-prio" title="Prioridad (1 es la más alta)">P${esc(r.data.priority)}</span>
+					${r.data.obtained ? '<small class="wb-where"><b>Conseguido</b></small>' : ''}
+				</span>
+				${r.data.notes ? `<small class="wb-note">“${esc(r.data.notes)}”</small>` : ''}
+			</span>
 		</li>`;
 
 	const raiderCard = (c) => {
@@ -77,6 +95,19 @@ export async function mountWishlistBoard(host, ctx, rows) {
 		const count = (s) =>
 			list.filter((r) => !r.data.obtained && wishLabel(r.data.status) === s).length;
 		const got = list.filter((r) => r.data.obtained).length;
+		// The strip on the folded card: what they still want, BiS first, readable at a glance.
+		const pending = list.filter((r) => !r.data.obtained);
+		const strip = pending.length
+			? `<span class="wb-strip">${pending
+					.slice(0, 9)
+					.map(
+						(r) =>
+							`<span class="${quality(r.data.item)} ${wishClass(r.data.status)}" title="${esc(r.data.item)} · ${esc(wishLabel(r.data.status))}">${icon(r.data.item, 26)}</span>`,
+					)
+					.join(
+						'',
+					)}${pending.length > 9 ? `<span class="wb-more">+${pending.length - 9}</span>` : ''}</span>`
+			: '';
 		// Grouped by boss, in the order they come.
 		const bosses = new Map();
 		for (const r of list) {
@@ -105,6 +136,7 @@ export async function mountWishlistBoard(host, ctx, rows) {
 						? `<span class="wb-counts"><span class="is-bis" title="BiS">★ ${count('BiS')}</span><span class="is-mejora-mayor" title="Mejora mayor">▲ ${count('Mejora mayor')}</span><span class="is-mejora-menor" title="Mejora menor">△ ${count('Mejora menor')}</span>${got ? `<span class="is-got" title="Conseguidos">✓ ${got}</span>` : ''}</span><span class="wb-caret" aria-hidden="true">${open ? '▾' : '▸'}</span>`
 						: '<span class="wb-none">Sin wishlist</span>'
 				}
+				${strip}
 			</button>
 			${
 				open
@@ -180,9 +212,10 @@ export async function mountWishlistBoard(host, ctx, rows) {
 												(markOrder[wishLabel(b.r.data.status)] ?? 3) ||
 											Number(a.r.data.priority) - Number(b.r.data.priority),
 									);
-									return /* HTML */ `<article class="wb-icard">
+									return /* HTML */ `<article class="wb-icard ${quality(i.name)}">
 										<h4>
-											${itemLink(i.name, ids, esc)}
+											${icon(i.name, 40)}
+											<span class="wb-name">${itemLink(i.name, ids, esc)}</span>
 											<small>${wants.filter((w) => !w.r.data.obtained).length} lo quieren</small>
 										</h4>
 										<ul>
@@ -203,8 +236,81 @@ export async function mountWishlistBoard(host, ctx, rows) {
 	};
 
 	const withList = [...chars.keys()].filter((id) => byChar.has(id)).length;
+	// Raiders still without a wishlist: one per player (any of their characters counts), with
+	// when the bot last reminded them. Manual roster entries have no Discord to write to.
+	const usersWith = new Set(rows.map((r) => r.user_id));
+	const missing = [...lead.values()]
+		.filter((c) => !usersWith.has(c.user_id))
+		.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+	const reminders = await api('/api/wishlist-reminders').catch(() => ({ ready: false, sent: {} }));
+	const discordId = (c) => /^\d{5,25}$/.test(String(c.user_id || ''));
+	const ago = (iso) => {
+		const h = Math.floor((Date.now() - Date.parse(iso)) / 3600000);
+		return h < 1 ? 'hace un rato' : h < 24 ? `hace ${h} h` : `hace ${Math.floor(h / 24)} d`;
+	};
+	const recent = (c) => {
+		const at = reminders.sent[c.user_id];
+		return at && Date.now() - Date.parse(at) < 86400000;
+	};
+	const remindable = () => missing.filter((c) => discordId(c) && !recent(c));
+	const alertBox = () => {
+		if (!missing.length)
+			return '<p class="wb-alert is-done">✓ Todos los raiders tienen su wishlist.</p>';
+		const todo = remindable();
+		return /* HTML */ `<section class="wb-alert" aria-labelledby="wb-alert-title">
+			<div class="wb-alert-head">
+				<h3 id="wb-alert-title">
+					${missing.length} ${missing.length === 1 ? 'raider sin wishlist' : 'raiders sin wishlist'}
+				</h3>
+				${
+					reminders.ready
+						? `<button type="button" data-remind-all ${todo.length ? '' : 'disabled'}>${todo.length ? `Avisar por Discord a ${todo.length === 1 ? '1 raider' : todo.length + ' raiders'}` : 'Todos avisados hoy'}</button>`
+						: '<small>Los mensajes privados del bot no están activados.</small>'
+				}
+			</div>
+			<ul class="wb-missing">
+				${missing
+					.map((c) => {
+						const at = reminders.sent[c.user_id];
+						return `<li data-class="${esc(c.class || '')}"><span class="wb-who">${characterLink(c.id, esc(c.name))}</span><small>${!discordId(c) ? 'Sin Discord' : at ? `Avisado ${ago(at)}` : 'Sin avisar'}</small>${reminders.ready && discordId(c) ? `<button type="button" class="secondary wb-remind" data-remind="${esc(c.user_id)}" title="Mandarle el aviso por Discord">${at ? 'Repetir' : 'Avisar'}</button>` : ''}</li>`;
+					})
+					.join('')}
+			</ul>
+			<p class="wb-alert-note">
+				El bot le escribe por privado con el enlace a su wishlist en la web. Quien ya ha recibido el
+				aviso hoy no entra en el aviso a todos.
+			</p>
+		</section>`;
+	};
+	const remind = async (ids, button) => {
+		const names = missing.filter((c) => ids.includes(c.user_id)).map((c) => c.name);
+		if (
+			!confirm(
+				`¿Mandar por Discord el aviso de la wishlist a ${names.length === 1 ? names[0] : names.length + ' raiders'}?`,
+			)
+		)
+			return;
+		button.disabled = true;
+		try {
+			const { results } = await api('/api/wishlist-reminders', 'POST', { userIds: ids });
+			const now = new Date().toISOString();
+			for (const r of results) if (r.ok) reminders.sent[r.id] = now;
+			const failed = results.filter((r) => !r.ok);
+			toast(
+				failed.length
+					? `Avisados ${results.length - failed.length}. Sin entregar ${failed.length}: ${failed
+							.map((r) => `${missing.find((c) => c.user_id === r.id)?.name || r.id} (${r.error})`)
+							.join(', ')}`
+					: `Aviso enviado a ${results.length === 1 ? names[0] : results.length + ' raiders'}.`,
+			);
+		} catch (error) {
+			toast(error.message);
+		}
+		render();
+	};
 	const render = () => {
 		host.innerHTML = /* HTML */ `<div class="wb">
+			${alertBox()}
 			<div class="wb-summary">
 				<span><b>${withList}</b> con wishlist</span>
 				<span><b>${chars.size - withList}</b> sin wishlist</span>
@@ -256,6 +362,16 @@ export async function mountWishlistBoard(host, ctx, rows) {
 		</div>`;
 		const out = host.querySelector('[data-out]');
 		const redraw = () => (out.innerHTML = state.view === 'raider' ? raiderView() : itemView());
+		const remindAll = host.querySelector('[data-remind-all]');
+		if (remindAll)
+			remindAll.onclick = () =>
+				remind(
+					remindable().map((c) => c.user_id),
+					remindAll,
+				);
+		host
+			.querySelectorAll('[data-remind]')
+			.forEach((b) => (b.onclick = () => remind([b.dataset.remind], b)));
 		host.querySelectorAll('[data-view]').forEach(
 			(b) =>
 				(b.onclick = () => {

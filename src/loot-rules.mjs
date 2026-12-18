@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { audit, transaction } from './database-core.mjs';
 import { HttpError, text, choice, can } from './domain.mjs';
+import { dmReady, discord, NO_REPLY } from './raid-lineup.mjs';
 
 // Raid rules of 22/11/2026 (Normas de raid): the wishlist opens for a few days at the
 // start of each tier and then only accepts removals; any other change goes through an
@@ -228,9 +229,89 @@ export function excuseAttendance(db, user, id, v) {
 	});
 }
 
-export async function lootRulesApi({ db, user, path, method, url, body, send, requirePermission }) {
+export async function lootRulesApi({
+	db,
+	user,
+	path,
+	method,
+	url,
+	body,
+	send,
+	requirePermission,
+	env = {},
+	transport = fetch,
+}) {
 	const log = (action, target, before, after) =>
 		audit(db, user.id, action, target, { before, after });
+
+	// Panel → Wishlists: a Discord DM from the bot to raiders who have no wishlist yet, with the
+	// link to make it. GET says when each one was last reminded; POST sends to the chosen ones.
+	if (path === '/api/wishlist-reminders') {
+		requirePermission('wishlists.read');
+		if (method === 'GET') {
+			const rows = db
+				.prepare(
+					"SELECT target,MAX(created_at) AS at FROM audit WHERE action='wishlist.reminded' GROUP BY target",
+				)
+				.all();
+			send(200, {
+				ready: dmReady(env),
+				sent: Object.fromEntries(rows.map((r) => [r.target, r.at])),
+			});
+			return true;
+		}
+		if (method === 'POST') {
+			if (!dmReady(env))
+				throw new HttpError(503, 'Los mensajes privados del bot de Discord no están activados.');
+			const v = await body();
+			const ids = [...new Set(Array.isArray(v.userIds) ? v.userIds : [])]
+				.filter((id) => typeof id === 'string' && /^\d{5,25}$/.test(id))
+				.slice(0, 60);
+			if (!ids.length) throw new HttpError(400, 'Elige a quién avisar.');
+			const link = `${env.APP_ORIGIN || 'https://darknessofthefallen.com'}/perfil#wishlist`;
+			const results = [];
+			let stopped = '';
+			for (const id of ids) {
+				const member = db.prepare('SELECT id,display_name FROM users WHERE id=?').get(id);
+				if (stopped || !member) {
+					results.push({ id, ok: false, error: stopped || 'No es un miembro de la web.' });
+					continue;
+				}
+				const content =
+					`Hola, ${member.display_name}. Aún no tienes tu wishlist en la web de Darkness of the Fallen. ` +
+					'Es lo que mira el consejo para decidir a quién va el botín de cada jefe, así que prepárala cuanto antes: ' +
+					`marca lo que quieres de cada jefe (BiS, mejora mayor o menor) y su prioridad.\n${link}` +
+					NO_REPLY;
+				let error = '';
+				try {
+					const channel = await discord(transport, env, '/users/@me/channels', {
+						recipient_id: id,
+					});
+					if (channel.status === 429) stopped = error = 'Límite de Discord: prueba en un minuto.';
+					else if (channel.status !== 200 || !channel.data.id)
+						error = 'No se pudo abrir un mensaje privado con este jugador.';
+					else {
+						const message = await discord(transport, env, `/channels/${channel.data.id}/messages`, {
+							content,
+							allowed_mentions: { parse: [] },
+						});
+						if (message.status === 429) stopped = error = 'Límite de Discord: prueba en un minuto.';
+						else if (message.status !== 200)
+							error =
+								message.data.code === 50007
+									? 'No admite mensajes privados de miembros del servidor.'
+									: `Discord rechazó el mensaje (HTTP ${message.status}).`;
+					}
+				} catch {
+					error = 'Discord no respondió.';
+				}
+				if (!error) log('wishlist.reminded', id, null, { name: member.display_name });
+				results.push({ id, ok: !error, ...(error ? { error } : {}) });
+			}
+			send(200, { results });
+			return true;
+		}
+	}
 
 	if (path === '/api/wishlist-window') {
 		requirePermission('community.read');

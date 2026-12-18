@@ -16175,3 +16175,150 @@ a.gd-card:hover .gd-card-body {
 .wb [data-class='Druida'] {
 	--wb-class: #ff7c0a;
 }
+
+/* Wishlists: item icons (the catalogue's, with the quality border of .loot-icon) */
+.wb-icon {
+	flex: none;
+	width: var(--wb-icon);
+	height: var(--wb-icon);
+	border-width: 1px;
+	border-radius: 6px;
+	box-shadow: 0 2px 6px #0008;
+}
+.wb-icon img {
+	border-radius: 5px;
+}
+.wb-item {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	padding: 4px 0;
+}
+.wb-line {
+	display: grid;
+	gap: 2px;
+	min-width: 0;
+}
+.wb-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+.quality-uncommon .wb-name a {
+	color: #6fdc86;
+}
+.quality-rare .wb-name a {
+	color: #8cc4ff;
+}
+.quality-epic .wb-name a {
+	color: #d6b0ff;
+}
+.quality-legendary .wb-name a {
+	color: #ffb979;
+}
+.is-got .wb-icon img,
+.wb-icard li.is-got .wb-icon img {
+	filter: grayscale(0.85) brightness(0.65);
+}
+.wb-head {
+	flex-wrap: wrap;
+}
+/* The folded card's strip: what the raider still wants, BiS first. */
+.wb-strip {
+	flex-basis: 100%;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	align-items: center;
+	padding-top: 2px;
+}
+.wb-strip > span {
+	position: relative;
+	display: block;
+}
+.wb-strip > .is-bis::after {
+	content: '';
+	position: absolute;
+	top: -3px;
+	right: -3px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #f1c75b;
+	box-shadow: 0 0 0 2px #14100c;
+}
+.wb-more {
+	padding: 0 6px;
+	color: var(--muted, #b9ad97);
+	font-size: 0.82em;
+}
+.wb-icard h4 {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	font-size: 0.95em;
+}
+.wb-icard h4 small {
+	margin-left: auto;
+	white-space: nowrap;
+}
+
+/* Wishlists: raiders without one, and the bot's reminder */
+.wb-alert {
+	margin: 6px 0 18px;
+	padding: 14px 16px;
+	border: 1px solid #d6a85a66;
+	border-left: 4px solid #e0a548;
+	border-radius: 8px;
+	background: linear-gradient(90deg, #e0a5481a, transparent 70%);
+}
+.wb-alert.is-done {
+	border-color: #7fd49a55;
+	border-left-color: #7fd49a;
+	background: #7fd49a12;
+	color: #a6e3b8;
+}
+.wb-alert-head {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: center;
+	justify-content: space-between;
+}
+.wb-alert-head h3 {
+	margin: 0;
+	color: #f0c070;
+}
+.wb-missing {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 12px 0 8px;
+	padding: 0;
+	list-style: none;
+}
+.wb-missing li {
+	display: inline-flex;
+	gap: 8px;
+	align-items: center;
+	padding: 4px 6px 4px 10px;
+	border: 1px solid rgba(201, 162, 90, 0.22);
+	border-radius: 999px;
+	background: rgba(20, 16, 12, 0.7);
+}
+.wb-missing li small {
+	color: var(--muted, #b9ad97);
+	font-size: 0.78em;
+}
+.wb-missing .wb-remind {
+	min-height: 0;
+	margin: 0;
+	padding: 2px 10px;
+	font-size: 0.8em;
+}
+.wb-alert-note {
+	margin: 0;
+	color: var(--muted, #b9ad97);
+	font-size: 0.85em;
+}
