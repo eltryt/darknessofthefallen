@@ -1,0 +1,248 @@
+// Panel → Botín → Historial: what each player took, readable at a glance by the officers.
+// «Por noche» groups the loot by raid night (a night runs past midnight) with one line per
+// item; «Por jugador» shows how much each player already got. Anular/Borrar stay in a small
+// menu so the list reads clean.
+import { wishClass } from './wish-states.js';
+import { loadItemNames, itemLink, itemKey, loadTooltips } from './wowhead.js';
+import { loadRaidCatalog, itemIconUrl } from './raid-catalog.js';
+
+const markIcon = { BiS: '★', 'Mejora mayor': '▲', 'Mejora menor': '△', Offspec: '◇' };
+const fold = (s) =>
+	String(s || '')
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase();
+// A raid night ends around 01:00: anything before 06:00 belongs to the night before.
+const nightKey = (iso) => {
+	const d = new Date(Date.parse(iso) - 6 * 3600000);
+	return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid' }).format(d);
+};
+const nightLabel = (key) =>
+	new Intl.DateTimeFormat('es-ES', {
+		weekday: 'long',
+		day: 'numeric',
+		month: 'long',
+		timeZone: 'UTC',
+	}).format(new Date(key + 'T12:00:00Z'));
+
+export async function mountLootHistory(host, ctx, rows, { onChange }) {
+	const { api, esc, toast, permitted } = ctx;
+	const [ids, catalog, roster] = await Promise.all([
+		loadItemNames(),
+		loadRaidCatalog().catch(() => ({ raids: [] })),
+		api('/api/roster').catch(() => []),
+	]);
+	const info = new Map();
+	for (const raid of catalog.raids)
+		for (const boss of raid.bosses)
+			for (const item of boss.items) info.set(itemKey(item.name), item);
+	const quality = (name) => 'quality-' + (info.get(itemKey(name))?.quality || 'common');
+	const icon = (name, size) =>
+		`<span class="loot-icon wb-icon is-${size}"><img src="${itemIconUrl(info.get(itemKey(name))?.icon)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async"></span>`;
+	// Class colour of the winner: by character id when the API gives it, else by name.
+	const classOf = new Map();
+	for (const c of roster) {
+		classOf.set(c.id, c.class);
+		classOf.set(fold(c.name), c.class);
+	}
+	const winnerClass = (d) =>
+		classOf.get(d.recipientCharacterId) ||
+		classOf.get(fold(String(d.recipientName).split(' ')[0])) ||
+		'';
+	const firstName = (d) => String(d.recipientName || '').split(' ')[0];
+	const canVoid = permitted('loot.manage'),
+		canDelete = permitted('loot.delete');
+
+	const state = { view: 'night', q: '', raid: '' };
+	const raidsIn = [...new Set(rows.map((r) => r.data.raidTitle).filter(Boolean))].sort();
+	const visible = () =>
+		rows.filter((r) => {
+			const d = r.data;
+			if (state.raid && d.raidTitle !== state.raid) return false;
+			if (!state.q) return true;
+			return fold(`${d.item} ${d.recipientName} ${d.boss}`).includes(fold(state.q));
+		});
+
+	const mark = (type) =>
+		type
+			? `<span class="lh-mark ${wishClass(type)}" title="${esc(type)}">${markIcon[type] || '·'} ${esc(type)}</span>`
+			: '<span class="lh-mark is-none">Sin pedir</span>';
+	const menu = (r) =>
+		(canVoid && r.data.status !== 'Anulado') || canDelete
+			? /* HTML */ `<details class="lh-menu">
+					<summary aria-label="Opciones de ${esc(r.data.item)}">⋯</summary>
+					<div>
+						${canVoid && r.data.status !== 'Anulado' ? `<button type="button" class="secondary" data-void="${esc(r.id)}">Anular entrega</button>` : ''}
+						${canDelete ? `<button type="button" class="secondary danger" data-delete-loot="${esc(r.id)}">Borrar del historial</button>` : ''}
+					</div>
+				</details>`
+			: '';
+	const line = (r) => {
+		const d = r.data,
+			note = String(d.notes || '').replace(/^Nota del jugador: /, '');
+		return /* HTML */ `<li
+			class="lh-row ${quality(d.item)} ${d.status === 'Anulado' ? 'is-void' : ''}"
+		>
+			${icon(d.item, 32)}
+			<span class="lh-item">
+				<span class="wb-name">${itemLink(d.item, ids, esc)}</span>
+				<small>${esc(d.boss)}${note ? ` · <i>“${esc(note)}”</i>` : ''}</small>
+			</span>
+			<span class="lh-who" data-class="${esc(winnerClass(d))}">${esc(firstName(d))}</span>
+			${d.status === 'Anulado' ? '<span class="lh-mark is-void">Anulado</span>' : mark(d.requestType)}
+			${menu(r)}
+		</li>`;
+	};
+
+	const nightView = (list) => {
+		const nights = new Map();
+		for (const r of list) {
+			const key = nightKey(r.data.date) + '|' + r.data.raidTitle;
+			if (!nights.has(key)) nights.set(key, []);
+			nights.get(key).push(r);
+		}
+		return [...nights.entries()]
+			.sort((a, b) => (a[0] < b[0] ? 1 : -1))
+			.map(([key, items]) => {
+				const [day, raid] = key.split('|');
+				items.sort((a, b) => (a.data.date < b.data.date ? -1 : 1));
+				return /* HTML */ `<section class="lh-night">
+					<h4>
+						<span>${esc(nightLabel(day))}</span> ${esc(raid)}
+						<small>${items.length} ${items.length === 1 ? 'objeto' : 'objetos'}</small>
+					</h4>
+					<ul>
+						${items.map(line).join('')}
+					</ul>
+				</section>`;
+			})
+			.join('');
+	};
+
+	const playerView = (list) => {
+		const players = new Map();
+		for (const r of list) {
+			if (r.data.status === 'Anulado') continue;
+			const key = fold(r.data.recipientName);
+			if (!players.has(key)) players.set(key, { d: r.data, items: [] });
+			players.get(key).items.push(r);
+		}
+		return /* HTML */ `<div class="lh-players">
+			${[...players.values()]
+				.sort(
+					(a, b) =>
+						b.items.length - a.items.length || firstName(a.d).localeCompare(firstName(b.d), 'es'),
+				)
+				.map(
+					(p) =>
+						/* HTML */ `<article class="lh-player" data-class="${esc(winnerClass(p.d))}">
+							<h4>
+								<span class="lh-who">${esc(firstName(p.d))}</span>
+								<small
+									>${p.items.length} ${p.items.length === 1 ? 'objeto' : 'objetos'} ·
+									${p.items.filter((r) => r.data.requestType === 'BiS').length} BiS</small
+								>
+							</h4>
+							<ul>
+								${p.items
+									.sort((a, b) => (a.data.date < b.data.date ? 1 : -1))
+									.map(
+										(r) =>
+											`<li class="${quality(r.data.item)}">${icon(r.data.item, 22)}<span class="wb-name">${itemLink(r.data.item, ids, esc)}</span>${r.data.requestType ? `<span class="lh-glyph ${wishClass(r.data.requestType)}" title="${esc(r.data.requestType)}">${markIcon[r.data.requestType] || ''}</span>` : ''}</li>`,
+									)
+									.join('')}
+							</ul>
+						</article>`,
+				)
+				.join('')}
+		</div>`;
+	};
+
+	const render = () => {
+		const list = visible();
+		host.innerHTML = /* HTML */ `<div class="lh">
+			<div class="lh-tools">
+				<div class="wb-views" role="group" aria-label="Cómo ver el historial">
+					<button
+						type="button"
+						class="${state.view === 'night' ? '' : 'secondary'}"
+						data-view="night"
+						aria-pressed="${state.view === 'night'}"
+					>
+						Por noche
+					</button>
+					<button
+						type="button"
+						class="${state.view === 'player' ? '' : 'secondary'}"
+						data-view="player"
+						aria-pressed="${state.view === 'player'}"
+					>
+						Por jugador
+					</button>
+				</div>
+				<input
+					type="search"
+					data-q
+					placeholder="Buscar jugador u objeto…"
+					value="${esc(state.q)}"
+					aria-label="Buscar jugador u objeto"
+				/>
+				<select data-raid aria-label="Raid">
+					<option value="">Todas las raids</option>
+					${raidsIn.map((r) => `<option ${r === state.raid ? 'selected' : ''}>${esc(r)}</option>`).join('')}
+				</select>
+			</div>
+			${
+				list.length
+					? state.view === 'night'
+						? nightView(list)
+						: playerView(list)
+					: `<p class="lh-empty">${rows.length ? 'Nada coincide con la búsqueda.' : 'Aún no hay botín repartido. Sube el historial del RC Loot Council o reparte desde arriba.'}</p>`
+			}
+		</div>`;
+		loadTooltips();
+		host
+			.querySelectorAll('[data-view]')
+			.forEach((b) => (b.onclick = () => ((state.view = b.dataset.view), render())));
+		const q = host.querySelector('[data-q]');
+		q.oninput = () => {
+			state.q = q.value;
+			const pos = q.selectionStart;
+			render();
+			const again = host.querySelector('[data-q]');
+			again.focus();
+			again.setSelectionRange(pos, pos);
+		};
+		host.querySelector('[data-raid]').onchange = (e) => ((state.raid = e.target.value), render());
+	};
+	host.onclick = async (e) => {
+		const del = e.target.closest('[data-delete-loot]'),
+			voidButton = e.target.closest('[data-void]'),
+			button = del || voidButton;
+		if (!button || button.disabled) return;
+		try {
+			if (del) {
+				const row = rows.find((r) => r.id === del.dataset.deleteLoot);
+				if (
+					!confirm(
+						`¿Borrar «${row.data.item}» del historial de botín? No se puede deshacer desde el panel. Quedará constancia en Auditoría.`,
+					)
+				)
+					return;
+				button.disabled = true;
+				await api('/api/loot/' + del.dataset.deleteLoot, 'DELETE', {});
+				toast('Entrega borrada');
+			} else {
+				const reason = prompt('¿Por qué se anula? La entrega seguirá en el historial, tachada:');
+				if (reason === null) return;
+				button.disabled = true;
+				await api('/api/loot/' + voidButton.dataset.void + '/void', 'POST', { reason });
+			}
+			await onChange();
+		} catch (error) {
+			button.disabled = false;
+			toast(error.message);
+		}
+	};
+	render();
+}

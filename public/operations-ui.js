@@ -7,6 +7,7 @@ import { mountAttendanceSheet } from './attendance-sheet.js';
 import { mountWishlistAdmin } from './wishlist-rules-ui.js';
 import { mountWishlistBoard } from './wishlist-board.js';
 import { mountLootDistribution } from './loot-distribute.js';
+import { mountLootHistory } from './loot-history.js';
 import { editCharacterRole } from './roster-planner.js';
 const rankLabel = (rank) =>
 	({
@@ -471,9 +472,14 @@ export async function operationTab(tab, el, ctx) {
 		return true;
 	}
 	if (tab === 'loot') {
-		const [rows, itemIds] = await Promise.all([api('/api/loot'), loadItemNames()]);
-		// Officers first see the quick distribution; the history follows. Embedded in the
-		// member profile («Botín»), the section has its own heading.
+		const rows = await api('/api/loot');
+		// Officers first see the quick distribution, then the RC upload and the history.
+		// Embedded in the member profile («Botín»), the section has its own heading.
+		const steps = [
+			'En el juego escribe <code>/rc history</code>.',
+			'Pulsa <b>Exportar</b> y elige <b>CSV</b>.',
+			'Copia todo el texto (Ctrl+A, Ctrl+C) y pégalo aquí.',
+		];
 		el.innerHTML = /* HTML */ `${
 				ctx.embedded
 					? ''
@@ -481,120 +487,65 @@ export async function operationTab(tab, el, ctx) {
 			}
 			<div id="loot-form"></div>
 			${
-				permitted('loot.manage')
-					? /* HTML */ `<details class="rc-import">
-							<summary>Subir el historial del RCLootCouncil</summary>
-							<p>
-								En el juego, abre el historial del RCLootCouncil (<code>/rc history</code>), elige
-								<b>CSV</b> en «Exportar», copia todo el texto y pégalo aquí. Cada entrega pasa al
-								historial de botín y se marca como conseguida en la wishlist de quien se la llevó.
-								Lo que ya se subió no se duplica, así que puedes pegar el historial entero cada vez.
-							</p>
-							<textarea
-								id="rc-text"
-								rows="6"
-								spellcheck="false"
-								placeholder="player,date,time,id,item,…"
-							></textarea>
-							<button type="button" id="rc-send">Subir al historial</button>
+				permitted('loot.import')
+					? /* HTML */ `<section class="rc-import" aria-labelledby="rc-title">
+							<div class="rc-head">
+								<h3 id="rc-title">Subir lo repartido con el RC Loot Council</h3>
+								<p>
+									Se apunta en el historial y se marca como conseguido en la wishlist de cada uno.
+									Lo que ya estaba no se repite: puedes pegar el historial entero.
+								</p>
+							</div>
+							<ol class="rc-steps">
+								${steps.map((s) => `<li>${s}</li>`).join('')}
+							</ol>
+							<div class="rc-paste">
+								<textarea
+									id="rc-text"
+									rows="3"
+									spellcheck="false"
+									placeholder="Pega aquí el texto del RC Loot Council"
+									aria-label="Texto exportado del RC Loot Council"
+								></textarea>
+								<button type="button" id="rc-send">Subir</button>
+							</div>
 							<p id="rc-result" class="rc-result" role="status"></p>
-						</details>`
+						</section>`
 					: ''
 			}
 			${ctx.embedded ? '' : '<h3 class="loot-history-title">Historial de botín</h3>'}
-			<p class="muted">
-				Ganadores, candidatos, método y motivo de cada decisión. Las anulaciones conservan su
-				trazabilidad.
-			</p>
 			<div id="loot-list"></div>`;
-		paginated(
-			el.querySelector('#loot-list'),
-			['Objeto / encuentro', 'Ganador', 'Decisión', 'Consejo', 'Estado'],
-			rows,
-			(r) =>
-				/* HTML */ `<tr>
-					<td>
-						${itemLink(r.data.item, itemIds, esc)}<small class="cell-detail"
-							>${esc(r.data.raidTitle)} · ${esc(r.data.boss)}<br />${esc(dateLabel(r.data.date))}</small
-						>
-					</td>
-					<td>
-						${characterLink(r.data.recipientCharacterId, esc(r.data.recipientName))}
-						<details>
-							<summary>Candidatos</summary>
-							${r.data.candidates.map((c) => esc(c.name)).join(', ')}
-						</details>
-					</td>
-					<td>
-						${esc(r.data.method)}${r.data.requestType ? ' · ' + esc(r.data.requestType) : ''}<small
-							class="cell-detail"
-							>${esc(r.data.reason)}</small
-						>${r.data.notes ? `<details><summary>Notas internas</summary>${esc(r.data.notes)}</details>` : ''}
-					</td>
-					<td>${r.data.council.map((c) => esc(c.name)).join(', ') || 'No aplica'}</td>
-					<td>
-						${esc(r.data.status)}${permitted('loot.delete') ? /* HTML */ `<button type="button" class="secondary danger" data-delete-loot="${esc(r.id)}" aria-label="Borrar ${esc(r.data.item)}">Borrar</button>` : ''}${permitted('loot.manage') && r.data.status !== 'Anulado' ? `<button class="secondary danger" data-void="${esc(r.id)}">Anular</button>` : ''}
-					</td>
-				</tr>`,
-			ctx,
-			[
-				'Aún no hay botín asignado',
-				'Cada reparto que registren los oficiales de botín aparecerá aquí, con su ganador, los candidatos y el motivo.',
-			],
-		);
-		loadTooltips();
+		await mountLootHistory(el.querySelector('#loot-list'), { ...ctx, permitted }, rows, {
+			onChange: refresh,
+		});
 		const rcSend = el.querySelector('#rc-send');
 		if (rcSend)
 			rcSend.onclick = async () => {
 				const textArea = el.querySelector('#rc-text'),
 					out = el.querySelector('#rc-result');
+				out.className = 'rc-result';
 				if (!textArea.value.trim()) return (out.textContent = 'Pega primero el texto exportado.');
 				rcSend.disabled = true;
 				out.textContent = 'Subiendo…';
 				try {
 					const r = await api('/api/loot/rc-import', 'POST', { text: textArea.value });
+					out.className = 'rc-result is-ok';
 					out.textContent =
-						`Nuevas entregas: ${r.imported}. Ya estaban: ${r.repeated}. Wishlists marcadas como conseguidas: ${r.marked}.` +
-						(r.skipped ? ` Desencantado o banco (no se suben): ${r.skipped}.` : '') +
-						(r.unknown.length ? ` Sin personaje en la web: ${r.unknown.join(', ')}.` : '');
+						(r.imported
+							? `✓ ${r.imported} ${r.imported === 1 ? 'entrega nueva' : 'entregas nuevas'} en el historial`
+							: '✓ No había nada nuevo') +
+						(r.repeated ? ` · ${r.repeated} ya estaban` : '') +
+						(r.marked ? ` · ${r.marked} marcadas en las wishlists` : '') +
+						(r.skipped ? ` · ${r.skipped} de desencantar o banco (no se apuntan)` : '') +
+						(r.unknown.length ? ` · Sin personaje en la web: ${r.unknown.join(', ')}` : '');
 					textArea.value = '';
 					if (r.imported) setTimeout(refresh, 2500);
 				} catch (error) {
+					out.className = 'rc-result is-error';
 					out.textContent = error.message;
 				}
 				rcSend.disabled = false;
 			};
-		el.querySelector('#loot-list').onclick = async (e) => {
-			const del = e.target.closest('[data-delete-loot]'),
-				voidButton = e.target.closest('[data-void]'),
-				button = del || voidButton;
-			if (!button || button.disabled) return;
-			try {
-				if (del) {
-					const row = rows.find((r) => r.id === del.dataset.deleteLoot);
-					if (
-						!confirm(
-							`¿Borrar «${row.data.item}» del historial de botín? No se puede deshacer desde el panel. Quedará constancia en Auditoría.`,
-						)
-					)
-						return;
-					button.disabled = true;
-					await api('/api/loot/' + del.dataset.deleteLoot, 'DELETE', {});
-					toast('Reparto borrado');
-				} else {
-					const reason = prompt(
-						'Motivo de anulación. La asignación original seguirá en el historial:',
-					);
-					if (reason === null) return;
-					button.disabled = true;
-					await api('/api/loot/' + voidButton.dataset.void + '/void', 'POST', { reason });
-				}
-				await refresh();
-			} catch (error) {
-				button.disabled = false;
-				toast(error.message);
-			}
-		};
 		if (!permitted('loot.manage')) return true;
 		const [raids, roster, council] = await Promise.all([
 			api('/api/raids'),

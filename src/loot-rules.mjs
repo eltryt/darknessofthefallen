@@ -322,7 +322,7 @@ export async function lootRulesApi({
 	// record (an award already imported, by its RC id, is skipped) and the winner's wishlist
 	// marks the item obtained. Disenchant/bank awards are not handed to a player and are left out.
 	if (path === '/api/loot/rc-import' && method === 'POST') {
-		requirePermission('loot.manage');
+		requirePermission('loot.import');
 		const v = await body();
 		if (typeof v.text !== 'string' || v.text.length > 2_000_000)
 			throw new HttpError(400, 'Pega el texto exportado del RCLootCouncil.');

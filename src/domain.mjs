@@ -37,6 +37,9 @@ export const permissions = {
 	'loot.manage': 'raid_leader',
 	// Panel → Botín → Wishlists, read only: everyone's wishlist, to decide who gets an item.
 	'wishlists.read': 'raid_leader',
+	// Botín → see the loot history and upload the RCLootCouncil export (officers running
+	// their own raids); handing out loot by hand stays with loot.manage.
+	'loot.import': 'raid_leader',
 	'progress.manage': 'raid_leader',
 	'recruitment.manage': 'officer',
 	// Applications only (list, status, notes, notify, delete): split from recruitment.manage
@@ -72,6 +75,7 @@ export const scopedRanks = {
 		'roster.read',
 		'loot.manage',
 		'wishlists.read',
+		'loot.import',
 		'armory.read',
 		'armory.review',
 		'guides.read',
@@ -86,6 +90,7 @@ export const scopedRanks = {
 		'applications.manage',
 		// They read everyone's wishlist (Panel → Botín → Wishlists) to help decide the loot.
 		'wishlists.read',
+		'loot.import',
 		'guides.read',
 		'attendance.manage',
 		'planner.use',

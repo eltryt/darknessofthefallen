@@ -17,7 +17,7 @@ export const panelAreas = [
 		label: 'Botín',
 		icon: '◆',
 		tabs: [
-			['loot.manage', 'loot', 'Repartir botín'],
+			['loot.import', 'loot', 'Repartir botín'],
 			['wishlists.read', 'wishlists', 'Wishlists'],
 			['settings.manage', 'council', 'Consejo de botín'],
 		],
@@ -171,7 +171,7 @@ export async function mountPanelHome(el, { api, esc, me, data }, open) {
 	const quick = [
 		['attendance.manage', 'raids', '⚔', 'Convocatorias'],
 		['attendance.manage', 'attendance', '✓', 'Pasar lista'],
-		['loot.manage', 'loot', '◆', 'Repartir botín'],
+		['loot.import', 'loot', '◆', 'Repartir botín'],
 		['roster.read', 'roster', '☰', 'Roster'],
 		['applications.manage', 'applications', '✉', 'Candidaturas'],
 	]

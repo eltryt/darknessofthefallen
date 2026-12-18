@@ -16148,31 +16148,31 @@ a.gd-card:hover .gd-card-body {
 	font-weight: 600;
 	padding: 8px 0;
 }
-.wb [data-class='Guerrero'] {
+:is(.wb, .lh) [data-class='Guerrero'] {
 	--wb-class: #c69b6d;
 }
-.wb [data-class='Paladín'] {
+:is(.wb, .lh) [data-class='Paladín'] {
 	--wb-class: #f48cba;
 }
-.wb [data-class='Cazador'] {
+:is(.wb, .lh) [data-class='Cazador'] {
 	--wb-class: #aad372;
 }
-.wb [data-class='Pícaro'] {
+:is(.wb, .lh) [data-class='Pícaro'] {
 	--wb-class: #fff468;
 }
-.wb [data-class='Sacerdote'] {
+:is(.wb, .lh) [data-class='Sacerdote'] {
 	--wb-class: #ffffff;
 }
-.wb [data-class='Chamán'] {
+:is(.wb, .lh) [data-class='Chamán'] {
 	--wb-class: #0070dd;
 }
-.wb [data-class='Mago'] {
+:is(.wb, .lh) [data-class='Mago'] {
 	--wb-class: #3fc7eb;
 }
-.wb [data-class='Brujo'] {
+:is(.wb, .lh) [data-class='Brujo'] {
 	--wb-class: #8788ee;
 }
-.wb [data-class='Druida'] {
+:is(.wb, .lh) [data-class='Druida'] {
 	--wb-class: #ff7c0a;
 }
 
@@ -16379,26 +16379,294 @@ a.gd-card:hover .gd-card-body {
 	font-size: 0.78em;
 }
 
-/* Panel → Botín: pasting the RCLootCouncil history */
+/* Panel → Botín: upload of the RC Loot Council history, then the loot history (loot-history.js).
+   Built to be read fast by the officers: one line per item, the winner in their class colour. */
 .rc-import {
-	margin: 18px 0;
-	padding: 12px 16px;
-	border: 1px solid rgba(201, 162, 90, 0.3);
-	border-radius: 8px;
-	background: rgba(20, 16, 12, 0.6);
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+	gap: 10px 24px;
+	margin: 22px 0 28px;
+	padding: 18px 20px;
+	border: 1px solid rgba(201, 162, 90, 0.35);
+	border-radius: 10px;
+	background: linear-gradient(135deg, rgba(224, 165, 72, 0.08), rgba(20, 16, 12, 0.7) 55%);
 }
-.rc-import summary {
-	cursor: pointer;
+.rc-head h3 {
+	margin: 0 0 6px;
 	color: #f0c070;
-	font-weight: 600;
 }
-.rc-import textarea {
-	width: 100%;
-	margin: 8px 0;
+.rc-head p {
+	margin: 0;
+	color: var(--muted, #b9ad97);
+	font-size: 0.9em;
+}
+.rc-steps {
+	display: grid;
+	gap: 6px;
+	margin: 0;
+	padding-left: 1.4em;
+	font-size: 0.92em;
+}
+.rc-steps li::marker {
+	color: #f0c070;
+	font-weight: 700;
+}
+.rc-paste {
+	grid-column: 1 / -1;
+	display: flex;
+	gap: 10px;
+	align-items: stretch;
+}
+.rc-paste textarea {
+	flex: 1;
+	min-height: 3.2em;
+	margin: 0;
 	font-family: ui-monospace, Consolas, monospace;
 	font-size: 0.8em;
 }
+.rc-paste button {
+	min-width: 110px;
+}
 .rc-result {
-	margin: 8px 0 0;
+	grid-column: 1 / -1;
+	margin: 0;
 	color: #cfc4ae;
+}
+.rc-result:empty {
+	display: none;
+}
+.rc-result.is-ok {
+	color: #8fdca5;
+}
+.rc-result.is-error {
+	color: #ff9b8f;
+}
+@media (max-width: 760px) {
+	.rc-import {
+		grid-template-columns: 1fr;
+	}
+	.rc-paste {
+		flex-direction: column;
+	}
+}
+
+.lh-tools {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: center;
+	margin: 8px 0 16px;
+}
+.lh-tools input[type='search'] {
+	flex: 1;
+	min-width: 200px;
+	margin: 0;
+}
+.lh-tools select {
+	width: auto;
+	margin: 0;
+}
+.lh [data-class] .lh-who,
+.lh .lh-who[data-class] {
+	color: var(--wb-class, #e9dfcc);
+	font-weight: 700;
+}
+.lh-night {
+	margin-bottom: 22px;
+}
+.lh-night h4 {
+	display: flex;
+	gap: 10px;
+	align-items: baseline;
+	margin: 0 0 6px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid rgba(201, 162, 90, 0.25);
+	color: #e9dfcc;
+}
+.lh-night h4 span {
+	color: #f0c070;
+	text-transform: capitalize;
+}
+.lh-night h4 small,
+.lh-player h4 small {
+	margin-left: auto;
+	color: var(--muted, #b9ad97);
+	font-weight: 400;
+}
+.lh-night ul,
+.lh-player ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.lh-row {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) 9em 9.5em 2.2em;
+	gap: 12px;
+	align-items: center;
+	padding: 6px 8px;
+	border-radius: 6px;
+}
+.lh-row:nth-child(even) {
+	background: rgba(255, 255, 255, 0.025);
+}
+.lh-row:hover {
+	background: rgba(224, 165, 72, 0.07);
+}
+.lh-item {
+	display: grid;
+	min-width: 0;
+}
+.lh-item .wb-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.lh-item small {
+	overflow: hidden;
+	color: var(--muted, #b9ad97);
+	font-size: 0.8em;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.lh-mark {
+	justify-self: start;
+	padding: 2px 9px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.05);
+	font-size: 0.82em;
+	white-space: nowrap;
+}
+.lh-mark.is-bis {
+	background: rgba(241, 199, 91, 0.14);
+	color: #f1c75b;
+}
+.lh-mark.is-mejora-mayor {
+	background: rgba(143, 194, 255, 0.12);
+	color: #8fc2ff;
+}
+.lh-mark.is-mejora-menor {
+	color: #cfc6b6;
+}
+.lh-mark.is-none {
+	color: var(--muted, #b9ad97);
+}
+.lh-mark.is-void {
+	background: rgba(255, 120, 100, 0.12);
+	color: #ff9b8f;
+}
+.lh-row.is-void .wb-name,
+.lh-row.is-void .lh-who {
+	opacity: 0.55;
+	text-decoration: line-through;
+}
+.lh-menu {
+	position: relative;
+	justify-self: end;
+}
+.lh-menu summary {
+	padding: 0 8px;
+	border-radius: 6px;
+	color: var(--muted, #b9ad97);
+	font-size: 1.2em;
+	line-height: 1.4;
+	list-style: none;
+	cursor: pointer;
+}
+.lh-menu summary::-webkit-details-marker {
+	display: none;
+}
+.lh-menu summary:hover,
+.lh-menu[open] summary {
+	background: rgba(255, 255, 255, 0.08);
+	color: #fff;
+}
+.lh-menu > div {
+	position: absolute;
+	z-index: 5;
+	right: 0;
+	display: grid;
+	gap: 6px;
+	min-width: 190px;
+	padding: 8px;
+	border: 1px solid rgba(201, 162, 90, 0.3);
+	border-radius: 8px;
+	background: #17120d;
+	box-shadow: 0 10px 24px #000a;
+}
+.lh-menu button {
+	margin: 0;
+	font-size: 0.85em;
+}
+.lh-players {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+	gap: 12px;
+}
+.lh-player {
+	padding: 10px 12px;
+	border: 1px solid rgba(201, 162, 90, 0.2);
+	border-left: 3px solid var(--wb-class, #8a7a5c);
+	border-radius: 8px;
+	background: rgba(20, 16, 12, 0.6);
+}
+.lh-player h4 {
+	display: flex;
+	gap: 8px;
+	align-items: baseline;
+	margin: 0 0 8px;
+}
+.lh-player li {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 2px 0;
+	font-size: 0.9em;
+}
+.lh-player li .wb-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.lh-glyph.is-bis {
+	color: #f1c75b;
+}
+.lh-glyph.is-mejora-mayor {
+	color: #8fc2ff;
+}
+.lh-empty {
+	color: var(--muted, #b9ad97);
+}
+@media (max-width: 760px) {
+	.lh-row {
+		grid-template-columns: auto minmax(0, 1fr) 2.2em;
+	}
+	.lh-row .lh-who,
+	.lh-row .lh-mark {
+		grid-column: 2;
+	}
+}
+/* Icon sizes as classes: the site's CSP forbids inline style attributes. */
+.wb-icon.is-22 {
+	--wb-icon: 22px;
+}
+.wb-icon.is-26 {
+	--wb-icon: 26px;
+}
+.wb-icon.is-32 {
+	--wb-icon: 32px;
+}
+.wb-icon.is-34 {
+	--wb-icon: 34px;
+}
+.wb-icon.is-40 {
+	--wb-icon: 40px;
+}
+.lh-night h4 span {
+	text-transform: none;
+}
+.lh-night h4 span::first-letter {
+	text-transform: uppercase;
 }

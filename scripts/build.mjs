@@ -130,6 +130,7 @@ try {
 		'boss-portraits.js',
 		'wishlist-rules-ui.js',
 		'wishlist-board.js',
+		'loot-history.js',
 		'sheet-parts.js',
 		'my-callups.js',
 		'journey-board.js',

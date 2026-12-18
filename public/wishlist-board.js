@@ -31,7 +31,7 @@ export async function mountWishlistBoard(host, ctx, rows) {
 			for (const item of boss.items) info.set(itemKey(item.name), item);
 	const quality = (name) => 'quality-' + (info.get(itemKey(name))?.quality || 'common');
 	const icon = (name, size) =>
-		`<span class="loot-icon wb-icon" style="--wb-icon:${size}px"><img src="${itemIconUrl(info.get(itemKey(name))?.icon)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async"></span>`;
+		`<span class="loot-icon wb-icon is-${size}"><img src="${itemIconUrl(info.get(itemKey(name))?.icon)}" alt="" width="${size}" height="${size}" loading="lazy" decoding="async"></span>`;
 	const byChar = new Map();
 	for (const r of rows.filter((r) => r.data.status !== 'Pasar')) {
 		const list = byChar.get(r.data.characterId) || [];
