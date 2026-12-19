@@ -1033,3 +1033,14 @@ Publicado: `7628b5a`; backend `38652910420`, Pages `38652910475` y validación `
   se suben; marca como conseguido en la wishlist. El reparto manual también lo marca.
 - Primera carga hecha con el historial del líder: 18 entregas, 13 wishlists marcadas.
 - Commits 65ee9e8, 6a92de2, cf75427, e478536; despliegues backend correctos.
+
+## Botín de la wishlist actualizado — 19 de diciembre de 2026
+
+- Catálogo regenerado (`scripts/build-forever-raids.mjs`): 19 objetos nuevos (17 de Umbrinoth,
+  2 de Nythus the Dreambound). Umbrinoth aún sin retrato (sin NPC publicado).
+- 15 objetos de «Últimos jefes (jefe por confirmar)» pasan a Del'lynar, Ravus y Darlissa,
+  Sonya y Umbrinoth; la migración 036 movió las wishlists guardadas (auditado como
+  `wishlist.boss_moved`). Quedan 3 objetos por confirmar, entre ellos Buriza-Do Kyanon.
+- Ojo: una migración nueva va en `src/db.mjs`, `src/cloudflare-worker.mjs` **y** en la lista
+  de `durableDatabase` (`src/cloudflare-database.mjs`).
+- Commits 93fe0f7 y f3c22f6; comprobado en la web.
