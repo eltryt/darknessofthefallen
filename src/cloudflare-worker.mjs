@@ -45,6 +45,7 @@ import raidGuidesSchema from '../migrations/032_raid_guides.sql';
 import raidRoomsSchema from '../migrations/033_raid_rooms.sql';
 import wishlistBossMovesSchema from '../migrations/034_wishlist_boss_moves.sql';
 import dotfsyncSchema from '../migrations/035_dotfsync.sql';
+import barrowBossMovesSchema from '../migrations/036_barrow_boss_moves.sql';
 import { botReady, deliverBotRenders, nextBotRenderAt } from './raid-bot.mjs';
 import { departuresReady, nextDeparturesAt, syncDiscordDepartures } from './discord-departures.mjs';
 import { deliverRouletteDMs, nextRouletteDMAt } from './roulette.mjs';
@@ -102,6 +103,7 @@ export class Guild extends DurableObject {
 			raidRoomsSchema,
 			wishlistBossMovesSchema,
 			dotfsyncSchema,
+			barrowBossMovesSchema,
 		);
 		repairGMRedirectFailures(this.db);
 		this.usage = { since: Date.now(), alarms: 0, total: 0, keys: new Map() };

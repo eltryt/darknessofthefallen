@@ -246,3 +246,36 @@ test('the wishes of Dreamless Sky Epaulets move from Gharalis to Nythus, like th
 		[['w1', 'Nythus the Dreambound']],
 	);
 });
+
+test('the wishes of the last Barrow bosses move from «jefe por confirmar» to their boss', () => {
+	const db = openDatabase(':memory:'),
+		wish = (id, item, boss) =>
+			db
+				.prepare('INSERT INTO wishlists VALUES(?,?,?)')
+				.run(id, 'u1', JSON.stringify({ item, raid: 'Cavernas del Túmulo', boss, priority: 1 }));
+	db.prepare("INSERT INTO users VALUES('u1','Zalgo','raider','2026-12-01')").run();
+	wish('w1', 'Paradox Band', 'Últimos jefes (jefe por confirmar)');
+	wish('w2', 'Demonhide Harness', 'Últimos jefes (jefe por confirmar)');
+	wish('w3', "Hunter's Trophy", 'Últimos jefes (jefe por confirmar)');
+	wish('w4', 'Another Item', 'Últimos jefes (jefe por confirmar)');
+	db.prepare('DELETE FROM schema_migrations WHERE version=36').run();
+	db.exec(
+		readFileSync(new URL('../migrations/036_barrow_boss_moves.sql', import.meta.url), 'utf8'),
+	);
+	const boss = (id) =>
+		JSON.parse(db.prepare('SELECT data FROM wishlists WHERE id=?').get(id).data).boss;
+	assert.equal(boss('w1'), "Del'lynar Songwood");
+	assert.equal(boss('w2'), 'Umbrinoth');
+	assert.equal(boss('w3'), 'Sonya Darkhallow');
+	assert.equal(boss('w4'), 'Últimos jefes (jefe por confirmar)');
+	// Every moved item sits under that boss in the catalogue too.
+	const where = new Map(
+		catalog.raids.flatMap((r) => r.bosses.flatMap((b) => b.items.map((i) => [i.name, b.name]))),
+	);
+	assert.equal(where.get('Paradox Band'), "Del'lynar Songwood");
+	assert.equal(where.get('Demonhide Harness'), 'Umbrinoth');
+	assert.equal(
+		db.prepare("SELECT COUNT(*) n FROM audit WHERE action='wishlist.boss_moved'").get().n,
+		3,
+	);
+});

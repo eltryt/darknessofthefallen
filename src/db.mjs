@@ -184,5 +184,11 @@ export function openDatabase(path = 'data/guild.sqlite') {
 		transaction(db, () =>
 			db.exec(readFileSync(new URL('../migrations/035_dotfsync.sql', import.meta.url), 'utf8')),
 		);
+	if (!db.prepare('SELECT version FROM schema_migrations WHERE version=36').get())
+		transaction(db, () =>
+			db.exec(
+				readFileSync(new URL('../migrations/036_barrow_boss_moves.sql', import.meta.url), 'utf8'),
+			),
+		);
 	return db;
 }
