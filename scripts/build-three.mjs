@@ -1,5 +1,5 @@
 // Builds public/vendor/three-lite.js: only the parts of three.js (MIT, devDependency
-// «three») that the guides' 3D walkthrough uses (public/guide-walk.js), minified with the
+// «three»), and its GLTFLoader, that the guides' 3D walkthrough uses (public/guide-walk.js), minified with the
 // esbuild that comes with wrangler. Run after changing the list or updating three:
 //   node scripts/build-three.mjs
 import { build } from 'esbuild';
@@ -8,6 +8,8 @@ import { readFileSync, mkdirSync } from 'node:fs';
 const names = [
 	'ACESFilmicToneMapping',
 	'AdditiveBlending',
+	'AnimationMixer',
+	'Box3',
 	'BufferAttribute',
 	'BufferGeometry',
 	'CanvasTexture',
@@ -23,6 +25,8 @@ const names = [
 	'Group',
 	'HemisphereLight',
 	'IcosahedronGeometry',
+	'LoopOnce',
+	'LoopRepeat',
 	'MathUtils',
 	'Mesh',
 	'MeshBasicMaterial',
@@ -45,7 +49,9 @@ const { version } = JSON.parse(readFileSync('node_modules/three/package.json', '
 mkdirSync('public/vendor', { recursive: true });
 await build({
 	stdin: {
-		contents: `export { ${names.join(', ')} } from 'three';`,
+		// GLTFLoader: the bosses' animated models (empaquetar-modelo.mjs, uploaded with the guide).
+		contents: `export { ${names.join(', ')} } from 'three';
+export { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';`,
 		resolveDir: process.cwd(),
 		loader: 'js',
 	},

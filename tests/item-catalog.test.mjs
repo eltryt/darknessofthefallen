@@ -93,7 +93,7 @@ test('catalogue files are served and only Blizzard and Wowhead may load from out
 	const csp = securityHeaders('https://x')['Content-Security-Policy'];
 	assert.match(
 		csp,
-		/img-src 'self' data: https:\/\/render\.worldofwarcraft\.com https:\/\/wow\.zamimg\.com;/,
+		/img-src 'self' data: blob: https:\/\/render\.worldofwarcraft\.com https:\/\/wow\.zamimg\.com;/,
 	);
 	assert.match(
 		csp,

@@ -190,5 +190,9 @@ export function openDatabase(path = 'data/guild.sqlite') {
 				readFileSync(new URL('../migrations/036_barrow_boss_moves.sql', import.meta.url), 'utf8'),
 			),
 		);
+	if (!db.prepare('SELECT version FROM schema_migrations WHERE version=37').get())
+		transaction(db, () =>
+			db.exec(readFileSync(new URL('../migrations/037_raid_models.sql', import.meta.url), 'utf8')),
+		);
 	return db;
 }

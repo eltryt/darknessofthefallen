@@ -115,7 +115,10 @@ test('Pages builds complete, repeatable artifacts at both base paths and rejects
 		// Every static ES module import must resolve inside the exported artifact.
 		for (const file of files.filter((file) => file.endsWith('.js'))) {
 			const code = readFileSync(new URL(file, dist), 'utf8');
-			for (const [, specifier] of code.matchAll(/from\s+['"]([^'"]+)['"]/g)) {
+			// Only import/export statements: three.js has «from "srgb-linear"» in a message.
+			for (const [, specifier] of code.matchAll(
+				/\b(?:import|export)\b[^;'"]*?\bfrom\s*['"]([^'"]+)['"]/g,
+			)) {
 				const target = specifier.startsWith(base)
 					? new URL(specifier.slice(base.length), dist)
 					: new URL(specifier, new URL(file, dist));

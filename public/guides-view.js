@@ -238,7 +238,8 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 		play();
 	}
 
-	// The leader's upload: a .json with { guides: [{ guide, audio?, audioLength?, room? }] },
+	// The leader's upload: a .json with
+	// { guides: [{ guide, audio?, audioLength?, room?, models?: { boss: { glb, height, yaw } } }] },
 	// one request per boss so each stays small.
 	function uploadBox() {
 		return `<section class="gd-upload">
@@ -262,12 +263,16 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 				if (!items.length) throw new Error('El archivo no tiene guías.');
 				let done = 0;
 				for (const item of items) {
-					state.textContent = `Subiendo ${item.guide?.name || 'guía'} (${done + 1} de ${items.length})…`;
-					const url = '/api/raid-guides/' + encodeURIComponent(item.guide?.id || '');
-					const { room, ...guide } = item;
-					await api(url, 'PUT', guide);
+					state.textContent = `Subiendo ${item.guide?.name || item.id || 'guía'} (${done + 1} de ${items.length})…`;
+					const url = '/api/raid-guides/' + encodeURIComponent(item.guide?.id || item.id || '');
+					const { room, models, id, ...guide } = item;
+					// An item with only { id, room?, models? } adds them to a guide already up.
+					if (item.guide) await api(url, 'PUT', guide);
 					// The real room goes in its own request: it is almost as big as the audio.
 					if (room) await api(url + '/room', 'PUT', { room });
+					// And each animated model in another.
+					for (const [name, model] of Object.entries(models || {}))
+						await api(url + '/model/' + encodeURIComponent(name), 'PUT', model);
 					done++;
 				}
 				toast(`${done} guías subidas`);
@@ -392,6 +397,16 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 					bodyUrl: body(g.npc),
 					bodyFor: (npc) => (hasBody(npc) ? `/assets/bosses/full/${npc}.webp` : null),
 					bossName: g.name,
+					// The animated models (the boss's, from the game client) and how they stand.
+					models: Object.fromEntries(
+						Object.entries(g.models || {}).map(([name, m]) => [
+							name,
+							{
+								...m,
+								url: `/api/raid-guides/${encodeURIComponent(g.id)}/model/${encodeURIComponent(name)}?v=${encodeURIComponent(m.v || '')}`,
+							},
+						]),
+					),
 					total: Math.max(...g.walk.lines.map((l) => l.end)),
 				});
 			} catch {

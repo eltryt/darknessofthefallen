@@ -14,6 +14,9 @@ import * as THREE from './vendor/three-lite.js';
 // The room is either drawn here (an island with a stone platform) or, when the guide has one,
 // the real boss room extracted from the game client (salas/construir-sala.mjs, uploaded with
 // the guide and fetched from /api/raid-guides/<id>/room): terrain, buildings and props.
+// The boss is its picture standing in the room or, when the guide has one, its animated model
+// from the game client (modelos/empaquetar-modelo.mjs, /api/raid-guides/<id>/model/boss), which
+// walks when it moves, attacks its tank, and casts at each of its cones and bursts.
 
 const ROLE = {
 	tank: { color: '#3d8ee6', name: 'Tanque' },
@@ -288,7 +291,11 @@ export function buildRoom(room, loader) {
 	return { group, heightAt };
 }
 
-export function mountWalk(host, walk, { audio, bodyUrl, bodyFor, bossName, total, room }) {
+export function mountWalk(
+	host,
+	walk,
+	{ audio, bodyUrl, bodyFor, bossName, total, room, models = {} },
+) {
 	const R = walk.arena.radius;
 	host.classList.add('gw');
 	host.innerHTML = `<div class="gw-stage">
@@ -547,6 +554,91 @@ export function mountWalk(host, walk, { audio, bodyUrl, bodyFor, bossName, total
 		return g;
 	}
 	const loader = new THREE.TextureLoader();
+	const gltf = new THREE.GLTFLoader();
+	// The model stands «height» yards tall on its feet, turned «yaw» degrees so that it looks
+	// where the boss's arrow points; once it is in, the picture goes.
+	function loadModel(actor, model, facing) {
+		gltf.load(
+			model.url,
+			({ scene, animations }) => {
+				scene.traverse((o) => {
+					if (o.isMesh) {
+						o.castShadow = true;
+						o.frustumCulled = false;
+						if (o.material) o.material.side = THREE.FrontSide;
+					}
+				});
+				const box = new THREE.Box3().setFromObject(scene);
+				const tall = box.max.y - box.min.y || 1;
+				const k = (model.height || 6) / tall;
+				const holder = new THREE.Group();
+				scene.scale.setScalar(k);
+				scene.position.set(
+					(-(box.min.x + box.max.x) / 2) * k,
+					-box.min.y * k,
+					(-(box.min.z + box.max.z) / 2) * k,
+				);
+				holder.add(scene);
+				// glTF models look towards +z, the boss's arrow towards -z.
+				holder.rotation.y = Math.PI + rad(model.yaw || 0);
+				facing.add(holder);
+				const mixer = new THREE.AnimationMixer(scene);
+				const clips = {};
+				for (const clip of animations) {
+					const action = mixer.clipAction(clip);
+					action.play();
+					action.weight = 0;
+					clips[clip.name] = { action, dur: clip.duration || 1 };
+				}
+				actor.anim = { mixer, clips, last: null };
+				if (actor.sprite) actor.sprite.visible = false;
+				actor.sprite = null;
+				actor.tagY = Math.max(actor.tagY, (model.height || 6) + 1.5);
+			},
+			undefined,
+			() => {},
+		);
+	}
+	// The boss's casts: every cone or burst that comes from it (or is anchored on it).
+	const castsOf = (id) =>
+		walk.fx
+			.filter((f) => (f.kind === 'cone' || f.kind === 'burst') && (f.from === id || f.id === id))
+			.map((f) => ({ at: f.at, clip: f.kind === 'cone' ? 'cast' : 'castOmni' }))
+			.sort((x, y) => x.at - y.at);
+	// Which clip it plays at second t of the walk, and how far into it: a function of t, so
+	// seeking shows the right pose. Paused, it only breathes.
+	function poseModel(a, t, p, now, playing) {
+		const { clips, mixer } = a.anim;
+		const has = (n) => clips[n];
+		let name = 'idle',
+			local = now / 1000;
+		a.casts ??= castsOf(a.id);
+		const cast = [...a.casts]
+			.reverse()
+			.find((c) => c.at <= t && t < c.at + (has(c.clip)?.dur ?? 0));
+		if (!playing && !p.moving) name = 'idle';
+		else if (cast && has(cast.clip)) {
+			name = cast.clip;
+			local = t - cast.at;
+		} else if (p.moving) {
+			name = has('walk') ? 'walk' : 'run';
+			local = t;
+		} else if (has('attack')) {
+			// It swings at its tank every 2.5 s.
+			const k = t % 2.5;
+			if (k < clips.attack.dur) {
+				name = 'attack';
+				local = k;
+			}
+		}
+		if (!has(name)) name = Object.keys(clips)[0];
+		for (const [n, c] of Object.entries(clips)) c.action.weight = n === name ? 1 : 0;
+		const c = clips[name];
+		c.action.time =
+			name === 'cast' || name === 'castOmni' ? Math.min(local, c.dur - 0.01) : local % c.dur;
+		mixer.update(0);
+	}
+	const bossCount = walk.actors.filter((a) => a.kind === 'boss').length;
 	const actors = walk.actors.map((a) => {
 		const group = new THREE.Group();
 		const actor = { ...a, group, moves: [], role: a.kind };
@@ -599,6 +691,9 @@ export function mountWalk(host, walk, { audio, bodyUrl, bodyFor, bossName, total
 				group.add(sprite);
 				actor.sprite = sprite;
 			} else group.add(bossShape(a.shape));
+			// Its animated model: named by the actor, or «boss» when the fight has only one.
+			const model = models[a.model || (bossCount === 1 ? 'boss' : '')];
+			if (model?.url) loadModel(actor, model, facing);
 			actor.tag = label('is-boss', a.name || bossName);
 			actor.tagY = 12;
 		} else if (a.kind === 'add') {
@@ -835,12 +930,22 @@ export function mountWalk(host, walk, { audio, bodyUrl, bodyFor, bossName, total
 			const p = where(a, t);
 			const born = clamp((t - (a.from ?? -10)) / 0.5);
 			a.group.scale.setScalar(0.2 + 0.8 * ease(born));
-			const hop = p.moving && !reduced ? Math.abs(Math.sin(now / 110)) * 0.35 : 0;
+			const hop = p.moving && !reduced && !a.anim ? Math.abs(Math.sin(now / 110)) * 0.35 : 0;
 			a.group.position.set(p.x, fl(p.x, p.y) + hop, p.y);
 			a.now = p;
 			// The sign on each token reads upright from wherever the camera is.
 			if (a.disc) a.disc.rotation.y = Math.PI / 2 + viewYaw;
-			if (a.facing) a.facing.rotation.y = -rad((a.face ?? -90) + 90);
+			if (a.facing) {
+				// Walking, it looks where it goes; standing, where the guide turns it.
+				let face = a.face ?? -90;
+				if (p.moving && a.anim) {
+					const q = where(a, t - 0.2);
+					if (Math.hypot(p.x - q.x, p.y - q.y) > 0.01)
+						face = (Math.atan2(p.y - q.y, p.x - q.x) * 180) / Math.PI;
+				}
+				a.facing.rotation.y = -rad(face + 90);
+			}
+			if (a.anim) poseModel(a, t, p, now, clock.playing);
 			// The boss is a standee that always faces the camera, standing on its feet.
 			if (a.sprite) a.sprite.quaternion.copy(camera.quaternion);
 			if (a.tag) {

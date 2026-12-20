@@ -295,8 +295,10 @@ export function securityHeaders(origin) {
 		'X-Content-Type-Options': 'nosniff',
 		'X-Robots-Tag': 'noindex, nofollow',
 		'Referrer-Policy': 'no-referrer',
+		// blob: (img and connect): the textures inside the guides' boss models, which three.js
+		// reads from the page's own memory.
 		'Content-Security-Policy':
-			"default-src 'self'; script-src 'self' https://www.googletagmanager.com https://wow.zamimg.com; style-src 'self' https://wow.zamimg.com; img-src 'self' data: https://render.worldofwarcraft.com https://wow.zamimg.com; connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com https://nether.wowhead.com; frame-src https://wowforevermap.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+			"default-src 'self'; script-src 'self' https://www.googletagmanager.com https://wow.zamimg.com; style-src 'self' https://wow.zamimg.com; img-src 'self' data: blob: https://render.worldofwarcraft.com https://wow.zamimg.com; connect-src 'self' blob: https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com https://nether.wowhead.com; frame-src https://wowforevermap.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
 		'Cache-Control': 'no-store',
 		'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 		'Cross-Origin-Opener-Policy': 'same-origin',

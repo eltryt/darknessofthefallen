@@ -318,3 +318,40 @@ test('raid guides: the real room of a walkthrough is its own upload, read after 
 		await f.close();
 	}
 });
+
+test('the boss model is a .glb the leader uploads with its guide and raiders download', async () => {
+	const f = await fixture();
+	// The smallest valid header: «glTF», version 2, the file's length.
+	const header = Buffer.alloc(12);
+	header.write('glTF', 0, 'latin1');
+	header.writeUInt32LE(2, 4);
+	header.writeUInt32LE(12, 8);
+	const glb = header.toString('base64');
+	try {
+		const path = '/api/raid-guides/jefe-de-prueba/model/boss';
+		assert.equal((await f.request(path, 'leader', 'PUT', { glb })).status, 404);
+		await f.request('/api/raid-guides/jefe-de-prueba', 'leader', 'PUT', { guide: sample() });
+		let guide = (await (await f.request('/api/raid-guides/jefe-de-prueba', 'raider')).json()).guide;
+		assert.deepEqual(guide.models, {});
+		assert.equal((await f.request(path, 'officer', 'PUT', { glb })).status, 403);
+		const notGlb = Buffer.from('no es un modelo').toString('base64');
+		assert.equal((await f.request(path, 'leader', 'PUT', { glb: notGlb })).status, 400);
+		assert.equal((await f.request(path, 'leader', 'PUT', { glb, height: 99 })).status, 400);
+		assert.equal((await f.request(path, 'leader', 'PUT', { glb, height: 9, yaw: 15 })).status, 200);
+		guide = (await (await f.request('/api/raid-guides/jefe-de-prueba', 'raider')).json()).guide;
+		assert.equal(guide.models.boss.height, 9);
+		assert.equal(guide.models.boss.yaw, 15);
+		assert.ok(guide.models.boss.v);
+		assert.equal((await f.request(path)).status, 401);
+		assert.equal((await f.request(path, 'member')).status, 403);
+		const res = await f.request(path, 'raider');
+		assert.equal(res.headers.get('content-type'), 'model/gltf-binary');
+		assert.deepEqual(Buffer.from(await res.arrayBuffer()), header);
+		assert.equal(
+			(await f.request('/api/raid-guides/jefe-de-prueba/model/otro', 'raider')).status,
+			404,
+		);
+	} finally {
+		await f.close();
+	}
+});

@@ -22,6 +22,25 @@ export const MAX_UPLOAD_BYTES = 2_600_000;
 const MAX_GUIDE_CHARS = 120_000;
 // A walkthrough's real room (salas/construir-sala.mjs): its own row, under the 2 MB a row holds.
 export const MAX_ROOM_CHARS = 1_900_000;
+// An animated model (empaquetar-modelo.mjs): a .glb, in base64 in its own row.
+export const MAX_MODEL_BYTES = 1_300_000;
+const MODEL_NAME = /^[a-z0-9-]{1,32}$/;
+
+// { glb (base64), height (yards the model stands), yaw (degrees to face south) }.
+export function validateModel(value) {
+	const bad = () => {
+		throw new HttpError(400, 'El modelo no tiene el formato esperado.');
+	};
+	if (typeof value?.glb !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(value.glb)) bad();
+	const bytes = Buffer.from(value.glb, 'base64');
+	if (bytes.length > MAX_MODEL_BYTES) throw new HttpError(413, 'El modelo pesa demasiado.');
+	if (bytes.subarray(0, 4).toString('latin1') !== 'glTF' || bytes.readUInt32LE(4) !== 2) bad();
+	const height = value.height ?? 6;
+	const yaw = value.yaw ?? 0;
+	if (!Number.isFinite(height) || height < 0.5 || height > 40) bad();
+	if (!Number.isFinite(yaw) || yaw < -360 || yaw > 360) bad();
+	return { data: bytes.toString('base64'), meta: { height, yaw } };
+}
 const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const WEBP = /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/;
 
@@ -307,9 +326,28 @@ export function decodeAudio(base64) {
 // GET /api/raid-guides, GET /api/raid-guides/<id>, GET /api/raid-guides/<id>/audio and,
 // for the leader, PUT /api/raid-guides/<id> with { guide, audio?, audioLength? }.
 export async function raidGuidesApi({ db, path, method, user, send, sendBinary, upload }) {
-	const m = /^\/api\/raid-guides(?:\/([a-z0-9-]+))?(\/audio|\/room)?$/.exec(path);
+	const m = /^\/api\/raid-guides(?:\/([a-z0-9-]+))?(\/audio|\/room|\/model\/([a-z0-9-]+))?$/.exec(
+		path,
+	);
 	if (!m) return false;
 	if (!user) throw new HttpError(401, 'Entra con Discord para ver las guías.');
+	if (m[3] && !MODEL_NAME.test(m[3])) throw new HttpError(404, 'Modelo no encontrado.');
+	if (method === 'PUT' && m[1] && m[3]) {
+		if (!can(user, 'guides.manage')) throw new HttpError(403, 'Solo el líder sube las guías.');
+		if (!db.prepare('SELECT 1 FROM raid_guides WHERE id=?').get(m[1]))
+			throw new HttpError(404, 'Sube antes la guía de este jefe.');
+		const { data, meta } = validateModel(await upload());
+		const old = db.prepare('SELECT 1 FROM raid_models WHERE guide_id=? AND name=?').get(m[1], m[3]);
+		db.prepare(
+			`INSERT INTO raid_models(guide_id, name, data, meta, updated_by, updated_at)
+			VALUES(?,?,?,?,?,?)
+			ON CONFLICT(guide_id, name) DO UPDATE SET data=excluded.data, meta=excluded.meta,
+				updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
+		).run(m[1], m[3], data, JSON.stringify(meta), user.id, new Date().toISOString());
+		audit(db, user.id, old ? 'guide.model.update' : 'guide.model.create', m[1], { name: m[3] });
+		send(200, { ok: true, id: m[1], name: m[3] });
+		return true;
+	}
 	if (method === 'PUT' && m[1] && m[2] === '/room') {
 		if (!can(user, 'guides.manage')) throw new HttpError(403, 'Solo el líder sube las guías.');
 		if (!db.prepare('SELECT 1 FROM raid_guides WHERE id=?').get(m[1]))
@@ -368,6 +406,14 @@ export async function raidGuidesApi({ db, path, method, user, send, sendBinary, 
 		send(200, { raids: guideIndex(db), canManage: can(user, 'guides.manage') });
 		return true;
 	}
+	if (m[3]) {
+		const row = db
+			.prepare('SELECT data FROM raid_models WHERE guide_id=? AND name=?')
+			.get(m[1], m[3]);
+		if (!row) throw new HttpError(404, 'Modelo no encontrado.');
+		sendBinary(Buffer.from(row.data, 'base64'), 'model/gltf-binary');
+		return true;
+	}
 	if (m[2] === '/room') {
 		const row = db.prepare('SELECT data FROM raid_rooms WHERE id=?').get(m[1]);
 		if (!row) throw new HttpError(404, 'Esta guía no tiene sala.');
@@ -388,6 +434,13 @@ export async function raidGuidesApi({ db, path, method, user, send, sendBinary, 
 	const guide = {
 		...parse(row),
 		room: Boolean(db.prepare('SELECT 1 FROM raid_rooms WHERE id=?').get(m[1])),
+		models: Object.fromEntries(
+			db
+				.prepare('SELECT name, meta, updated_at FROM raid_models WHERE guide_id=? ORDER BY name')
+				.all(m[1])
+				// v: the browser keeps a model a day, so a new upload needs a new address.
+				.map((r) => [r.name, { ...JSON.parse(r.meta), v: r.updated_at }]),
+		),
 	};
 	const raid = guideIndex(db).find((r) => r.id === guide.raid);
 	send(200, {
