@@ -241,7 +241,7 @@ export function buildRoom(room, loader) {
 	);
 	groundMesh.receiveShadow = true;
 	group.add(groundMesh);
-	const maps = room.tex.map(texture);
+	const maps = room.tex.map((src) => texture(src));
 	for (const m of room.meshes) {
 		const g = new THREE.BufferGeometry();
 		g.setAttribute('position', new THREE.BufferAttribute(scaled(m.p, 100), 3));
@@ -701,7 +701,12 @@ export function mountWalk(
 				});
 				group.add(sprite);
 				actor.sprite = sprite;
-			} else group.add(bossShape(a.shape));
+			} else {
+				// With no picture, a shape that its model replaces once loaded.
+				const shape = bossShape(a.shape);
+				group.add(shape);
+				actor.placeholder = shape;
+			}
 			// Its animated model: the one named by the actor, the one named after it
 			// («Broodweaver Arrax» → broodweaver-arrax) or «boss» when the fight has only one.
 			const model =
@@ -968,11 +973,12 @@ export function mountWalk(
 			if (a.facing) {
 				// Walking, it looks where it goes; standing, where the guide turns it.
 				let face = a.face ?? -90;
-				// An add the guide does not turn looks at the nearest player.
-				if (a.kind === 'add' && a.face == null) {
+				// One the guide does not turn looks at the nearest player: a boss, at its tank.
+				if (a.face == null) {
 					let best = Infinity;
 					for (const b of actors) {
-						if (!ROLE[b.kind]) continue;
+						if (a.kind === 'boss' ? b.kind !== 'tank' : !ROLE[b.kind]) continue;
+						if ((b.from ?? -1) > t || t >= (b.until ?? Infinity)) continue;
 						const q = where(b, t);
 						const d = Math.hypot(q.x - p.x, q.y - p.y);
 						if (d < best && d > 0.1) {
