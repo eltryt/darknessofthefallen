@@ -197,6 +197,16 @@ function tokenTexture(kind) {
 	});
 }
 
+// The name a boss's model is uploaded under: «Broodweaver Arrax» → broodweaver-arrax.
+export const modelName = (name = '') =>
+	name
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f']/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-|-$/g, '')
+		.slice(0, 32);
+
 // The real room: decode its quantized meshes into three.js geometry and a height lookup, so
 // the raid stands on the terrain instead of a flat floor.
 const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
@@ -554,7 +564,7 @@ export function mountWalk(
 		return g;
 	}
 	const loader = new THREE.TextureLoader();
-	const gltf = new THREE.GLTFLoader();
+	const gltf = new THREE.GLTFLoader().setMeshoptDecoder(THREE.MeshoptDecoder);
 	// The model stands «height» yards tall on its feet, turned «yaw» degrees so that it looks
 	// where the boss's arrow points; once it is in, the picture goes.
 	function loadModel(actor, model, facing) {
@@ -691,8 +701,12 @@ export function mountWalk(
 				group.add(sprite);
 				actor.sprite = sprite;
 			} else group.add(bossShape(a.shape));
-			// Its animated model: named by the actor, or «boss» when the fight has only one.
-			const model = models[a.model || (bossCount === 1 ? 'boss' : '')];
+			// Its animated model: the one named by the actor, the one named after it
+			// («Broodweaver Arrax» → broodweaver-arrax) or «boss» when the fight has only one.
+			const model =
+				models[a.model] ||
+				models[modelName(a.name)] ||
+				(bossCount === 1 ? models.boss : undefined);
 			if (model?.url) loadModel(actor, model, facing);
 			actor.tag = label('is-boss', a.name || bossName);
 			actor.tagY = 12;

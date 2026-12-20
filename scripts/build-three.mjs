@@ -49,9 +49,11 @@ const { version } = JSON.parse(readFileSync('node_modules/three/package.json', '
 mkdirSync('public/vendor', { recursive: true });
 await build({
 	stdin: {
-		// GLTFLoader: the bosses' animated models (empaquetar-modelo.mjs, uploaded with the guide).
+		// GLTFLoader: the bosses' animated models (empaquetar-modelo.mjs, uploaded with the guide),
+		// whose geometry and keyframes come meshopt-compressed.
 		contents: `export { ${names.join(', ')} } from 'three';
-export { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';`,
+export { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+export { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';`,
 		resolveDir: process.cwd(),
 		loader: 'js',
 	},

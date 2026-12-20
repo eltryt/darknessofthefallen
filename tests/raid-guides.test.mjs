@@ -355,3 +355,14 @@ test('the boss model is a .glb the leader uploads with its guide and raiders dow
 		await f.close();
 	}
 });
+
+test('raid guides: each boss of a fight finds its model by its name', async () => {
+	globalThis.matchMedia ??= () => ({ matches: false });
+	const { modelName } = await import('../public/guide-walk.js');
+	assert.equal(modelName('Broodweaver Arrax'), 'broodweaver-arrax');
+	assert.equal(modelName("Del'lynar"), 'dellynar');
+	assert.equal(modelName('Avatar of Vengeance'), 'avatar-of-vengeance');
+	assert.equal(modelName(), '');
+	// The name it gives is one the server takes for a model.
+	assert.match(modelName('The Wild King'), /^[a-z0-9-]{1,32}$/);
+});

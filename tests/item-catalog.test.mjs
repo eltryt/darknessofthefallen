@@ -97,7 +97,7 @@ test('catalogue files are served and only Blizzard and Wowhead may load from out
 	);
 	assert.match(
 		csp,
-		/script-src 'self' https:\/\/www\.googletagmanager\.com https:\/\/wow\.zamimg\.com;/,
+		/script-src 'self' 'wasm-unsafe-eval' https:\/\/www\.googletagmanager\.com https:\/\/wow\.zamimg\.com;/,
 	);
 	assert.match(csp, /connect-src [^;]* https:\/\/nether\.wowhead\.com;/);
 	assert.equal(
