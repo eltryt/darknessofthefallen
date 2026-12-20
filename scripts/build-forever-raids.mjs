@@ -297,7 +297,12 @@ async function main() {
 			console.log(`  ${raid.name} · ${UNPLACED}: ${items.length} objetos`);
 		}
 		// Progress order, unknown bosses after them and trash last.
-		const rank = (b) => (b.name === TRASH ? 1e4 : b.name === UNPLACED ? 9e3 : (raid.order || []).indexOf(b.name) + 1 || 1e3);
+		const rank = (b) =>
+			b.name === TRASH
+				? 1e4
+				: b.name === UNPLACED
+					? 9e3
+					: (raid.order || []).indexOf(b.name) + 1 || 1e3;
 		bosses.sort((a, b) => rank(a) - rank(b));
 		raids.push({ id: raid.id, name: raid.name, size: raid.size, bosses });
 	}

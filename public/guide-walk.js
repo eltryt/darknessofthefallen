@@ -710,9 +710,7 @@ export function mountWalk(
 			// Its animated model: the one named by the actor, the one named after it
 			// («Broodweaver Arrax» → broodweaver-arrax) or «boss» when the fight has only one.
 			const model =
-				models[a.model] ||
-				models[modelName(a.name)] ||
-				(bossCount === 1 ? models.boss : undefined);
+				models[a.model] || models[modelName(a.name)] || (bossCount === 1 ? models.boss : undefined);
 			if (model?.url) loadModel(actor, model, facing);
 			actor.tag = label('is-boss', a.name || bossName);
 			actor.tagY = 12;
