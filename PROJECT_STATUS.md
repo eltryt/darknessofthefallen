@@ -1065,3 +1065,4 @@ Publicado: `7628b5a`; backend `38652910420`, Pages `38652910475` y validación `
   Sylvestris, Anara, Minderel, Stillwind, Del'lynar y el Consejo de las Espinas.
 - Commit 3eebd2c; desplegado y comprobado en la web. Pendiente: salas reales de las guías
   que aún usan la arena genérica.
+- 2026-12-20 · Salas reales de todas las guías 3D (fuera del repo, subidas desde /guias). Cada arena se localizó comparando su geometría con la de wowfguides (85-100 % de coincidencia): Hyjal sobre el terreno de los ADT (las anteriores estaban desviadas 35-85 m; Council y Nythus están en la cámara bajo el Árbol del Mundo, WMO 19601), Cavernas del Túmulo dentro del WMO 20443 con sus 1.198 objetos, Onyxia en kl_onyxiaslair_b y Wild King en el WMO 19721. Bandalar, Gharalis y Kathris se quedan como estaban. Scripts nuevos en salas/: juntar-wmo.mjs (WMO + objetos a un OBJ) y gltf-a-obj.mjs.
