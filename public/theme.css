@@ -14802,6 +14802,8 @@ a.gd-card:hover .gd-card-body {
 .gd-ability {
 	--k: var(--gd-gold);
 	display: grid;
+	min-width: 0;
+	overflow-wrap: anywhere;
 	align-content: start;
 	gap: 14px;
 	padding: 22px 24px;
@@ -14827,7 +14829,11 @@ a.gd-card:hover .gd-card-body {
 .gd-ability header {
 	display: flex;
 	align-items: center;
-	gap: 14px;
+	gap: 10px 14px;
+}
+.gd-ability header > div {
+	flex: 1 1 auto;
+	min-width: 0;
 }
 .gd-ability-ico {
 	display: grid;
@@ -14854,13 +14860,18 @@ a.gd-card:hover .gd-card-body {
 	line-height: 1.15;
 }
 .gd-timing {
+	flex: 0 1 auto;
+	align-self: start;
+	max-width: 46%;
 	margin-left: auto;
 	padding: 4px 10px;
 	border: 1px solid #ffffff24;
 	color: #d8d0c4;
 	font-size: 12px;
 	font-weight: 600;
-	white-space: nowrap;
+	line-height: 1.35;
+	text-align: right;
+	overflow-wrap: normal;
 }
 .gd-ability > p {
 	margin: 0;
@@ -15663,29 +15674,40 @@ a.gd-card:hover .gd-card-body {
 	}
 }
 
-/* Guías: recorrido en 3D (public/guide-walk.js) */
+/* Guías: recorrido en 3D (public/guide-walk.js), como un reproductor de vídeo: la escena con
+   sus controles debajo y, al lado, los pasos con su hora y el guion del paso que suena. */
 .gw {
 	display: grid;
-	gap: 10px;
+	grid-template-columns: minmax(0, 1fr) 310px;
+	overflow: hidden;
+	border: 1px solid var(--gd-line);
+	border-radius: 18px;
+	background: #0d1016;
+	box-shadow: 0 24px 60px #000a;
+}
+.gw-main {
+	display: grid;
+	min-width: 0;
 }
 .gw-stage {
 	position: relative;
 	overflow: hidden;
-	aspect-ratio: 16 / 9;
+	aspect-ratio: 16 / 10;
 	min-height: 340px;
 	max-height: 78vh;
-	border: 1px solid var(--gd-line);
-	border-radius: 18px;
 	background: #0b121b;
-	box-shadow: 0 24px 60px #000a;
 }
 .gw:fullscreen {
-	align-content: center;
-	padding: 12px;
-	background: #05080c;
+	grid-template-rows: 100%;
+	border: 0;
+	border-radius: 0;
+}
+.gw:fullscreen .gw-main {
+	grid-template-rows: minmax(0, 1fr) auto;
 }
 .gw:fullscreen .gw-stage {
-	max-height: calc(100vh - 140px);
+	aspect-ratio: auto;
+	max-height: none;
 }
 .gw-canvas {
 	display: block;
@@ -15778,7 +15800,7 @@ a.gd-card:hover .gd-card-body {
 	position: absolute;
 	bottom: 16px;
 	left: 50%;
-	width: min(84%, 920px);
+	width: min(88%, 860px);
 	max-width: none;
 	margin: 0;
 	transform: translateX(-50%);
@@ -15786,7 +15808,7 @@ a.gd-card:hover .gd-card-body {
 	border-radius: 12px;
 	background: #0b0b0de0;
 	color: var(--gd-ink);
-	font-size: clamp(14px, 1.6vw, 18px);
+	font-size: clamp(14px, 1.5vw, 17px);
 	line-height: 1.45;
 	text-align: center;
 	text-wrap: balance;
@@ -15807,7 +15829,7 @@ a.gd-card:hover .gd-card-body {
 	display: none;
 }
 .gw-cover img {
-	height: clamp(120px, 34vh, 280px);
+	height: clamp(120px, 32vh, 260px);
 	filter: drop-shadow(0 12px 24px #000c);
 }
 .gw-cover strong {
@@ -15838,69 +15860,246 @@ a.gd-card:hover .gd-card-body {
 	height: 18px;
 	fill: currentColor;
 }
+.gw .gw-summary {
+	padding: 6px 12px;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--gd-ink);
+	font-weight: 600;
+	text-decoration: underline;
+	text-decoration-color: #ffffff40;
+	text-underline-offset: 4px;
+}
+.gw .gw-summary:hover {
+	text-decoration-color: var(--gd-gold);
+}
+
+/* The site's buttons draw an inner frame and glow on hover; the player's do not. */
+.gw button::before {
+	content: none;
+}
+.gw button:not(.gw-start):hover {
+	box-shadow: none;
+	transform: none;
+}
+
+/* The control bar. */
 .gw-bar {
 	display: flex;
-	gap: 12px;
+	gap: 4px;
 	align-items: center;
+	padding: 8px 12px;
+	border-top: 1px solid var(--gd-line);
+	background: #111319;
 }
-.gw .gw-toggle,
-.gw .gw-full {
+.gw .gw-btn {
 	display: grid;
 	flex: none;
 	place-items: center;
-	width: 44px;
-	height: 44px;
+	width: 40px;
+	height: 40px;
 	padding: 0;
-	border: 1px solid var(--gd-line);
-	border-radius: 50%;
-	background: #15151a;
+	border: 0;
+	border-radius: 10px;
+	background: none;
 	box-shadow: none;
-	color: var(--gd-gold);
+	color: var(--gd-ink);
 }
-.gw .gw-toggle svg,
-.gw .gw-full svg {
-	width: 18px;
-	height: 18px;
+.gw .gw-btn:hover {
+	background: #ffffff12;
+}
+.gw .gw-btn svg {
+	width: 20px;
+	height: 20px;
 	fill: currentColor;
 	stroke: currentColor;
-	stroke-width: 2.4;
+	stroke-width: 2;
 	stroke-linecap: round;
+	stroke-linejoin: round;
 }
-.gw .gw-full svg {
+.gw .gw-btn.is-flat svg {
 	fill: none;
 }
-.gw-seek {
+.gw .gw-toggle {
+	width: 46px;
+	height: 46px;
+	background: var(--gd-gold);
+	color: #17120a;
+}
+.gw .gw-toggle:hover {
+	background: #e6c582;
+}
+.gw .gw-btn[aria-pressed='false'] {
+	color: var(--gd-dim);
+	opacity: 0.6;
+}
+.gw .gw-rate {
+	width: auto;
+	min-width: 44px;
+	padding: 0 8px;
+	font-size: 14px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+.gw-track {
+	position: relative;
 	flex: 1;
-	accent-color: var(--gd-gold);
+	min-width: 80px;
+	height: 32px;
+	margin: 0 8px;
+}
+.gw-segs {
+	position: absolute;
+	top: 50%;
+	right: 0;
+	left: 0;
+	display: flex;
+	gap: 3px;
+	height: 6px;
+	transform: translateY(-50%);
+	pointer-events: none;
+}
+.gw-segs i {
+	overflow: hidden;
+	border-radius: 2px;
+	background: #ffffff24;
+}
+.gw-segs b {
+	display: block;
+	height: 100%;
+	background: var(--gd-gold);
+	transform: scaleX(0);
+	transform-origin: left;
+}
+.gw-track:hover .gw-segs {
+	height: 8px;
+}
+.gw .gw-seek {
+	position: absolute;
+	inset: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	background: none;
+	cursor: pointer;
+	-webkit-appearance: none;
+	appearance: none;
+}
+.gw .gw-seek::-webkit-slider-runnable-track {
+	height: 100%;
+	background: none;
+}
+.gw .gw-seek::-moz-range-track {
+	background: none;
+}
+.gw .gw-seek::-webkit-slider-thumb {
+	width: 14px;
+	height: 14px;
+	margin-top: 9px;
+	border: 2px solid #111319;
+	border-radius: 50%;
+	background: var(--gd-ink);
+	-webkit-appearance: none;
+	appearance: none;
+}
+.gw .gw-seek::-moz-range-thumb {
+	width: 12px;
+	height: 12px;
+	border: 2px solid #111319;
+	border-radius: 50%;
+	background: var(--gd-ink);
+}
+.gw .gw-seek:focus-visible {
+	outline: 2px solid var(--gd-gold);
+	outline-offset: 2px;
+	border-radius: 6px;
 }
 .gw-time {
 	flex: none;
+	margin-right: 6px;
 	color: var(--gd-dim);
-	font-size: 13px;
+	font-size: 14px;
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.gw-time b {
+	color: var(--gd-ink);
+	font-weight: 700;
+}
+.gw-vol {
+	display: flex;
+	flex: none;
+	align-items: center;
+}
+.gw-vol[hidden] {
+	display: none;
+}
+.gw .gw-volume {
+	width: 80px;
+	accent-color: var(--gd-gold);
+}
+
+/* The steps, beside the scene: as tall as the player, with their own scroll. */
+.gw-side {
+	display: flex;
+	flex-direction: column;
+	height: 0;
+	min-height: 100%;
+	border-left: 1px solid var(--gd-line);
+	background: #111319;
+}
+.gw-side header {
+	display: grid;
+	gap: 4px;
+	padding: 16px 18px 12px;
+	border-bottom: 1px solid var(--gd-line);
+}
+.gw-side header strong {
+	color: var(--gd-ink);
+	font-family: var(--gd-display);
+	font-size: 20px;
+}
+.gw-side header small {
+	color: var(--gd-dim);
+	font-size: 12.5px;
+	line-height: 1.4;
 }
 .gw-steps {
-	display: flex;
-	gap: 8px;
+	flex: 1;
+	min-height: 0;
 	margin: 0;
-	padding: 0 0 4px;
-	overflow-x: auto;
+	padding: 6px;
+	overflow-y: auto;
 	list-style: none;
 	scrollbar-width: thin;
+	scrollbar-color: #ffffff30 transparent;
 }
-.gw-steps button {
-	display: flex;
-	gap: 8px;
+.gw .gw-steps > li > button {
+	position: relative;
+	display: grid;
+	grid-template-columns: 26px minmax(0, 1fr) auto;
+	gap: 10px;
 	align-items: center;
-	min-height: 40px;
-	padding: 6px 14px 6px 6px;
-	border: 1px solid var(--gd-line);
-	border-radius: 999px;
-	background: #15151a;
+	width: 100%;
+	min-height: 46px;
+	padding: 8px 12px 8px 8px;
+	overflow: hidden;
+	border: 0;
+	border-radius: 10px;
+	background: none;
 	box-shadow: none;
 	color: var(--gd-dim);
 	font-weight: 600;
-	white-space: nowrap;
+	text-align: left;
+}
+.gw .gw-steps > li > button:hover {
+	background: #ffffff0d;
+	color: var(--gd-ink);
 }
 .gw-steps button small {
 	display: grid;
@@ -15911,17 +16110,86 @@ a.gd-card:hover .gd-card-body {
 	background: #ffffff12;
 	font-size: 12px;
 }
+.gw-steps button span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.gw-steps button time {
+	color: var(--gd-dim);
+	font-size: 13px;
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+}
 .gw-steps button.is-done {
 	color: #cfc7bb;
 }
-.gw-steps button[aria-current='step'] {
-	border-color: var(--gd-gold);
-	background: #2a2116;
+.gw-steps button.is-done small {
+	background: #d9b56f33;
+	color: var(--gd-gold);
+}
+.gw .gw-steps button[aria-current='step'] {
+	background: #231d14;
 	color: var(--gd-ink);
 }
 .gw-steps button[aria-current='step'] small {
 	background: var(--gd-gold);
 	color: #17120a;
+}
+.gw-prog {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	height: 2px;
+	background: var(--gd-gold);
+	transform: scaleX(var(--p, 0));
+	transform-origin: left;
+	opacity: 0;
+}
+[aria-current='step'] > .gw-prog {
+	opacity: 1;
+}
+.gw-script {
+	display: grid;
+	gap: 2px;
+	margin: 4px 0 10px;
+	padding: 0 8px 0 44px;
+	list-style: none;
+}
+.gw-script[hidden] {
+	display: none;
+}
+.gw .gw-script button {
+	position: relative;
+	width: 100%;
+	padding: 5px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	box-shadow: none;
+	color: var(--gd-dim);
+	font-size: 13.5px;
+	font-weight: 400;
+	line-height: 1.45;
+	text-align: left;
+}
+.gw .gw-script button:hover {
+	background: #ffffff0a;
+	color: var(--gd-ink);
+}
+.gw .gw-script button.is-now {
+	color: var(--gd-ink);
+}
+.gw-script button.is-now::before {
+	position: absolute;
+	top: 9px;
+	left: -10px;
+	width: 5px;
+	height: 5px;
+	border-radius: 1px;
+	background: var(--gd-gold);
+	content: '';
 }
 .gd-flat {
 	margin-top: 18px;
@@ -15936,6 +16204,21 @@ a.gd-card:hover .gd-card-body {
 .gd-flat[open] > summary {
 	margin-bottom: 12px;
 }
+@media (max-width: 980px) {
+	.gw {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.gw-side {
+		height: auto;
+		max-height: 380px;
+		min-height: 0;
+		border-top: 1px solid var(--gd-line);
+		border-left: 0;
+	}
+	.gw:fullscreen .gw-side {
+		display: none;
+	}
+}
 @media (max-width: 700px) {
 	.gw-stage {
 		aspect-ratio: 4 / 5;
@@ -15949,6 +16232,44 @@ a.gd-card:hover .gd-card-body {
 	.gw-head {
 		top: 10px;
 		left: 10px;
+	}
+	.gw-bar {
+		flex-wrap: wrap;
+		gap: 2px;
+		padding: 6px 8px;
+	}
+	.gw-track {
+		order: -1;
+		flex-basis: 100%;
+		margin: 0 4px;
+	}
+	.gw-time {
+		margin: 0 auto 0 6px;
+		font-size: 13px;
+	}
+	/* On a phone the volume is the phone's: no volume control, and smaller buttons, one row. */
+	.gw-vol {
+		display: none;
+	}
+	.gw .gw-btn {
+		width: 36px;
+		height: 36px;
+	}
+	.gw .gw-toggle {
+		width: 42px;
+		height: 42px;
+	}
+	.gw .gw-rate {
+		min-width: 40px;
+		padding: 0 4px;
+	}
+	.gw-side header small {
+		display: none;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.gw-steps {
+		scroll-behavior: auto;
 	}
 }
 

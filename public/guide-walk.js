@@ -301,6 +301,8 @@ export function buildRoom(room, loader) {
 	return { group, heightAt };
 }
 
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
 export function mountWalk(
 	host,
 	walk,
@@ -308,7 +310,23 @@ export function mountWalk(
 ) {
 	const R = walk.arena.radius;
 	host.classList.add('gw');
-	host.innerHTML = `<div class="gw-stage">
+	// A video player: the scene with its controls under it and, beside it, the steps (each
+	// with its time; the current one opens to its script, sentence by sentence).
+	const stepEnd = (i) => walk.steps[i + 1]?.at ?? total;
+	const svg = (d, cls = '') =>
+		`<svg viewBox="0 0 24 24" aria-hidden="true"${cls ? ` class="${cls}"` : ''}><path d="${d}"/></svg>`;
+	const ICON = {
+		play: 'M8 5v14l11-7z',
+		pause: 'M8 5v14M16 5v14',
+		prev: 'M6 5v14M19 5 9 12l10 7z',
+		next: 'M18 5v14M5 5l10 7-10 7z',
+		cc: 'M3 6h18v12H3zM10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3',
+		vol: 'M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11',
+		mute: 'M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6',
+		full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+	};
+	host.innerHTML = `<div class="gw-main">
+	<div class="gw-stage">
 		<canvas class="gw-canvas" aria-hidden="true"></canvas>
 		<div class="gw-labels" aria-hidden="true"></div>
 		<div class="gw-head" hidden><small></small><strong></strong></div>
@@ -316,24 +334,56 @@ export function mountWalk(
 		<div class="gw-cover">
 			<img alt="" decoding="async">
 			<strong></strong>
-			<button type="button" class="gw-start" data-walk-play><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Ver el recorrido</button>
+			<button type="button" class="gw-start" data-walk-play>${svg(ICON.play)}Ver el recorrido</button>
+			<button type="button" class="gw-summary" data-walk-step="${walk.steps.length - 1}">Ver el resumen</button>
 			<small>${walk.steps.length} pasos · ${Math.round(total / 60)} min · con voz</small>
 		</div>
 	</div>
 	<div class="gw-bar">
-		<button type="button" class="gw-toggle" data-walk-play aria-label="Reproducir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
-		<input type="range" class="gw-seek" min="0" max="${Math.ceil(total * 10)}" value="0" aria-label="Momento del recorrido">
-		<span class="gw-time">0:00</span>
-		<button type="button" class="gw-full" aria-label="Pantalla completa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+		<button type="button" class="gw-btn" data-walk-prev aria-label="Paso anterior" title="Paso anterior (←)">${svg(ICON.prev)}</button>
+		<button type="button" class="gw-btn gw-toggle" data-walk-play aria-label="Reproducir" title="Reproducir (espacio)">${svg(ICON.play)}</button>
+		<button type="button" class="gw-btn" data-walk-next aria-label="Paso siguiente" title="Paso siguiente (→)">${svg(ICON.next)}</button>
+		<div class="gw-track">
+			<div class="gw-segs" aria-hidden="true">${walk.steps.map(() => '<i><b></b></i>').join('')}</div>
+			<input type="range" class="gw-seek" min="0" max="${Math.ceil(total * 10)}" value="0" aria-label="Momento del recorrido">
+		</div>
+		<span class="gw-time"><b>0:00</b> / ${fmtTime(total)}</span>
+		<button type="button" class="gw-btn is-flat" data-walk-cc aria-pressed="true" aria-label="Subtítulos" title="Subtítulos (C)">${svg(ICON.cc)}</button>
+		<button type="button" class="gw-btn is-flat gw-rate" data-walk-rate aria-label="Velocidad" title="Velocidad">1×</button>
+		<span class="gw-vol">
+			<button type="button" class="gw-btn is-flat" data-walk-mute aria-label="Silenciar" title="Silenciar (M)">${svg(ICON.vol)}</button>
+			<input type="range" class="gw-volume" min="0" max="100" value="100" aria-label="Volumen">
+		</span>
+		<button type="button" class="gw-btn is-flat gw-full" aria-label="Pantalla completa" title="Pantalla completa (F)">${svg(ICON.full)}</button>
 	</div>
+</div>
+<aside class="gw-side" aria-label="Pasos">
+	<header><strong>Pasos</strong><small>Pulsa un paso para saltar a él. Las flechas pasan de paso y el espacio pausa.</small></header>
 	<ol class="gw-steps">${walk.steps
 		.map(
 			(s, i) =>
-				`<li><button type="button" data-walk-step="${i}"><small>${i + 1}</small><span></span></button></li>`,
+				`<li><button type="button" data-walk-step="${i}"><small>${i + 1}</small><span></span><time>${fmtTime(s.at)}</time><i class="gw-prog" aria-hidden="true"></i></button><ol class="gw-script" hidden></ol></li>`,
 		)
-		.join('')}</ol>`;
+		.join('')}</ol>
+</aside>`;
+	// Each step's piece of the timeline, as long as the step (set here: the CSP blocks inline styles).
+	host.querySelectorAll('.gw-segs i').forEach((el, i) => {
+		el.style.flex = `${Math.max(0.5, stepEnd(i) - walk.steps[i].at)} 1 0`;
+	});
 	walk.steps.forEach((s, i) => {
-		host.querySelector(`[data-walk-step="${i}"] span`).textContent = s.title;
+		host.querySelector(`.gw-steps [data-walk-step="${i}"] span`).textContent = s.title;
+		// Its script: the sentences the voice says during this step; one click goes there.
+		const script = host.querySelectorAll('.gw-script')[i];
+		walk.lines.forEach((l, n) => {
+			if (l.at < s.at - 0.05 || l.at >= stepEnd(i) - 0.05) return;
+			const li = document.createElement('li');
+			const b = document.createElement('button');
+			b.type = 'button';
+			b.dataset.walkLine = String(n);
+			b.textContent = l.text;
+			li.append(b);
+			script.append(li);
+		});
 	});
 	host.querySelector('.gw-cover img').src = bodyUrl;
 	host.querySelector('.gw-cover strong').textContent = bossName;
@@ -1084,10 +1134,11 @@ export function mountWalk(
 		}
 	}
 
-	// The clock: the audio when there is one; otherwise a timer.
+	// The clock: the audio when there is one; otherwise a timer (at the chosen speed).
 	let fake = 0,
 		fakeStart = 0,
-		fakePlaying = false;
+		fakePlaying = false,
+		rate = 1;
 	const clock = audio
 		? {
 				get t() {
@@ -1105,7 +1156,7 @@ export function mountWalk(
 		: {
 				get t() {
 					return fakePlaying
-						? Math.min(total, fake + (performance.now() - fakeStart) / 1000)
+						? Math.min(total, fake + ((performance.now() - fakeStart) / 1000) * rate)
 						: fake;
 				},
 				set t(v) {
@@ -1130,20 +1181,44 @@ export function mountWalk(
 	let shownStep = -2,
 		shownLine = -2,
 		started = false;
-	const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+	const stepButtons = [...host.querySelectorAll('.gw-steps [data-walk-step]')],
+		scripts = [...host.querySelectorAll('.gw-script')],
+		segs = [...host.querySelectorAll('.gw-segs b')],
+		timeNow = timeOut.querySelector('b'),
+		stepList = host.querySelector('.gw-steps');
+	// What the viewer chose (subtitles, speed, volume) stays for the next guide.
+	const saved = (k, d) => {
+		try {
+			return localStorage.getItem('guide-walk-' + k) ?? d;
+		} catch {
+			return d;
+		}
+	};
+	const save = (k, v) => {
+		try {
+			localStorage.setItem('guide-walk-' + k, String(v));
+		} catch {
+			/* private mode: just this time */
+		}
+	};
+	let captions = saved('cc', '1') === '1';
 	function paint() {
 		const playing = clock.playing;
 		host.classList.toggle('is-playing', playing);
 		host.querySelectorAll('.gw-toggle').forEach((b) => {
 			b.setAttribute('aria-label', playing ? 'Pausa' : 'Reproducir');
-			b.querySelector('path').setAttribute('d', playing ? 'M8 5v14M16 5v14' : 'M8 5v14l11-7z');
+			b.querySelector('path').setAttribute('d', playing ? ICON.pause : ICON.play);
 		});
 	}
-	function hud(t) {
+	const stepAt = (t) => {
 		let step = -1;
 		walk.steps.forEach((s, i) => {
 			if (s.at <= t + 0.05) step = i;
 		});
+		return step;
+	};
+	function hud(t) {
+		const step = stepAt(t);
 		if (step !== shownStep) {
 			shownStep = step;
 			head.hidden = step < 0 || !started;
@@ -1151,19 +1226,36 @@ export function mountWalk(
 				head.querySelector('small').textContent = `Paso ${step + 1} de ${walk.steps.length}`;
 				head.querySelector('strong').textContent = walk.steps[step].title;
 			}
-			host.querySelectorAll('[data-walk-step]').forEach((b, i) => {
+			stepButtons.forEach((b, i) => {
 				b.setAttribute('aria-current', i === step ? 'step' : 'false');
 				b.classList.toggle('is-done', i < step);
+				scripts[i].hidden = i !== Math.max(0, step);
 			});
+			// Keep the current step in sight inside the list, without moving the page.
+			const li = stepButtons[Math.max(0, step)]?.parentElement;
+			if (li && started)
+				stepList.scrollTo({
+					top: li.offsetTop - stepList.offsetTop - 8,
+					behavior: 'smooth',
+				});
 		}
 		const line = walk.lines.findIndex((l) => l.at <= t && t < l.end);
 		if (line !== shownLine) {
 			shownLine = line;
-			sub.hidden = line < 0 || !started;
+			sub.hidden = line < 0 || !started || !captions;
 			if (line >= 0) sub.textContent = walk.lines[line].text;
+			host.querySelectorAll('[data-walk-line]').forEach((b) => {
+				b.classList.toggle('is-now', Number(b.dataset.walkLine) === line);
+			});
 		}
+		// How far each step has gone, on the timeline and in the list.
+		walk.steps.forEach((s, i) => {
+			const p = Math.min(1, Math.max(0, (t - s.at) / (stepEnd(i) - s.at || 1)));
+			segs[i].style.transform = `scaleX(${p})`;
+			stepButtons[i].style.setProperty('--p', String(p));
+		});
 		if (document.activeElement !== seek) seek.value = String(Math.round(t * 10));
-		timeOut.textContent = `${fmt(t)} / ${fmt(total)}`;
+		timeNow.textContent = fmtTime(t);
 	}
 	function start() {
 		started = true;
@@ -1171,32 +1263,132 @@ export function mountWalk(
 		labelLayer.hidden = false;
 		shownStep = shownLine = -2;
 	}
-	host.querySelectorAll('[data-walk-play]').forEach((b) => {
-		b.onclick = () => {
-			start();
-			if (clock.playing) clock.pause();
-			else {
-				if (clock.t >= total - 0.2) clock.t = 0;
-				clock.play();
-			}
-		};
-	});
+	function toggle() {
+		start();
+		if (clock.playing) clock.pause();
+		else {
+			if (clock.t >= total - 0.2) clock.t = 0;
+			clock.play();
+		}
+	}
+	// Choosing a step in the list plays it; the arrows and the buttons keep it paused if it was.
+	function goStep(i, play = true) {
+		const wasStarted = started;
+		start();
+		const n = Math.max(0, Math.min(walk.steps.length - 1, i));
+		clock.t = walk.steps[n].at + 0.05;
+		if (!clock.playing && (play || !wasStarted)) clock.play();
+	}
+	// Back: to the start of this step, or to the one before if it has just begun.
+	const prevStep = () => {
+		const t = clock.t,
+			i = stepAt(t);
+		goStep(i > 0 && t - walk.steps[i].at < 2 ? i - 1 : i, false);
+	};
+	const nextStep = () => goStep(stepAt(clock.t) + 1, false);
+	host.querySelectorAll('[data-walk-play]').forEach((b) => (b.onclick = toggle));
+	host.querySelector('[data-walk-prev]').onclick = prevStep;
+	host.querySelector('[data-walk-next]').onclick = nextStep;
 	seek.oninput = () => {
 		start();
 		clock.t = Number(seek.value) / 10;
 	};
 	host.querySelectorAll('[data-walk-step]').forEach((b) => {
 		b.onclick = () => {
-			start();
-			clock.t = walk.steps[Number(b.dataset.walkStep)].at + 0.05;
-			if (!clock.playing) clock.play();
+			goStep(Number(b.dataset.walkStep));
 			stage.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 		};
 	});
-	host.querySelector('.gw-full').onclick = () => {
+	host.querySelectorAll('[data-walk-line]').forEach((b) => {
+		b.onclick = () => {
+			start();
+			clock.t = walk.lines[Number(b.dataset.walkLine)].at + 0.05;
+			if (!clock.playing) clock.play();
+		};
+	});
+	// Subtitles on or off.
+	const ccButton = host.querySelector('[data-walk-cc]');
+	const setCaptions = (on) => {
+		captions = on;
+		save('cc', on ? 1 : 0);
+		ccButton.setAttribute('aria-pressed', String(on));
+		shownLine = -2;
+	};
+	ccButton.onclick = () => setCaptions(!captions);
+	setCaptions(captions);
+	// Speed: 1×, 1.25×, 1.5×, 2×, 0.75×, and round again.
+	const RATES = [1, 1.25, 1.5, 2, 0.75];
+	const rateButton = host.querySelector('[data-walk-rate]');
+	const setRate = (r) => {
+		const t = clock.t;
+		rate = RATES.includes(r) ? r : 1;
+		if (audio) {
+			audio.playbackRate = rate;
+			audio.preservesPitch = true;
+		} else clock.t = t;
+		rateButton.textContent = `${rate}×`.replace('.', ',');
+		save('rate', rate);
+	};
+	rateButton.onclick = () => setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length]);
+	setRate(Number(saved('rate', 1)));
+	// Volume and mute (only with a voice).
+	const vol = host.querySelector('.gw-volume'),
+		muteButton = host.querySelector('[data-walk-mute]');
+	const paintVolume = () => {
+		const off = !audio || audio.muted || audio.volume === 0;
+		muteButton.setAttribute('aria-label', off ? 'Activar el sonido' : 'Silenciar');
+		muteButton.querySelector('path').setAttribute('d', off ? ICON.mute : ICON.vol);
+		vol.value = String(Math.round((audio && !audio.muted ? audio.volume : 0) * 100));
+		vol.style.setProperty('--v', `${vol.value}%`);
+	};
+	if (audio) {
+		audio.volume = Math.min(1, Math.max(0, Number(saved('volume', 1)) || 0));
+		audio.muted = saved('muted', '0') === '1';
+		vol.oninput = () => {
+			audio.volume = Number(vol.value) / 100;
+			audio.muted = audio.volume === 0;
+			save('volume', audio.volume);
+			save('muted', audio.muted ? 1 : 0);
+		};
+		muteButton.onclick = () => {
+			audio.muted = !audio.muted;
+			if (!audio.muted && audio.volume === 0) audio.volume = 0.6;
+			save('muted', audio.muted ? 1 : 0);
+			save('volume', audio.volume);
+		};
+		audio.addEventListener('volumechange', paintVolume);
+	} else host.querySelector('.gw-vol').hidden = true;
+	paintVolume();
+	const fullscreen = () => {
 		if (document.fullscreenElement) document.exitFullscreen();
 		else host.requestFullscreen?.();
 	};
+	host.querySelector('.gw-full').onclick = fullscreen;
+	// The keyboard, like a video player, while the walkthrough is on screen: space pauses,
+	// the arrows move between steps, M mutes, C subtitles, F full screen.
+	const onKey = (e) => {
+		if (!host.isConnected) return document.removeEventListener('keydown', onKey);
+		if (e.ctrlKey || e.metaKey || e.altKey || !visible) return;
+		const el = e.target;
+		if (el instanceof HTMLElement && el.closest('input, textarea, select, [contenteditable]'))
+			if (!(el === seek && (e.key === ' ' || e.key === 'k'))) return;
+		if (
+			el instanceof HTMLElement &&
+			el.closest('button, a') &&
+			(e.key === ' ' || e.key === 'Enter')
+		)
+			if (!host.contains(el)) return;
+		const k = e.key.toLowerCase();
+		if (k === ' ' || k === 'k') toggle();
+		else if (k === 'arrowright') nextStep();
+		else if (k === 'arrowleft') prevStep();
+		else if (k === 'm' && audio) muteButton.click();
+		else if (k === 'c') setCaptions(!captions);
+		else if (k === 'f') fullscreen();
+		else return;
+		e.preventDefault();
+	};
+	document.addEventListener('keydown', onKey);
 	if (audio) {
 		audio.addEventListener('play', paint);
 		audio.addEventListener('pause', paint);
@@ -1245,6 +1437,7 @@ export function mountWalk(
 			paintRole();
 		},
 		destroy() {
+			document.removeEventListener('keydown', onKey);
 			cancelAnimationFrame(raf);
 			sizer.disconnect();
 			seen.disconnect();
