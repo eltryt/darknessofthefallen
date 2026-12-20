@@ -165,6 +165,12 @@ function validateWalk(w) {
 			...optional(a, 'name', (v) => text(v, where, 40)),
 			...optional(a, 'npc', (v) => num(v, where, 1, 99999999)),
 			...optional(a, 'shape', (v) => (WALK_SHAPES.includes(v) ? v : fail(where))),
+			// Its animated model, when it is not the one named after it; and an add that walks
+			// out instead of dying when it goes.
+			...optional(a, 'model', (v) =>
+				typeof v === 'string' && /^[a-z0-9-]{1,40}$/.test(v) ? v : fail(where),
+			),
+			...optional(a, 'leaves', (v) => (v === true ? v : fail(where))),
 			...optional(a, 'from', time),
 			...optional(a, 'until', time),
 		};

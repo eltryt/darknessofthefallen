@@ -602,6 +602,7 @@ export function mountWalk(
 				}
 				actor.anim = { mixer, clips, last: null };
 				if (actor.sprite) actor.sprite.visible = false;
+				if (actor.placeholder) actor.placeholder.visible = false;
 				actor.sprite = null;
 				actor.tagY = Math.max(actor.tagY, (model.height || 6) + 1.5);
 			},
@@ -741,7 +742,19 @@ export function mountWalk(
 			);
 			base.rotation.x = -Math.PI / 2;
 			base.position.y = 0.04;
-			group.add(body, head, base);
+			// Its animated model, as for the boss: the one it names or the one named after it
+			// («Lair Guard» → lair-guard). The shape stands in until it arrives.
+			const model = models[a.model] || models[modelName(a.name)];
+			if (model?.url) {
+				const shape = new THREE.Group();
+				shape.add(body, head);
+				const facing = new THREE.Group();
+				group.add(shape, facing, base);
+				actor.placeholder = shape;
+				actor.facing = facing;
+				loadModel(actor, model, facing);
+				actor.tagY = 3;
+			} else group.add(body, head, base);
 		} else {
 			const disc = new THREE.Mesh(
 				new THREE.CylinderGeometry(1.15, 1.15, 0.45, 32),
@@ -935,7 +948,10 @@ export function mountWalk(
 	function draw(t, now) {
 		placeCamera(t, now);
 		for (const a of actors) {
-			const alive = (a.from ?? -1) <= t && t < (a.until ?? Infinity);
+			// An add with a model dies where it stood instead of vanishing (unless it «leaves»).
+			const death = a.kind === 'add' && !a.leaves ? a.anim?.clips.death : null;
+			const dying = death && a.until != null && t >= a.until && t < a.until + death.dur + 0.6;
+			const alive = dying || ((a.from ?? -1) <= t && t < (a.until ?? Infinity));
 			a.group.visible = alive;
 			if (!alive) {
 				if (a.tag) a.tag.on = false;
@@ -952,6 +968,19 @@ export function mountWalk(
 			if (a.facing) {
 				// Walking, it looks where it goes; standing, where the guide turns it.
 				let face = a.face ?? -90;
+				// An add the guide does not turn looks at the nearest player.
+				if (a.kind === 'add' && a.face == null) {
+					let best = Infinity;
+					for (const b of actors) {
+						if (!ROLE[b.kind]) continue;
+						const q = where(b, t);
+						const d = Math.hypot(q.x - p.x, q.y - p.y);
+						if (d < best && d > 0.1) {
+							best = d;
+							face = (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI;
+						}
+					}
+				}
 				if (p.moving && a.anim) {
 					const q = where(a, t - 0.2);
 					if (Math.hypot(p.x - q.x, p.y - q.y) > 0.01)
@@ -959,7 +988,11 @@ export function mountWalk(
 				}
 				a.facing.rotation.y = -rad(face + 90);
 			}
-			if (a.anim) poseModel(a, t, p, now, clock.playing);
+			if (dying) {
+				for (const [n, c] of Object.entries(a.anim.clips)) c.action.weight = n === 'death' ? 1 : 0;
+				death.action.time = Math.min(t - a.until, death.dur - 0.01);
+				a.anim.mixer.update(0);
+			} else if (a.anim) poseModel(a, t, p, now, clock.playing);
 			// The boss is a standee that always faces the camera, standing on its feet.
 			if (a.sprite) a.sprite.quaternion.copy(camera.quaternion);
 			if (a.tag) {
