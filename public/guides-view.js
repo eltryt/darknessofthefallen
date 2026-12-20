@@ -301,6 +301,13 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 						`<div class="${cls} gd-r-${r}" data-role="${r}"><h4>${icon(r)}${roleLabels[r]}</h4><ul>${roles[r].map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>`,
 				)
 				.join('');
+		// «Rayo envolvente (Shrouding Bolt)»: the Spanish name as the title, the in-game name under it.
+		const abilityTitle = (name) => {
+			const m = /^(.+?) \(([^()]+)\)$/.exec(name);
+			return m
+				? `<h3>${esc(m[1])}<span class="gd-ability-en" lang="en">${esc(m[2])}</span></h3>`
+				: `<h3>${esc(name)}</h3>`;
+		};
 		const listen = g.audio ? `Escúchala${g.audioLength ? ` en ${esc(g.audioLength)}` : ''}` : '';
 		root.innerHTML = `<article class="gd gd-guide">
 			<header class="gd-banner gd-art-${esc(g.raid)}">
@@ -356,7 +363,7 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 							(a, i) => `<article class="gd-ability gd-k-${esc(a.kind || 'raid')}">
 						<header>
 							<span class="gd-ability-ico">${icon(a.kind || 'raid')}</span>
-							<div><small>${esc(kindLabels[a.kind] || kindLabels.raid)}</small><h3>${esc(a.name)}</h3></div>
+							<div><small>${esc(kindLabels[a.kind] || kindLabels.raid)}</small>${abilityTitle(a.name)}</div>
 							${a.timing ? `<span class="gd-timing">${esc(a.timing)}</span>` : ''}
 						</header>
 						<p>${esc(a.text)}</p>
