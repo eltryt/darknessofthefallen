@@ -1055,3 +1055,13 @@ Publicado: `7628b5a`; backend `38652910420`, Pages `38652910475` y validación `
 - En el recorrido el modelo camina al moverse, golpea al tanque, lanza en conos/explosiones y
   mira hacia donde va. Pendiente: canalizar Putrefaction (8 s) y modelos de adds.
 - Commit df06a5e; desplegado y comprobado en la web.
+- Todos los jefes con modelo propio (18 modelos, 300–950 KB): exportados por número de
+  archivo en la pestaña Models de wow.export, empaquetados con meshopt (la CSP admite
+  `'wasm-unsafe-eval'` para el decodificador). Lista guía → modelo y altura en
+  `modelos/jefes.json`; subidos con `subir-jefes-1..3.json`.
+- En combates de varios jefes cada uno busca su modelo por su nombre
+  (`modelName`: «Broodweaver Arrax» → `broodweaver-arrax`).
+- Sin modelo (personajes humanoides, wow.export no los exporta como criatura): Vaelorian,
+  Sylvestris, Anara, Minderel, Stillwind, Del'lynar y el Consejo de las Espinas.
+- Commit 3eebd2c; desplegado y comprobado en la web. Pendiente: salas reales de las guías
+  que aún usan la arena genérica.
