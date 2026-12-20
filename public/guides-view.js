@@ -98,10 +98,14 @@ export function createGuidesView({ $, api, esc, toast, me }) {
 			const fromCatalog = (catalog?.raids?.find((r) => r.id === raid.id)?.bosses || []).filter(
 				(b) => b.name !== 'Bichos de la banda',
 			);
+			// By name, or by NPC when the guide spells it another way («Ravus y Darlissa»).
 			const byName = new Map(raid.bosses.map((b) => [b.name, b]));
-			const list = fromCatalog.map((b) => byName.get(b.name) || { ...b, soon: true });
-			const listed = new Set(fromCatalog.map((b) => b.name));
-			return [...list, ...raid.bosses.filter((b) => !listed.has(b.name))];
+			const byNpc = new Map(raid.bosses.filter((b) => b.npc).map((b) => [b.npc, b]));
+			const list = fromCatalog.map(
+				(b) => byName.get(b.name) || (b.npc && byNpc.get(b.npc)) || { ...b, soon: true },
+			);
+			const listed = new Set(list.filter((b) => !b.soon));
+			return [...list, ...raid.bosses.filter((b) => !listed.has(b))];
 		};
 		const total = raids.reduce((n, r) => n + r.bosses.length, 0),
 			withAudio = raids.reduce((n, r) => n + r.bosses.filter((b) => b.audio).length, 0);
