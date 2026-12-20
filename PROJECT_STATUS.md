@@ -1044,3 +1044,14 @@ Publicado: `7628b5a`; backend `38652910420`, Pages `38652910475` y validación `
 - Ojo: una migración nueva va en `src/db.mjs`, `src/cloudflare-worker.mjs` **y** en la lista
   de `durableDatabase` (`src/cloudflare-database.mjs`).
 - Commits 93fe0f7 y f3c22f6; comprobado en la web.
+
+## Guías 3D: jefes con su modelo animado — 20 de diciembre de 2026
+
+- Prueba con Ancient of Decay: modelo `creature/ancientofwar` (piel diseased) exportado con
+  wow.export en **glTF con «Export animations»** (en GLB no exporta animaciones) y empaquetado
+  con `modelos/empaquetar-modelo.mjs` de la carpeta privada (8 animaciones, 447 KB).
+- Migración 037 `raid_models`; `PUT/GET /api/raid-guides/<id>/model/<nombre>`; «Subir guías»
+  acepta elementos `{ id, models }` sin guía. La CSP permite `blob:` (texturas del modelo).
+- En el recorrido el modelo camina al moverse, golpea al tanque, lanza en conos/explosiones y
+  mira hacia donde va. Pendiente: canalizar Putrefaction (8 s) y modelos de adds.
+- Commit df06a5e; desplegado y comprobado en la web.
