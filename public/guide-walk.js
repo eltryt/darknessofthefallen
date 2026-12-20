@@ -324,6 +324,10 @@ export function mountWalk(
 		vol: 'M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11',
 		mute: 'M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6',
 		full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+		plus: 'M12 5v14M5 12h14',
+		minus: 'M5 12h14',
+		turnLeft: 'M9 4 4 9l5 5M4 9h10a6 6 0 0 1 0 12h-3',
+		turnRight: 'M15 4l5 5-5 5M20 9H10a6 6 0 0 0 0 12h3',
 	};
 	host.innerHTML = `<div class="gw-main">
 	<div class="gw-stage">
@@ -331,6 +335,14 @@ export function mountWalk(
 		<div class="gw-labels" aria-hidden="true"></div>
 		<div class="gw-head" hidden><small></small><strong></strong></div>
 		<p class="gw-sub" aria-live="polite" hidden></p>
+		<div class="gw-cam" role="group" aria-label="Cámara">
+			<button type="button" class="gw-btn is-flat" data-cam-zoom="0.8" aria-label="Acercar" title="Acercar (+)">${svg(ICON.plus, 'is-line')}</button>
+			<button type="button" class="gw-btn is-flat" data-cam-zoom="1.25" aria-label="Alejar" title="Alejar (−)">${svg(ICON.minus, 'is-line')}</button>
+			<button type="button" class="gw-btn is-flat" data-cam-turn="-30" aria-label="Girar a la izquierda" title="Girar a la izquierda (Q)">${svg(ICON.turnLeft, 'is-line')}</button>
+			<button type="button" class="gw-btn is-flat" data-cam-turn="30" aria-label="Girar a la derecha" title="Girar a la derecha (E)">${svg(ICON.turnRight, 'is-line')}</button>
+			<button type="button" class="gw-cam-reset" data-cam-reset hidden>Cámara de la guía</button>
+		</div>
+		<p class="gw-cam-hint" aria-hidden="true">Arrastra para girar · rueda o pellizca para el zoom</p>
 		<div class="gw-cover">
 			<img alt="" decoding="async">
 			<strong></strong>
@@ -358,7 +370,7 @@ export function mountWalk(
 	</div>
 </div>
 <aside class="gw-side" aria-label="Pasos">
-	<header><strong>Pasos</strong><small>Pulsa un paso para saltar a él. Las flechas pasan de paso y el espacio pausa.</small></header>
+	<header><strong>Pasos</strong><small>Pulsa un paso para saltar a él. Las flechas pasan de paso y el espacio pausa. Arrastra la sala para girarla y usa la rueda para el zoom.</small></header>
 	<ol class="gw-steps">${walk.steps
 		.map(
 			(s, i) =>
@@ -968,16 +980,23 @@ export function mountWalk(
 	}
 	const target = new THREE.Vector3();
 	let viewYaw = 0;
+	// The viewer's own camera, on top of the guide's: dragging turns the room, the wheel or a
+	// pinch zooms. It follows the guide's shots while it lasts, and «Cámara de la guía» drops it.
+	const view = { yaw: 0, tilt: 0, zoom: 1 };
+	const own = () => view.yaw !== 0 || view.tilt !== 0 || view.zoom !== 1;
 	function placeCamera(t, now) {
 		const c = cameraAt(t);
-		const drift = reduced ? 0 : Math.sin(now / 9000) * 2.5;
-		const tilt = rad(clamp(c.tilt, 15, 88)),
-			yaw = rad(c.yaw + drift);
+		const drift = reduced || own() ? 0 : Math.sin(now / 9000) * 2.5;
+		const tilt = rad(clamp(c.tilt + view.tilt, 15, 88)),
+			yaw = rad(c.yaw + view.yaw + drift);
+		// The shots are framed for a wide stage; a tall one (a phone) sees less across, so it
+		// stands a little farther back to keep the raid in the picture.
+		const dist = c.dist * view.zoom * (camera.aspect < 1 ? 1.3 : 1);
 		target.set(c.x, 0, c.y);
 		camera.position.set(
-			c.x + Math.sin(yaw) * Math.cos(tilt) * c.dist,
-			Math.sin(tilt) * c.dist,
-			c.y + Math.cos(yaw) * Math.cos(tilt) * c.dist,
+			c.x + Math.sin(yaw) * Math.cos(tilt) * dist,
+			Math.sin(tilt) * dist,
+			c.y + Math.cos(yaw) * Math.cos(tilt) * dist,
 		);
 		camera.lookAt(target);
 		viewYaw = yaw;
@@ -1364,8 +1383,78 @@ export function mountWalk(
 		else host.requestFullscreen?.();
 	};
 	host.querySelector('.gw-full').onclick = fullscreen;
+	// The viewer's camera: drag to turn (and tilt, with the mouse), wheel or pinch to zoom.
+	const camReset = host.querySelector('[data-cam-reset]');
+	const setView = (yaw, tilt, zoom) => {
+		view.yaw = ((yaw + 540) % 360) - 180;
+		view.tilt = clamp(tilt, -60, 60);
+		view.zoom = clamp(zoom, 0.35, 1.8);
+		if (Math.abs(view.yaw) < 0.5 && Math.abs(view.tilt) < 0.5 && Math.abs(view.zoom - 1) < 0.01) {
+			view.yaw = view.tilt = 0;
+			view.zoom = 1;
+		}
+		camReset.hidden = !own();
+		stage.classList.add('is-touched');
+	};
+	host.querySelectorAll('[data-cam-zoom]').forEach((b) => {
+		b.onclick = () => setView(view.yaw, view.tilt, view.zoom * Number(b.dataset.camZoom));
+	});
+	host.querySelectorAll('[data-cam-turn]').forEach((b) => {
+		b.onclick = () => setView(view.yaw + Number(b.dataset.camTurn), view.tilt, view.zoom);
+	});
+	camReset.onclick = () => setView(0, 0, 1);
+	const pointers = new Map();
+	let pinch = 0;
+	canvas.addEventListener('pointerdown', (e) => {
+		if (e.button !== 0 && e.pointerType === 'mouse') return;
+		canvas.setPointerCapture(e.pointerId);
+		pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		pinch = 0;
+		canvas.classList.add('is-dragging');
+	});
+	canvas.addEventListener('pointermove', (e) => {
+		const p = pointers.get(e.pointerId);
+		if (!p) return;
+		if (pointers.size >= 2) {
+			const [a, b] = [...pointers.values()];
+			p.x = e.clientX;
+			p.y = e.clientY;
+			const d = Math.hypot(a.x - b.x, a.y - b.y);
+			if (pinch) setView(view.yaw, view.tilt, view.zoom * (pinch / d));
+			pinch = d;
+			return;
+		}
+		const dx = e.clientX - p.x,
+			dy = e.clientY - p.y;
+		p.x = e.clientX;
+		p.y = e.clientY;
+		const deg = 300 / Math.max(300, stage.clientWidth);
+		// On a phone a vertical drag scrolls the page (touch-action: pan-y), so only mice tilt.
+		setView(
+			view.yaw - dx * deg * 0.9,
+			view.tilt + (e.pointerType === 'mouse' ? dy * deg * 0.6 : 0),
+			view.zoom,
+		);
+	});
+	const lift = (e) => {
+		pointers.delete(e.pointerId);
+		pinch = 0;
+		if (!pointers.size) canvas.classList.remove('is-dragging');
+	};
+	canvas.addEventListener('pointerup', lift);
+	canvas.addEventListener('pointercancel', lift);
+	canvas.addEventListener(
+		'wheel',
+		(e) => {
+			e.preventDefault();
+			setView(view.yaw, view.tilt, view.zoom * Math.exp(clamp(e.deltaY, -120, 120) / 600));
+		},
+		{ passive: false },
+	);
+	canvas.addEventListener('dblclick', () => setView(0, 0, 1));
 	// The keyboard, like a video player, while the walkthrough is on screen: space pauses,
-	// the arrows move between steps, M mutes, C subtitles, F full screen.
+	// the arrows move between steps, M mutes, C subtitles, F full screen; + and − zoom, Q and E
+	// turn the room and R goes back to the guide's camera.
 	const onKey = (e) => {
 		if (!host.isConnected) return document.removeEventListener('keydown', onKey);
 		if (e.ctrlKey || e.metaKey || e.altKey || !visible) return;
@@ -1385,6 +1474,11 @@ export function mountWalk(
 		else if (k === 'm' && audio) muteButton.click();
 		else if (k === 'c') setCaptions(!captions);
 		else if (k === 'f') fullscreen();
+		else if (k === '+' || k === '=') setView(view.yaw, view.tilt, view.zoom * 0.8);
+		else if (k === '-') setView(view.yaw, view.tilt, view.zoom * 1.25);
+		else if (k === 'q') setView(view.yaw - 30, view.tilt, view.zoom);
+		else if (k === 'e') setView(view.yaw + 30, view.tilt, view.zoom);
+		else if (k === 'r') setView(0, 0, 1);
 		else return;
 		e.preventDefault();
 	};
