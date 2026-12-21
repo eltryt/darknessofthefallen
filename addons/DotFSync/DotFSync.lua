@@ -13,7 +13,7 @@
 --   },
 -- }
 
-local ADDON, VERSION = ..., "1.0.0"
+local ADDON, VERSION = ..., "1.0.1"
 local PREFIX = "|cffc9a25aDotFSync|r: "
 local DELAY = 2 -- segundos: los eventos de un mismo momento se agrupan en una sola captura
 
@@ -200,6 +200,32 @@ local bankOpen = false
 local dirty = {}
 local scheduled = false
 
+-- WoW Forever usa nombres únicos por región: UnitName devuelve nombre y apellido, y en vez de reino
+-- hay un conjunto de reglas (PvP, RP, RPPvP, HC, PvE), igual que hace Syndicator. En los demás
+-- clientes, nombre y reino de siempre.
+local function rulesetName()
+	local rules, rule = C_GameRules, Enum and Enum.GameRule
+	if not (rules and rules.IsGameRuleActive and rule) then return nil end
+	local function on(r) return r and rules.IsGameRuleActive(r) end
+	if on(rule.PvPRuleset) and on(rule.RPRuleset) then return "RPPvP" end
+	if on(rule.PvPRuleset) then return "PvP" end
+	if on(rule.RPRuleset) then return "RP" end
+	if on(rule.HardcoreRuleset) then return "HC" end
+	return "PvE"
+end
+local function playerIdentity()
+	local name, surname = UnitName("player")
+	if RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled() then
+		local sep = Constants and Constants.CharacterNameSeparatorConsts
+			and Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR or " "
+		if surname and surname ~= "" then name = name .. sep .. surname end
+		return name, rulesetName()
+	end
+	local realm = GetRealmName()
+	if not realm or realm == "" then realm = rulesetName() end
+	return name, realm
+end
+
 local function record()
 	DotFSyncDB = DotFSyncDB or {}
 	local db = DotFSyncDB
@@ -207,8 +233,12 @@ local function record()
 	db.addon = VERSION
 	db.interfaz = select(4, GetBuildInfo())
 	db.personajes = db.personajes or {}
-	local name, realm = UnitName("player"), GetRealmName()
-	if not name or not realm or name == "" then return nil end
+	local name, realm = playerIdentity()
+	if not name or name == "" or not realm or realm == "" then return nil end
+	-- Una versión anterior guardaba el personaje sin apellido ni reino («-Nombre»): se borra.
+	for oldKey in pairs(db.personajes) do
+		if oldKey:sub(1, 1) == "-" then db.personajes[oldKey] = nil end
+	end
 	local key = realm .. "-" .. name
 	local char = db.personajes[key] or {}
 	db.personajes[key] = char
