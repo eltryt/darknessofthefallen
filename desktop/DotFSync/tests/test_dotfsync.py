@@ -162,5 +162,22 @@ class UploadTest(unittest.TestCase):
         self.assertLessEqual(core.next_delay(30), 3600 * 1.15)
 
 
+class WishlistFileTest(unittest.TestCase):
+    def test_long_string_level_avoids_the_text(self):
+        self.assertEqual(core.lua_long_string("a"), "[=[\na]=]")
+        self.assertEqual(core.lua_long_string("x ]=] y"), "[==[\nx ]=] y]==]")
+
+    def test_written_only_inside_the_addon_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            self.assertIsNone(core.write_wishlist(game, "DWISH;1;x;1"))
+            core.addon_dir(game).mkdir(parents=True)
+            path = core.write_wishlist(game, "DWISH;1;x;1\nW;19337;Ana;B;1;0;", now=1797600000)
+            body = path.read_text(encoding="utf-8")
+            self.assertIn("bajada = 1797600000", body)
+            self.assertIn("texto = [=[\nDWISH;1;x;1\nW;19337;Ana;B;1;0;]=]", body)
+            self.assertEqual(path.name, "Wishlist.lua")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,7 +13,7 @@ import { raidGuidesApi, MAX_UPLOAD_BYTES } from './raid-guides.mjs';
 import { exportRecovery } from './recovery.mjs';
 import { backupApi } from './backup-api.mjs';
 import { raidsFeedApi } from './raids-feed-api.mjs';
-import { dotfsyncUpload, dotfsyncRead } from './dotfsync-api.mjs';
+import { dotfsyncTokenApi, dotfsyncRead } from './dotfsync-api.mjs';
 import { pushApi, pushReady, enqueuePush } from './push-notifications.mjs';
 import { lootRulesApi } from './loot-rules.mjs';
 import { randomUUID, createHash } from 'node:crypto';
@@ -464,7 +464,7 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 			if (await backupApi({ db, req, path, method, env, send, throttle })) return;
 			if (await raidsFeedApi({ db, req, path, method, env, send, throttle })) return;
 			if (
-				await dotfsyncUpload({
+				await dotfsyncTokenApi({
 					db,
 					req,
 					path,
@@ -473,6 +473,8 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 					send,
 					throttle,
 					readBody: (max) => largeBody(req, max),
+					readCatalog: async () =>
+						JSON.parse(Buffer.from(await readAsset('catalog/raids.json')).toString('utf8')),
 				})
 			)
 				return;

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from lua_reader import LuaError, parse_saved_variables
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 DEFAULT_URL = "https://darknessofthefallen.com/api/dotfsync"
 SV_NAME = "DotFSync.lua"
 VARIABLE = "DotFSyncDB"
@@ -168,22 +168,14 @@ class UploadError(Exception):
         self.retry = retry
 
 
-def upload(payload: dict, url: str, key: str, timeout: float = 30) -> dict:
+def _check(url: str, key: str) -> None:
     if not key:
-        raise UploadError("Falta la clave en config.json.", retry=False)
+        raise UploadError("Falta tu clave: pulsa «Clave…» y pega la de Mi perfil › Inventario.", retry=False)
     if not url.startswith("https://") and not url.startswith("http://127.0.0.1") and not url.startswith("http://localhost"):
         raise UploadError("La dirección de la web debe empezar por https://", retry=False)
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=body,
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {key}",
-            "Content-Type": "application/json; charset=utf-8",
-            "User-Agent": f"DotFSync/{APP_VERSION}",
-        },
-    )
+
+
+def _request(req: urllib.request.Request, timeout: float) -> dict:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as res:
             return json.loads(res.read().decode("utf-8") or "{}")
@@ -198,6 +190,88 @@ def upload(payload: dict, url: str, key: str, timeout: float = 30) -> dict:
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         reason = getattr(e, "reason", e)
         raise UploadError(f"Sin conexión con la web ({reason}).", retry=True) from e
+
+
+def upload(payload: dict, url: str, key: str, timeout: float = 30) -> dict:
+    _check(url, key)
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return _request(urllib.request.Request(
+        url,
+        data=body,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json; charset=utf-8",
+            "User-Agent": f"DotFSync/{APP_VERSION}",
+        },
+    ), timeout)
+
+
+# --- wishlist para el addon ---------------------------------------------------------------
+class NoWishlist(Exception):
+    """Tu rango no ve la wishlist de la hermandad: no es un error."""
+
+
+def wishlist_url(upload_url: str) -> str:
+    return upload_url.rstrip("/") + "/wishlist"
+
+
+def fetch_wishlist(cfg: dict, timeout: float = 30) -> dict:
+    _check(cfg["url"], cfg["clave"])
+    req = urllib.request.Request(
+        wishlist_url(cfg["url"]),
+        headers={"Authorization": f"Bearer {cfg['clave']}", "User-Agent": f"DotFSync/{APP_VERSION}"},
+    )
+    try:
+        return _request(req, timeout)
+    except UploadError as e:
+        if "403" in str(e):
+            raise NoWishlist() from e
+        raise
+
+
+def addon_dir(game_dir: Path) -> Path:
+    return game_dir / "Interface" / "AddOns" / "DotFSync"
+
+
+def lua_long_string(text: str) -> str:
+    """Cadena larga de Lua ([==[ … ]==]) con un nivel que no aparezca dentro del texto."""
+    level = 1
+    while f"]{'=' * level}]" in text:
+        level += 1
+    eq = "=" * level
+    return f"[{eq}[\n{text}]{eq}]"
+
+
+def write_wishlist(game_dir: Path, text: str, now: float | None = None) -> Path | None:
+    """Escribe Wishlist.lua en la carpeta del addon. El juego lo lee al entrar o con /reload."""
+    folder = addon_dir(game_dir)
+    if not folder.is_dir():
+        return None
+    target = folder / "Wishlist.lua"
+    body = (
+        "-- Escrito por el programa DotFSync con la wishlist de darknessofthefallen.com. No lo edites.\n"
+        f"DotFSyncWishlist = {{ bajada = {int(now or time.time())}, texto = {lua_long_string(text)} }}\n"
+    )
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text(body, encoding="utf-8")
+    os.replace(tmp, target)
+    return target
+
+
+def sync_wishlist(cfg: dict) -> dict:
+    """Baja la wishlist y la deja en el addon. Devuelve {estado, deseos, archivo}."""
+    game = normalize_game_dir(cfg.get("carpeta", ""))
+    if not game:
+        raise UploadError("No encuentro la carpeta del juego.", retry=False)
+    try:
+        data = fetch_wishlist(cfg)
+    except NoWishlist:
+        return {"estado": "sin acceso"}
+    written = write_wishlist(game, data.get("text", ""))
+    if not written:
+        return {"estado": "sin addon"}
+    return {"estado": "ok", "deseos": data.get("wishes", 0), "archivo": str(written)}
 
 
 def next_delay(attempt: int) -> float:

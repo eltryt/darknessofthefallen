@@ -90,17 +90,93 @@ export function visibleItems(char, place, { query = '', minQuality = -1 } = {}) 
 		);
 }
 
+const when = (iso) =>
+	iso
+		? new Date(iso).toLocaleString('es-ES', {
+				day: 'numeric',
+				month: 'short',
+				hour: '2-digit',
+				minute: '2-digit',
+			})
+		: 'nunca';
+
+// «Tu clave para el programa»: made here, shown once, pasted in DotFSync. It uploads only your
+// characters and, for the ranks that read every wishlist, brings the wishlist into the game.
+// `st` ({ key, fresh }) lives across re-renders of the page, so a key just made stays shown.
+function mountKeyCard(card, ctx, st, canWishlist) {
+	const { api, esc, toast } = ctx;
+	const draw = () => {
+		const { key, fresh } = st;
+		card.innerHTML = `<h3>Tu clave para el programa DotFSync</h3>
+			${
+				fresh
+					? `<p class="inv-key-once"><strong>Cópiala ahora: no se vuelve a enseñar.</strong> En el programa, pulsa «Clave…» y pégala.</p>
+				<div class="inv-key-row"><input type="text" readonly value="${esc(fresh)}" aria-label="Tu clave" data-key-value><button type="button" class="button" data-key-copy>Copiar</button></div>`
+					: key
+						? `<p class="inv-muted">Creada el ${esc(when(key.createdAt))} · último uso: ${esc(when(key.lastUsedAt))}.</p>`
+						: '<p class="inv-muted">Todavía no tienes clave. Genérala y pégala en el programa DotFSync para subir tus personajes.</p>'
+			}
+			<p class="inv-muted">${
+				canWishlist
+					? 'Con tu rango, el programa también baja la wishlist de la hermandad al addon: la verás en el juego.'
+					: 'Solo sube tus personajes: los que no estén a tu nombre en Personajes se ignoran.'
+			}</p>
+			<div class="inv-key-actions">
+				<button type="button" class="button ${key ? 'secondary' : ''}" data-key-new>${key ? 'Generar otra' : 'Generar clave'}</button>
+				${key ? '<button type="button" class="button secondary" data-key-revoke>Anular</button>' : ''}
+			</div>
+			${key ? '<p class="inv-muted">Generar otra anula la anterior: tendrás que pegar la nueva en el programa.</p>' : ''}`;
+		card.querySelector('[data-key-new]').onclick = async () => {
+			const made = await api('/api/dotfsync/key', 'POST', {});
+			st.key = { createdAt: made.createdAt, lastUsedAt: null };
+			st.fresh = made.key;
+			draw();
+			card.querySelector('[data-key-value]')?.select();
+		};
+		const revoke = card.querySelector('[data-key-revoke]');
+		if (revoke)
+			revoke.onclick = async () => {
+				if (
+					!confirm(
+						'¿Anular tu clave? El programa dejará de subir datos hasta que pegues una nueva.',
+					)
+				)
+					return;
+				await api('/api/dotfsync/key', 'DELETE');
+				st.key = null;
+				st.fresh = '';
+				draw();
+			};
+		const copy = card.querySelector('[data-key-copy]');
+		if (copy)
+			copy.onclick = async () => {
+				try {
+					await navigator.clipboard.writeText(st.fresh);
+					toast?.('Clave copiada.');
+				} catch {
+					card.querySelector('[data-key-value]').select();
+				}
+			};
+	};
+	draw();
+}
+
 export async function mountInventory(host, ctx) {
 	const { api, esc } = ctx;
-	const { characters } = await api('/api/dotfsync');
+	const { characters, key, wishlist } = await api('/api/dotfsync');
 	if (!characters.length) {
-		host.innerHTML = `<div class="empty-note inv-empty">
-			<strong>Todavía no hay datos de tus personajes</strong>
-			<p>Instala el addon <b>DotFSync</b> en el juego, haz <code>/reload</code> y pulsa «Actualizar web» en el programa DotFSync. Aquí verás el equipo, las bolsas, el banco y el oro de cada personaje.</p>
-			<p>Se enlazan por nombre: el personaje tiene que estar dado de alta en <a href="#personajes">Personajes</a> con el mismo nombre que en el juego.</p>
+		host.innerHTML = `<div class="inv">
+			<div class="empty-note inv-empty">
+				<strong>Todavía no hay datos de tus personajes</strong>
+				<p>Instala el addon <b>DotFSync</b> en el juego y abre el programa DotFSync con tu clave (abajo). Haz <code>/reload</code> en el juego y el programa lo sube solo. Aquí verás el equipo, las bolsas, el banco y el oro de cada personaje.</p>
+				<p>Se enlazan por nombre: el personaje tiene que estar dado de alta en <a href="#personajes">Personajes</a> con el mismo nombre que en el juego.</p>
+			</div>
+			<section class="inv-card inv-key" data-key-card></section>
 		</div>`;
+		mountKeyCard(host.querySelector('[data-key-card]'), ctx, { key, fresh: '' }, wishlist);
 		return;
 	}
+	const keyState = { key, fresh: '' };
 	const state = { index: 0, place: 'bags', query: '', quality: 'all' };
 	loadTooltips();
 
@@ -215,7 +291,9 @@ export async function mountInventory(host, ctx) {
 					}
 				</section>
 			</div>
+			<section class="inv-card inv-key" data-key-card></section>
 		</div>`;
+		mountKeyCard(host.querySelector('[data-key-card]'), ctx, keyState, wishlist);
 		// The site's CSP forbids style attributes; the CSSOM is allowed.
 		host
 			.querySelectorAll('[data-class-color]')

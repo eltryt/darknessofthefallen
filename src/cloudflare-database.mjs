@@ -41,6 +41,7 @@ export function durableDatabase(
 	dotfsyncSchema,
 	barrowBossMovesSchema,
 	raidModelsSchema,
+	dotfsyncKeysSchema,
 ) {
 	const execute = (sql, parameters = []) => storage.sql.exec(sql, ...parameters);
 	// Rows read so far (Cloudflare bills Durable Objects by rows read): the worker measures
@@ -224,6 +225,11 @@ export function durableDatabase(
 			!db.prepare('SELECT version FROM schema_migrations WHERE version=37').get()
 		)
 			db.exec(raidModelsSchema);
+		if (
+			dotfsyncKeysSchema &&
+			!db.prepare('SELECT version FROM schema_migrations WHERE version=38').get()
+		)
+			db.exec(dotfsyncKeysSchema);
 	});
 	return db;
 }

@@ -1,27 +1,44 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
-import { HttpError } from './domain.mjs';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { HttpError, can } from './domain.mjs';
 import { transaction } from './database-core.mjs';
+import { attendance } from './operations.mjs';
+import { buildAddonExport } from '../public/addon-export.js';
 
 // DotFSync: the desktop program uploads what the in-game addon saved (gear, bags, bank, gold
-// and professions of each character). The upload is signed with the DOTFSYNC_KEY secret, so it
-// runs before cookie sessions and the browser-origin check, like the backup and raids feeds.
-// Reading is for the signed-in member who owns a character of the same name: gold, bags and
-// bank are private, so nobody else sees them, officers included.
+// and professions of each character) and, for ranks that read every wishlist, downloads the
+// wishlist for the addon. It signs with a key: a member's personal key (Mi perfil ›
+// Inventario, only its SHA-256 is stored) or the guild's shared DOTFSYNC_KEY secret. Those
+// routes run before cookie sessions and the browser-origin check, like the backup feed.
+// Reading the inventory is for the signed-in owner: gold, bags and bank are private, so
+// nobody else sees them, officers included.
 export const PATH = '/api/dotfsync';
+export const WISHLIST_PATH = '/api/dotfsync/wishlist';
+export const KEY_PATH = '/api/dotfsync/key';
 export const MAX_BODY = 2 * 1024 * 1024;
 const MAX_CHARACTERS = 50;
 const MAX_ITEMS = 800;
 const MAX_PROFESSIONS = 20;
 
 const digest = (value) => createHash('sha256').update(String(value)).digest();
-export const dotfsyncReady = (env) =>
+const hashKey = (key) => digest(key).toString('hex');
+const sharedKeyReady = (env) =>
 	typeof env.DOTFSYNC_KEY === 'string' && env.DOTFSYNC_KEY.length >= 32;
-function authorized(req, env) {
+// Who signs the request: { shared: true }, { user } for a personal key, or null.
+function signer(db, req, env) {
 	const header = req.headers.authorization || '';
 	const key = header.startsWith('Bearer ') ? header.slice(7) : req.headers['x-api-key'] || '';
-	return (
-		dotfsyncReady(env) && Boolean(key) && timingSafeEqual(digest(key), digest(env.DOTFSYNC_KEY))
+	if (!key || key.length < 32 || key.length > 200) return null;
+	if (sharedKeyReady(env) && timingSafeEqual(digest(key), digest(env.DOTFSYNC_KEY)))
+		return { shared: true };
+	const row = db
+		.prepare('SELECT u.* FROM dotfsync_keys k JOIN users u ON u.id=k.user_id WHERE k.key_hash=?')
+		.get(hashKey(key));
+	if (!row) return null;
+	db.prepare('UPDATE dotfsync_keys SET last_used_at=? WHERE user_id=?').run(
+		new Date().toISOString(),
+		row.id,
 	);
+	return { user: row };
 }
 
 // --- Cleaning: only known fields, bounded sizes; anything else in the file is dropped. ---
@@ -113,12 +130,12 @@ export function cleanUpload(payload) {
 	return chars;
 }
 
-export function saveUpload(db, chars, now = new Date()) {
+export function saveUpload(db, chars, now = new Date(), userId = null) {
 	const found = db.prepare('SELECT captured_at FROM dotfsync_characters WHERE key=?');
 	const upsert = db.prepare(
-		'INSERT INTO dotfsync_characters(key,name,realm,class,level,captured_at,received_at,data) VALUES(?,?,?,?,?,?,?,?) ' +
+		'INSERT INTO dotfsync_characters(key,name,realm,class,level,captured_at,received_at,data,user_id) VALUES(?,?,?,?,?,?,?,?,?) ' +
 			'ON CONFLICT(key) DO UPDATE SET name=excluded.name,realm=excluded.realm,class=excluded.class,level=excluded.level,' +
-			'captured_at=excluded.captured_at,received_at=excluded.received_at,data=excluded.data',
+			'captured_at=excluded.captured_at,received_at=excluded.received_at,data=excluded.data,user_id=excluded.user_id',
 	);
 	const saved = [],
 		older = [];
@@ -139,6 +156,7 @@ export function saveUpload(db, chars, now = new Date()) {
 				c.capturedAt,
 				now.toISOString(),
 				JSON.stringify(c),
+				userId,
 			);
 			saved.push(c.key);
 		}
@@ -148,42 +166,97 @@ export function saveUpload(db, chars, now = new Date()) {
 
 // The member's characters on the web, as «Nombre Apellido» like the game shows them.
 const fullName = (c) => [c.name, c.surname].filter(Boolean).join(' ').toLowerCase();
-export function charactersFor(db, userId) {
-	const mine = new Set(
+const ownNames = (db, userId) =>
+	new Set(
 		db
 			.prepare('SELECT name,surname FROM characters WHERE user_id=? AND archived_at IS NULL')
 			.all(userId)
 			.flatMap((c) => [fullName(c), c.name.toLowerCase()]),
 	);
-	if (!mine.size) return [];
+// Characters sent with your personal key, plus those sent with the shared key under one of
+// your characters' names.
+export function charactersFor(db, userId) {
+	const mine = ownNames(db, userId);
 	return db
-		.prepare('SELECT name,received_at,data FROM dotfsync_characters ORDER BY level DESC, name')
+		.prepare(
+			'SELECT name,received_at,data,user_id FROM dotfsync_characters ORDER BY level DESC, name',
+		)
 		.all()
-		.filter((row) => mine.has(row.name.toLowerCase()))
+		.filter((row) => (row.user_id ? row.user_id === userId : mine.has(row.name.toLowerCase())))
 		.map((row) => ({ ...JSON.parse(row.data), receivedAt: row.received_at }));
 }
 
-// Upload, before sessions: the desktop program has no cookie and no Origin.
-export async function dotfsyncUpload({ db, req, path, method, env, send, throttle, readBody }) {
-	if (path !== PATH) return false;
-	// The site reads it from its own origin; a preflight from anywhere else gets no permission.
-	if (method === 'OPTIONS') {
+// The wishlist text the addon reads (the same as «Copiar para el addon» on the board).
+export async function wishlistExport(db, user, readCatalog, now = new Date()) {
+	const parse = (row) => ({ ...row, data: JSON.parse(row.data) });
+	const list = db.prepare('SELECT * FROM wishlists ORDER BY rowid DESC').all().map(parse);
+	const roster = db
+		.prepare('SELECT c.id,c.user_id,c.name,c.class FROM characters c WHERE c.archived_at IS NULL')
+		.all();
+	const loot = db.prepare('SELECT * FROM loot ORDER BY created_at DESC LIMIT 500').all().map(parse);
+	const catalog = await readCatalog().catch(() => ({ raids: [] }));
+	const out = buildAddonExport({
+		wishes: list,
+		roster,
+		catalog,
+		attendance: attendance(db, user, new URL('http://localhost/')),
+		loot,
+		now,
+	});
+	return { text: out.text, wishes: out.wishes, raiders: out.raiders, missing: out.missing };
+}
+
+// Upload and wishlist download, before sessions: the desktop program has no cookie and no Origin.
+const noStore = { 'Cache-Control': 'no-store' };
+export async function dotfsyncTokenApi({
+	db,
+	req,
+	path,
+	method,
+	env,
+	send,
+	throttle,
+	readBody,
+	readCatalog,
+}) {
+	if (path === PATH && method === 'OPTIONS') {
+		// The site reads it from its own origin; a preflight from anywhere else gets no permission.
 		send(204, null, readHeaders(env));
 		return true;
 	}
-	if (!['POST', 'PUT'].includes(method)) return false;
-	if (!dotfsyncReady(env)) throw new HttpError(404, 'Endpoint no encontrado.');
-	throttle(req, 'dotfsync-upload', 20);
-	if (!authorized(req, env)) {
-		send(401, { error: 'Clave no válida.' }, { 'Cache-Control': 'no-store' });
+	const upload = path === PATH && ['POST', 'PUT'].includes(method);
+	const wishlist = path === WISHLIST_PATH && method === 'GET';
+	if (!upload && !wishlist) return false;
+	throttle(req, upload ? 'dotfsync-upload' : 'dotfsync-wishlist', 20);
+	const who = signer(db, req, env);
+	if (!who) {
+		send(401, { error: 'Clave no válida.' }, noStore);
+		return true;
+	}
+	if (wishlist) {
+		// The ranks that read every wishlist on the web (Panel › Wishlists) read it in the game.
+		if (who.user && !can(who.user, 'wishlists.read')) {
+			send(403, { error: 'Tu rango no puede ver la wishlist de la hermandad.' }, noStore);
+			return true;
+		}
+		const reader = who.user || { id: 'system:dotfsync', rank: 'leader' };
+		send(200, await wishlistExport(db, reader, readCatalog), noStore);
 		return true;
 	}
 	if (!req.headers['content-type']?.startsWith('application/json'))
 		throw new HttpError(415, 'Se requiere JSON.');
 	if (Number(req.headers['content-length']) > MAX_BODY)
 		throw new HttpError(413, 'El envío es demasiado grande.');
-	const { saved, older } = saveUpload(db, cleanUpload(await readBody(MAX_BODY)));
-	send(200, { ok: true, saved, older }, { 'Cache-Control': 'no-store' });
+	let chars = cleanUpload(await readBody(MAX_BODY));
+	// A personal key only uploads the member's own characters (by name, as on the web).
+	let others = [];
+	if (who.user) {
+		const mine = ownNames(db, who.user.id);
+		others = chars.filter((c) => !mine.has(c.name.toLowerCase())).map((c) => c.key);
+		chars = chars.filter((c) => mine.has(c.name.toLowerCase()));
+	}
+	const { saved, older } = saveUpload(db, chars, new Date(), who.user?.id ?? null);
+	send(200, { ok: true, saved, older, others }, noStore);
 	return true;
 }
 
@@ -196,8 +269,41 @@ const readHeaders = (env) => ({
 	'Cache-Control': 'private, no-store',
 });
 export function dotfsyncRead({ db, user, path, method, env, send }) {
+	if (path === KEY_PATH) return personalKey({ db, user, method, send });
 	if (path !== PATH || method !== 'GET') return false;
 	if (!user) throw new HttpError(401, 'Entra con Discord para ver tus personajes.');
-	send(200, { characters: charactersFor(db, user.id) }, readHeaders(env));
+	const key = db
+		.prepare('SELECT created_at,last_used_at FROM dotfsync_keys WHERE user_id=?')
+		.get(user.id);
+	send(
+		200,
+		{
+			characters: charactersFor(db, user.id),
+			key: key ? { createdAt: key.created_at, lastUsedAt: key.last_used_at } : null,
+			wishlist: can(user, 'wishlists.read'),
+		},
+		readHeaders(env),
+	);
 	return true;
+}
+
+// Mi perfil › Inventario: make (or replace) the member's key, shown once; or revoke it.
+function personalKey({ db, user, method, send }) {
+	if (!user) throw new HttpError(401, 'Entra con Discord para continuar.');
+	if (method === 'POST') {
+		const key = 'dotf_' + randomBytes(30).toString('base64url');
+		const now = new Date().toISOString();
+		db.prepare(
+			'INSERT INTO dotfsync_keys(user_id,key_hash,created_at,last_used_at) VALUES(?,?,?,NULL) ' +
+				'ON CONFLICT(user_id) DO UPDATE SET key_hash=excluded.key_hash,created_at=excluded.created_at,last_used_at=NULL',
+		).run(user.id, hashKey(key), now);
+		send(200, { key, createdAt: now }, { 'Cache-Control': 'no-store' });
+		return true;
+	}
+	if (method === 'DELETE') {
+		db.prepare('DELETE FROM dotfsync_keys WHERE user_id=?').run(user.id);
+		send(200, { ok: true });
+		return true;
+	}
+	return false;
 }

@@ -18,3 +18,5 @@ desktop/DotFSync/*.tmp
 desktop/DotFSync/build/
 desktop/DotFSync/dist/
 __pycache__/
+# La wishlist que el programa DotFSync baja al addon (datos de los miembros): nunca al repo.
+addons/DotFSync/Wishlist.lua

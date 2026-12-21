@@ -9,7 +9,7 @@ import tkinter as tk
 import webbrowser
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, font as tkfont
+from tkinter import filedialog, font as tkfont, simpledialog
 
 import sync_core as core
 
@@ -23,6 +23,7 @@ CLASS_COLORS = {
 }
 WEB_PAGE = "https://darknessofthefallen.com/perfil#inventario"
 WATCH_EVERY_MS = 3000
+WISHLIST_EVERY_MS = 15 * 60 * 1000  # la wishlist se baja al abrir, al enviar y cada 15 min
 
 
 def when(stamp: float | None) -> str:
@@ -74,6 +75,7 @@ class App:
             self.schedule_retry(5, "Hay datos sin enviar de la última vez: se envían ahora.")
         root.after(WATCH_EVERY_MS, self.watch)
         root.after(200, self.pump)
+        root.after(1500, self.wishlist_loop)
 
     # --- interfaz -----------------------------------------------------------------------
     def label(self, parent, text, **kw):
@@ -108,6 +110,7 @@ class App:
         entry.bind("<FocusOut>", lambda _e: self.set_folder(self.folder.get()))
         entry.bind("<Return>", lambda _e: self.set_folder(self.folder.get()))
         self.button(row, "Cambiar…", self.pick_folder).pack(side="left", padx=(8, 0))
+        self.button(row, "Clave…", self.ask_key).pack(side="left", padx=(8, 0))
         self.folder_note = self.label(body, "", font=self.f_small)
         self.folder_note.pack(fill="x", pady=(4, 0))
 
@@ -117,9 +120,10 @@ class App:
 
         cards = tk.Frame(body, bg=BG)
         cards.pack(fill="x", pady=(14, 0))
-        cards.columnconfigure((0, 1), weight=1, uniform="c")
+        cards.columnconfigure((0, 1, 2), weight=1, uniform="c")
         self.last_value = self.card(cards, 0, "Último envío")
         self.next_value = self.card(cards, 1, "Próximo intento")
+        self.wish_value = self.card(cards, 2, "Wishlist en el juego")
 
         self.banner = tk.Label(body, bg=WARN_BG, fg="#ffd08a", wraplength=540, justify="left",
                                anchor="w", padx=12, pady=10, highlightthickness=1,
@@ -152,9 +156,9 @@ class App:
 
     def card(self, parent, column, title):
         box = tk.Frame(parent, bg=CARD, padx=12, pady=8, highlightthickness=1, highlightbackground=LINE)
-        box.grid(row=0, column=column, sticky="nsew", padx=(0, 5) if column == 0 else (5, 0))
+        box.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 5, 0 if column == 2 else 5))
         self.label(box, title, fg=MUTED, font=self.f_small).pack(fill="x")
-        value = self.label(box, "—", font=self.f_big)
+        value = self.label(box, "—", font=self.f_big, wraplength=150)
         value.pack(fill="x")
         return value
 
@@ -192,6 +196,7 @@ class App:
             self.banner.pack(fill="x", pady=(14, 0), before=self.bottom)
         else:
             self.banner.pack_forget()
+        self.wish_value.configure(text=self.wishlist_text(), font=self.f_big if self.state.get("wishlist_bajada") else self.f_small)
         self.send_button.configure(state="disabled" if self.busy else "normal",
                                    text="Enviando…" if self.busy else "Actualizar web")
 
@@ -268,6 +273,58 @@ class App:
         if chosen:
             self.set_folder(str(Path(chosen)))
 
+    def ask_key(self):
+        key = simpledialog.askstring(
+            "Tu clave",
+            "Pega la clave de darknessofthefallen.com › Mi perfil › Inventario:",
+            parent=self.root, show="•",
+        )
+        if key is None:
+            return
+        key = key.strip()
+        if len(key) < 32:
+            self.last_error = "Esa clave es demasiado corta: cópiala entera desde la web."
+            self.render()
+            return
+        self.cfg["clave"] = key
+        core.save_config(self.cfg)
+        self.last_error = ""
+        self.state.pop("wishlist_estado", None)
+        self.render()
+        self.fetch_wishlist()
+        self.send()
+
+    # --- wishlist para el addon ---------------------------------------------------------
+    def wishlist_text(self):
+        estado = self.state.get("wishlist_estado")
+        if estado == "sin acceso":
+            return "Tu rango no la ve"
+        if estado == "sin addon":
+            return "Falta el addon DotFSync"
+        if estado == "error":
+            return "No se pudo bajar"
+        n, at = self.state.get("wishlist_deseos"), self.state.get("wishlist_bajada")
+        return f"{n} deseos · {when(at)}" if at else "—"
+
+    def fetch_wishlist(self):
+        cfg = dict(self.cfg)
+
+        def work():
+            try:
+                result = core.sync_wishlist(cfg)
+            except core.UploadError as e:
+                result = {"estado": "error", "error": str(e)}
+            except Exception as e:  # noqa: BLE001 - se enseña en la ventana
+                result = {"estado": "error", "error": f"Error inesperado: {e}"}
+            self.events.put(("wishlist", result))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def wishlist_loop(self):
+        if self.cfg.get("clave"):
+            self.fetch_wishlist()
+        self.root.after(WISHLIST_EVERY_MS, self.wishlist_loop)
+
     def toggle_auto(self):
         self.cfg["auto"] = bool(self.auto.get())
         core.save_config(self.cfg)
@@ -298,6 +355,14 @@ class App:
         try:
             while True:
                 kind, data = self.events.get_nowait()
+                if kind == "wishlist":
+                    self.state["wishlist_estado"] = data["estado"]
+                    if data["estado"] == "ok":
+                        self.state["wishlist_deseos"] = data.get("deseos", 0)
+                        self.state["wishlist_bajada"] = time.time()
+                    core.save_state(self.state)
+                    self.render()
+                    continue
                 self.busy = False
                 if kind == "ok":
                     self.attempt = 0
@@ -314,6 +379,7 @@ class App:
                         pass
                     core.save_state(self.state)
                     self.refresh_file()
+                    self.fetch_wishlist()
                 else:
                     self.last_error = str(data)
                     if data.retry:

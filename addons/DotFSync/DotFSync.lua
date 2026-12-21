@@ -13,7 +13,8 @@
 --   },
 -- }
 
-local ADDON, VERSION = ..., "1.0.2"
+local ADDON, ns = ...
+local VERSION = "1.1.0"
 local PREFIX = "|cffc9a25aDotFSync|r: "
 local DELAY = 2 -- segundos: los eventos de un mismo momento se agrupan en una sola captura
 
@@ -333,6 +334,15 @@ if BANKER then
 		if kind == BANKER then bankOpen = false end
 	end
 end
+-- Opciones de la ventana y del botón del minimapa (por cuenta, aparte de lo que se sube).
+events.ADDON_LOADED = function(name)
+	if name ~= ADDON then return end
+	DotFSyncOpciones = DotFSyncOpciones or {}
+	DotFSyncOpciones.minimapa = DotFSyncOpciones.minimapa or {}
+end
+events.PLAYER_LOGIN = function()
+	if ns.BotonMinimapa then ns.BotonMinimapa() end
+end
 for event in pairs(events) do pcall(frame.RegisterEvent, frame, event) end
 frame:SetScript("OnEvent", function(_, event, ...) events[event](...) end)
 
@@ -357,9 +367,28 @@ local function count(list)
 	return n
 end
 
+-- Para la ventana: el personaje con su última captura.
+function ns.Personaje()
+	flush()
+	return (record())
+end
+
+SLASH_DOTF1 = "/dotf"
+SlashCmdList.DOTF = function(arg)
+	arg = (arg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	if arg == "minimapa" then return ns.AlternarMinimapa() end
+	if arg == "auto" then
+		DotFSyncOpciones.sinAuto = not DotFSyncOpciones.sinAuto
+		say(DotFSyncOpciones.sinAuto and "la ventana ya no se abre sola al despojar." or "la ventana se abre sola al despojar a un jefe.")
+		return
+	end
+	ns.Alternar()
+end
+
 SLASH_DOTFSYNC1 = "/dotfsync"
 SlashCmdList.DOTFSYNC = function(arg)
 	arg = (arg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	if arg == "wishlist" or arg == "ventana" then return ns.Alternar() end
 	if arg == "todos" then
 		local n = 0
 		for key, char in pairs((DotFSyncDB or {}).personajes or {}) do
@@ -385,5 +414,5 @@ SlashCmdList.DOTFSYNC = function(arg)
 	say(char.bancoFecha and ("banco: copia de %s (se actualiza al abrir el banco)."):format(ago(char.bancoFecha))
 		or "banco: sin leer todavía. Abre el banco una vez con este personaje.")
 	say("|cffffd08ahaz /reload para que el programa lo vea.|r El juego solo guarda al recargar o salir.")
-	say("|cff9d927f/dotfsync todos · tus personajes guardados  |  /dotfsync banco · cómo se lee el banco|r")
+	say("|cff9d927f/dotfsync todos · tus personajes guardados  |  /dotfsync banco · cómo se lee el banco  |  /dotf · la ventana|r")
 end

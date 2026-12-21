@@ -1,8 +1,16 @@
 ## Interface: 16001, 16002, 16003
 ## Title: |cffc9a25aDotF|r Sync
-## Notes: Guarda tus personajes (equipo, bolsas, banco, oro y profesiones) para subirlos a darknessofthefallen.com. /dotfsync
+## Notes: Tus personajes en darknessofthefallen.com y la wishlist de la hermandad en el juego. /dotf
 ## Author: Darkness of the Fallen
-## Version: 1.0.2
-## SavedVariables: DotFSyncDB
+## Version: 1.1.0
+## IconTexture: Interface\AddOns\DotFSync\Media\logo
+## AddonCompartmentFunc: DotFSync_OnCompartmentClick
+## AddonCompartmentFuncOnEnter: DotFSync_OnCompartmentEnter
+## AddonCompartmentFuncOnLeave: DotFSync_OnCompartmentLeave
+## SavedVariables: DotFSyncDB, DotFSyncOpciones
 
+Wishlist.lua
+Datos.lua
 DotFSync.lua
+Ventana.lua
+Minimapa.lua

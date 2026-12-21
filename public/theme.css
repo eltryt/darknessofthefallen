@@ -17403,3 +17403,32 @@ a.gd-card:hover .gd-card-body {
 .inv-gear li[class*='quality-'] a {
 	color: var(--q, var(--ink));
 }
+.inv-key {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	max-width: 760px;
+}
+.inv-key h3,
+.inv-key p {
+	margin: 0;
+}
+.inv-key-once {
+	color: #ffd08a;
+}
+.inv-key-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.inv-key-row input {
+	flex: 1 1 320px;
+	min-height: 40px;
+	font-family: ui-monospace, monospace;
+	font-size: 0.85rem;
+}
+.inv-key-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}

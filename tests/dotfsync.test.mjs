@@ -125,7 +125,101 @@ test('upload needs the key; owners read their own characters, nobody else does',
 	}
 });
 
-test('without the secret the upload endpoint does not exist', async () => {
+test('personal keys: own characters only, wishlist for the ranks that read it', async () => {
+	const db = openDatabase(':memory:');
+	for (const [id, rank] of [
+		['tryt', 'leader'],
+		['ana', 'member'],
+		['adrios', 'loot_officer'],
+	])
+		db.prepare('INSERT INTO users VALUES(?,?,?,?)').run(id, id, rank, '2026-10-01');
+	for (const [id, user, name, surname] of [
+		['c1', 'tryt', 'Tryt', 'Urador'],
+		['c2', 'ana', 'Ana', ''],
+	])
+		db.prepare(
+			'INSERT INTO characters(id,user_id,name,surname,class,role,created_at) VALUES(?,?,?,?,?,?,?)',
+		).run(id, user, name, surname, 'Brujo', 'DPS distancia', '2026-10-01');
+	db.prepare('INSERT INTO wishlists(id,user_id,data) VALUES(?,?,?)').run(
+		'w1',
+		'ana',
+		JSON.stringify({
+			characterId: 'c2',
+			characterName: 'Ana',
+			item: 'The Black Book',
+			itemId: 19337,
+			boss: 'Nefarian',
+			priority: 1,
+			status: 'BiS',
+		}),
+	);
+	const app = createApp(
+		db,
+		{ APP_ORIGIN: ORIGIN },
+		{ readAsset: async () => Buffer.from('{"raids":[]}') },
+	);
+	const server = createServer(app);
+	await new Promise((r) => server.listen(0, '127.0.0.1', r));
+	const base = `http://127.0.0.1:${server.address().port}`;
+	const keyFor = async (who) => {
+		const s = issueSession(db, who);
+		const r = await fetch(`${base}/api/dotfsync/key`, {
+			method: 'POST',
+			headers: {
+				Origin: ORIGIN,
+				'Content-Type': 'application/json',
+				Cookie: `session=${s.raw}`,
+				'X-CSRF-Token': s.csrf,
+			},
+			body: '{}',
+		});
+		assert.equal(r.status, 200);
+		return (await r.json()).key;
+	};
+	const wishlist = (key) =>
+		fetch(`${base}/api/dotfsync/wishlist`, { headers: { Authorization: `Bearer ${key}` } });
+	try {
+		const tryt = await keyFor('tryt');
+		assert.match(tryt, /^dotf_/);
+		assert.equal(
+			db.prepare('SELECT key_hash FROM dotfsync_keys WHERE user_id=?').get('tryt').key_hash.length,
+			64,
+		);
+		// Ana's character in the same file is refused: a key only uploads its owner's.
+		const up = await fetch(`${base}/api/dotfsync`, {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${tryt}`, 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				personajes: {
+					a: { nombre: 'Tryt Urador', reino: 'PvP', capturado: 1797600000, nivel: 60 },
+					b: { nombre: 'Ana', reino: 'PvP', capturado: 1797600000, nivel: 60 },
+				},
+			}),
+		});
+		const answer = await up.json();
+		assert.deepEqual([answer.saved, answer.others], [['PvP-Tryt Urador'], ['PvP-Ana']]);
+
+		const list = await wishlist(tryt);
+		assert.equal(list.status, 200);
+		const { text, wishes } = await list.json();
+		assert.equal(wishes, 1);
+		assert.match(text, /^DWISH;1;/);
+		assert.match(text, /\nW;19337;Ana;B;1;0;/);
+
+		assert.equal((await wishlist(await keyFor('ana'))).status, 403);
+		assert.equal((await wishlist(await keyFor('adrios'))).status, 200);
+		assert.equal((await wishlist('x'.repeat(40))).status, 401);
+
+		// A new key replaces the old one.
+		const again = await keyFor('tryt');
+		assert.notEqual(again, tryt);
+		assert.equal((await wishlist(tryt)).status, 401);
+	} finally {
+		server.close();
+	}
+});
+
+test('without any key, uploads are refused', async () => {
 	const db = openDatabase(':memory:');
 	const server = createServer(createApp(db, { APP_ORIGIN: ORIGIN }));
 	await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -135,7 +229,7 @@ test('without the secret the upload endpoint does not exist', async () => {
 			headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
 			body: '{}',
 		});
-		assert.equal(r.status, 404);
+		assert.equal(r.status, 401);
 	} finally {
 		server.close();
 	}

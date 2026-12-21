@@ -64,7 +64,7 @@ export function publicProgress(db) {
 		});
 }
 
-function attendance(db, user, url) {
+export function attendance(db, user, url) {
 	const params = [],
 		where = [];
 	const all = can(user, 'attendance.manage'),
