@@ -5,7 +5,4 @@
 ## Version: 1.0.0
 ## SavedVariables: DotFSyncDB
 
-## Interface: el número del cliente de WoW Forever (16001 en diciembre de 2026). Si el juego dice que el addon
-## está desactualizado, cámbialo por el que da /dump select(4, GetBuildInfo()) en el chat.
-
 DotFSync.lua
