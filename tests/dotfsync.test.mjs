@@ -32,6 +32,7 @@ const upload = (overrides = {}) => ({
 					cantidad: 1,
 					calidad: 4,
 					ilvl: 76,
+					icono: 133229,
 					enlace: LINK,
 				},
 			],
@@ -60,6 +61,8 @@ test('cleaning keeps only known fields and drops unsafe links', () => {
 	assert.equal(c.key, 'PvP-Tryt Urador');
 	assert.equal(c.copper, 12843700);
 	assert.equal(c.gear[0].link, LINK);
+	assert.equal(c.gear[0].icon, 133229);
+	assert.equal(c.bags[0].icon, null);
 	assert.equal(c.bags.length, 1);
 	assert.equal(c.bags[0].link, '');
 	assert.equal(c.bank[0].count, 40);

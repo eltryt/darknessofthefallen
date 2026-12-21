@@ -17241,7 +17241,7 @@ a.gd-card:hover .gd-card-body {
 	padding: 5px 0;
 	border-bottom: 1px solid #1e2230;
 }
-.inv-gear span {
+.inv-gear li > span:first-child {
 	flex: none;
 	width: 96px;
 	color: var(--muted);
@@ -17337,6 +17337,28 @@ a.gd-card:hover .gd-card-body {
 	color: var(--q, var(--ink));
 	font-size: 0.75rem;
 	font-weight: 700;
+	overflow: hidden;
+}
+.inv-icon img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.inv-gear-icon {
+	display: block;
+	flex: none;
+	align-self: center;
+	width: 22px;
+	height: 22px;
+	overflow: hidden;
+	border: 1px solid var(--q, #6b7080);
+	border-radius: 4px;
+}
+.inv-gear-icon img {
+	display: block;
+	width: 100%;
+	height: 100%;
 }
 .inv-icon b {
 	position: absolute;

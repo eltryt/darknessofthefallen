@@ -13,7 +13,7 @@
 --   },
 -- }
 
-local ADDON, VERSION = ..., "1.0.1"
+local ADDON, VERSION = ..., "1.0.2"
 local PREFIX = "|cffc9a25aDotFSync|r: "
 local DELAY = 2 -- segundos: los eventos de un mismo momento se agrupan en una sola captura
 
@@ -32,12 +32,12 @@ end
 local function slotInfo(bag, slot)
 	if Container.GetContainerItemInfo then
 		local info = Container.GetContainerItemInfo(bag, slot)
-		if info then return info.hyperlink, info.stackCount, info.quality, info.itemID end
+		if info then return info.hyperlink, info.stackCount, info.quality, info.itemID, info.iconFileID end
 		return nil
 	end
 	if GetContainerItemInfo then
-		local _, count, _, quality, _, _, link, _, _, id = GetContainerItemInfo(bag, slot)
-		return link, count, quality, id
+		local icon, count, _, quality, _, _, link, _, _, id = GetContainerItemInfo(bag, slot)
+		return link, count, quality, id, icon
 	end
 end
 local function itemLevel(link)
@@ -56,9 +56,18 @@ local function itemLevel(link)
 	end
 end
 
+-- El icono es el número de archivo de la textura: la web lo pide al servidor de imágenes de Blizzard.
+local function iconOf(id, icon)
+	if type(icon) ~= "number" then
+		local get = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+		icon = get and id and get(id) or nil
+	end
+	return type(icon) == "number" and icon or nil
+end
+
 -- El nombre va dentro del enlace (|h[Nombre]|h), así que no hace falta que el objeto
 -- esté en la caché del cliente para conocerlo.
-local function describe(link, count, quality, id)
+local function describe(link, count, quality, id, icon)
 	if not link then return nil end
 	id = id or tonumber(link:match("item:(%d+)"))
 	if not id then return nil end -- mascotas de jaula y similares: no son objetos
@@ -68,6 +77,7 @@ local function describe(link, count, quality, id)
 		cantidad = count or 1,
 		calidad = quality,
 		ilvl = itemLevel(link),
+		icono = iconOf(id, icon),
 		enlace = link,
 	}
 end
@@ -77,8 +87,8 @@ local function collect(bags)
 	local list, byLink = {}, {}
 	for _, bag in ipairs(bags) do
 		for slot = 1, numSlots(bag) do
-			local link, count, quality, id = slotInfo(bag, slot)
-			local item = describe(link, count, quality, id)
+			local link, count, quality, id, icon = slotInfo(bag, slot)
+			local item = describe(link, count, quality, id, icon)
 			if item then
 				local same = byLink[link]
 				if same then
@@ -133,7 +143,8 @@ local function equipment()
 	local list = {}
 	for slot = 1, 19 do
 		local link = GetInventoryItemLink("player", slot)
-		local item = describe(link, 1, GetInventoryItemQuality("player", slot), GetInventoryItemID("player", slot))
+		local item = describe(link, 1, GetInventoryItemQuality("player", slot), GetInventoryItemID("player", slot),
+			GetInventoryItemTexture("player", slot))
 		if item then
 			item.hueco, item.huecoNombre = slot, SLOT_NAMES[slot]
 			list[#list + 1] = item

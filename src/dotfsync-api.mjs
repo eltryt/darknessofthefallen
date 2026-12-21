@@ -52,6 +52,8 @@ function item(raw) {
 		count: int(raw.cantidad, 1, 1000000) ?? 1,
 		quality: int(raw.calidad, 0, 8),
 		ilvl: int(raw.ilvl, 0, 2000),
+		// Texture file id: the page asks Blizzard's image host for it.
+		icon: int(raw.icono, 1, 99999999),
 		link: link(raw.enlace),
 	};
 	const slot = int(raw.hueco, 0, 30);

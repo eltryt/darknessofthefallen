@@ -2,6 +2,7 @@
 // (gear, bags, bank, gold and professions), uploaded by the desktop program. Only the owner
 // sees it: the server answers with the characters whose name matches yours.
 import { wowheadItemUrl, loadTooltips } from './wowhead.js';
+import { foreverIconUrl, foreverIconFallback } from './armory-catalog.js';
 
 const QUALITY = ['poor', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'artifact', 'heirloom'];
 const QUALITY_FILTERS = [
@@ -55,6 +56,21 @@ export const goldParts = (copper) => ({
 	silver: Math.floor((copper % 10000) / 100),
 	copper: copper % 100,
 });
+// The game's icon when the addon saved it (a texture file id), else the name's initials.
+// A failed Forever icon swaps to its retail copy through paperdoll.js's listener.
+const iconHtml = (i, esc, size = 40) => {
+	if (i.icon) {
+		const key = `forever:${i.icon}`;
+		return `<img src="${esc(foreverIconUrl(key))}" data-icon-fallback="${esc(foreverIconFallback(key))}" alt="" width="${size}" height="${size}" loading="lazy">`;
+	}
+	return esc(
+		i.name
+			.split(/\s+/)
+			.map((w) => w[0])
+			.join('')
+			.slice(0, 2),
+	);
+};
 const count = (list) => (list || []).reduce((n, i) => n + (i.count || 1), 0);
 const avgItemLevel = (gear) => {
 	const lv = (gear || []).filter((i) => i.ilvl && ![4, 19].includes(i.slot)).map((i) => i.ilvl);
@@ -97,13 +113,7 @@ export async function mountInventory(host, ctx) {
 					? `Nivel de objeto ${i.ilvl}`
 					: '';
 		return `<li><a class="inv-item quality-${quality}" href="${wowheadItemUrl(i.id)}" target="_blank" rel="noopener">
-			<span class="inv-icon" aria-hidden="true">${esc(
-				i.name
-					.split(/\s+/)
-					.map((w) => w[0])
-					.join('')
-					.slice(0, 2),
-			)}${i.count > 1 ? `<b>${i.count}</b>` : ''}</span>
+			<span class="inv-icon" aria-hidden="true">${iconHtml(i, esc)}${i.count > 1 ? `<b>${i.count}</b>` : ''}</span>
 			<span class="inv-text"><strong>${esc(i.name)}</strong>${meta ? `<small>${esc(meta)}</small>` : ''}${
 				i.count > 1 ? `<span class="visually-hidden">, ${i.count} unidades</span>` : ''
 			}</span>
@@ -180,7 +190,7 @@ export async function mountInventory(host, ctx) {
 							.sort((a, b) => (a.slot || 0) - (b.slot || 0))
 							.map(
 								(i) =>
-									`<li class="quality-${QUALITY[i.quality ?? 1] || 'common'}"><span>${esc(i.slotName || '')}</span><a href="${wowheadItemUrl(i.id)}" target="_blank" rel="noopener">${esc(i.name)}</a><small>${i.ilvl || ''}</small></li>`,
+									`<li class="quality-${QUALITY[i.quality ?? 1] || 'common'}"><span>${esc(i.slotName || '')}</span>${i.icon ? `<span class="inv-gear-icon" aria-hidden="true">${iconHtml(i, esc, 22)}</span>` : ''}<a href="${wowheadItemUrl(i.id)}" target="_blank" rel="noopener">${esc(i.name)}</a><small>${i.ilvl || ''}</small></li>`,
 							)
 							.join('')}</ul>
 					</section>
