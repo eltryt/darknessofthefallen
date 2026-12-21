@@ -558,8 +558,15 @@ ${esc(event.description || '')}</textarea>
 												</label>`
 											: ''
 									}
-									<button type="submit" ${busy || event.state !== 'Abierta' ? 'disabled' : ''}>
-										Guardar y actualizar en Discord
+									${
+										event.provider === 'bot' && event.state === 'Finalizada'
+											? '<p class="muted">Ya terminó: pon una fecha futura y se reabre en Discord con el mismo mensaje y sus inscritos.</p>'
+											: ''
+									}<button
+										type="submit"
+										${busy || !(event.state === 'Abierta' || (event.provider === 'bot' && event.state === 'Finalizada')) ? 'disabled' : ''}
+									>
+										${event.state === 'Finalizada' ? 'Guardar y reabrir en Discord' : 'Guardar y actualizar en Discord'}
 									</button>
 								</form>
 							</details>
