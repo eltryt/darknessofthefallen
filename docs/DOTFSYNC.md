@@ -66,6 +66,12 @@ Sin ventana también vale: `python sync_core.py --enviar --reintentar` desde `de
 - Pruebas del endpoint: `node --test tests/dotfsync.test.mjs`.
 - Worker en local: `npx wrangler dev --local --var APP_ORIGIN:http://localhost:8787`, con `DOTFSYNC_KEY=…` en `.dev.vars` (ignorado por git), y `"url": "http://localhost:8787/api/dotfsync"` en `config.json`.
 
+### Publicar en CurseForge
+
+- `.github/workflows/curseforge.yml` sube el addon a CurseForge en cada push a `main` que toque `addons/DotFSync/`, **solo si cambió `## Version:` del `.toc`**. Cada versión publicada queda marcada con la etiqueta `dotfsync-v<versión>` y no se vuelve a subir. Por eso, con cada cambio del addon se sube la versión (1.1.0 → 1.1.1, o 1.2.0 si es algo nuevo).
+- El zip lleva solo el addon y el logo, con un `Wishlist.lua` vacío: nunca los datos de los miembros.
+- Hace falta, en GitHub › Settings › Secrets and variables › Actions: el secreto `CURSEFORGE_TOKEN` (curseforge.com › My Profile › API Tokens) y las variables `CURSEFORGE_PROJECT_ID` y `CURSEFORGE_GAME_VERSIONS` (ids separados por comas). Sin `CURSEFORGE_GAME_VERSIONS`, el flujo lista las versiones del juego que admite CurseForge, para elegir. Sin token ni proyecto, avisa y no publica.
+
 ### Las claves
 
 - **Personales** (lo normal): cada miembro genera la suya en Mi perfil › Inventario. Empiezan por `dotf_`; la web solo guarda su SHA-256 (`dotfsync_keys`), así que no se puede volver a enseñar: «Generar otra» la sustituye y «Anular» la borra. Con ella el programa sube **solo los personajes de ese miembro** (los demás del archivo se ignoran y la respuesta los lista en `others`) y baja la wishlist si su rango la ve.

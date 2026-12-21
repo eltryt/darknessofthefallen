@@ -1,0 +1,87 @@
+# Publica el addon DotFSync en CurseForge cuando cambia su versión (## Version: del .toc).
+# Cada versión se publica una sola vez: después se marca con la etiqueta dotfsync-v<versión>.
+# Necesita, en GitHub › Settings › Secrets and variables › Actions:
+#   secreto   CURSEFORGE_TOKEN          (curseforge.com › My Profile › API Tokens)
+#   variable  CURSEFORGE_PROJECT_ID     (el «Project ID» de la página del proyecto)
+#   variable  CURSEFORGE_GAME_VERSIONS  (ids de versión del juego separados por comas; si falta,
+#                                        el flujo lista las versiones que admite CurseForge y para)
+# El zip lleva solo el addon: nunca Wishlist.lua con datos de los miembros.
+name: Publish DotFSync to CurseForge
+on:
+  push:
+    branches: [main]
+    paths: ['addons/DotFSync/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: curseforge-dotfsync
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Read the version
+        id: version
+        shell: bash
+        run: |
+          version=$(grep -m1 '^## Version:' addons/DotFSync/DotFSync.toc | sed 's/^## Version:[[:space:]]*//' | tr -d '\r')
+          [ -n "$version" ] || { echo "El .toc no tiene ## Version:"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/dotfsync-v$version" >/dev/null; then
+            echo "La versión $version ya está publicada: sube ## Version: en el .toc para publicar otra."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check the settings
+        if: steps.version.outputs.skip != 'true'
+        id: settings
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          PROJECT: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          VERSIONS: ${{ vars.CURSEFORGE_GAME_VERSIONS }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$PROJECT" ]; then
+            echo "::warning::Falta CURSEFORGE_TOKEN o CURSEFORGE_PROJECT_ID: no se publica."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$VERSIONS" ]; then
+            echo "Falta CURSEFORGE_GAME_VERSIONS. Versiones que admite CurseForge (id · nombre):"
+            curl -fsS -H "X-Api-Token: $TOKEN" https://wow.curseforge.com/api/game/versions \
+              | jq -r 'sort_by(-.id) | .[] | "\(.id) · \(.name)"' | head -60
+            exit 1
+          fi
+      - name: Build the zip
+        if: steps.version.outputs.skip != 'true' && steps.settings.outputs.skip != 'true'
+        shell: bash
+        run: |
+          mkdir -p out/DotFSync/Media
+          cd addons/DotFSync
+          cp DotFSync.toc DotFSync.lua Datos.lua Ventana.lua Minimapa.lua ../../out/DotFSync/
+          cp Media/logo.tga Media/logo-128.tga ../../out/DotFSync/Media/
+          cd ../../out
+          printf -- '-- Aquí escribe el programa DotFSync la wishlist de la hermandad.\nDotFSyncWishlist = nil\n' > DotFSync/Wishlist.lua
+          zip -qr "DotFSync-${{ steps.version.outputs.version }}.zip" DotFSync
+      - name: Upload to CurseForge
+        if: steps.version.outputs.skip != 'true' && steps.settings.outputs.skip != 'true'
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          PROJECT: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          VERSIONS: ${{ vars.CURSEFORGE_GAME_VERSIONS }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          changelog=$(git log -n 10 --pretty='- %s' -- addons/DotFSync)
+          metadata=$(jq -n --arg v "$VERSION" --arg c "$changelog" --arg ids "$VERSIONS" '{
+            displayName: ("DotFSync " + $v), releaseType: "release", changelogType: "markdown",
+            changelog: $c, gameVersions: ($ids | split(",") | map(gsub(" "; "") | tonumber))
+          }')
+          curl -fsS -H "X-Api-Token: $TOKEN" \
+            --form-string "metadata=$metadata" -F "file=@out/DotFSync-$VERSION.zip" \
+            "https://wow.curseforge.com/api/projects/$PROJECT/upload-file"
+          git tag "dotfsync-v$VERSION"
+          git push origin "dotfsync-v$VERSION"
