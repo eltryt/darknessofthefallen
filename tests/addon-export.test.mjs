@@ -67,3 +67,32 @@ test('addon export: an old BiS row keeps its own item id', () => {
 	assert.match(text, /\nW;19019;Velmora;B;2;0;;Velmora\n/);
 	assert.match(text, /\nI;19019;Fuera del catálogo;Ragnaros$/);
 });
+
+test('addon export: a weapon wanted for both hands is one line with its hands in the note', () => {
+	const weapons = {
+		raids: [
+			{
+				bosses: [
+					{ name: 'Bandalar', items: [{ id: 7, name: 'Espada', type: 'Una mano · Espada' }] },
+				],
+			},
+		],
+	};
+	const line = (...hands) =>
+		buildAddonExport({
+			catalog: weapons,
+			roster,
+			wishes: hands.map(([slot, status, obtained]) =>
+				wish('c1', 'Velmora', 'Espada', status, { slot, obtained }),
+			),
+		})
+			.text.split('\n')
+			.filter((l) => l.startsWith('W;'));
+	assert.deepEqual(line(['off_hand', 'Mejora mayor'], ['main_hand', 'BiS']), [
+		'W;7;Velmora;B;2;0;Para las dos manos;Velmora',
+	]);
+	assert.deepEqual(line(['main_hand', 'BiS', true], ['off_hand', 'Mejora mayor']), [
+		'W;7;Velmora;M;2;0;Para la mano secundaria;Velmora',
+	]);
+	assert.deepEqual(line(['main_hand', 'BiS']), ['W;7;Velmora;B;2;0;;Velmora']);
+});

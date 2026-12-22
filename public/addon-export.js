@@ -7,7 +7,7 @@
 // Rows only keep the item's name, so the id comes from the raid catalogue (or the row's own
 // itemId, for old BiS rows); items without one can't be matched in the game and are counted.
 import { itemKey } from './wowhead.js';
-import { wishLabel, isWanted, countsAsLoot } from './wish-states.js';
+import { wishLabel, isWanted, countsAsLoot, mainWish, handsText } from './wish-states.js';
 
 export const ADDON_EXPORT_VERSION = 1;
 const classTokens = {
@@ -62,10 +62,19 @@ export function buildAddonExport({
 		raiders = new Map(),
 		used = new Map(),
 		missing = new Set();
+	// The addon knows one wish per character and item: a weapon wanted for both hands goes as
+	// one line, with the hands in its note.
+	const groups = new Map();
 	for (const w of wishes) {
-		const d = w.data || {};
+		if (!isWanted(w.data?.status)) continue;
+		const key = `${w.data?.characterId || w.data?.characterName}|${itemKey(w.data?.item)}`;
+		if (!groups.has(key)) groups.set(key, []);
+		groups.get(key).push(w);
+	}
+	for (const group of groups.values()) {
+		const d = mainWish(group).data || {};
 		const mark = marks[wishLabel(d.status)];
-		if (!isWanted(d.status) || !mark || !d.characterName) continue;
+		if (!mark || !d.characterName) continue;
 		const found = items.get(itemKey(d.item));
 		const id = Number(found?.id || d.itemId);
 		if (!Number.isInteger(id) || id <= 0) {
@@ -83,9 +92,10 @@ export function buildAddonExport({
 				`R;${name};${classTokens[c?.class] || ''};${pct == null ? '' : Math.round(pct)};${c ? got.get(c.user_id) || 0 : ''};${full}`,
 			);
 		}
+		const notes = [handsText(group, found), d.notes].filter(Boolean).join('. ');
 		const priority = Math.min(5, Math.max(1, Number(d.priority) || 5));
 		lines.push(
-			`W;${id};${name};${mark};${priority};${d.obtained ? 1 : 0};${clean(d.notes, 200)};${full}`,
+			`W;${id};${name};${mark};${priority};${d.obtained ? 1 : 0};${clean(notes, 200)};${full}`,
 		);
 		if (!used.has(id))
 			used.set(id, `I;${id};${clean(found?.name || d.item)};${clean(found?.boss || d.boss)}`);

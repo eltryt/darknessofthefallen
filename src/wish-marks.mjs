@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { audit, transaction } from './database-core.mjs';
 import { createWishRequest, recordWishChange, wishlistWindow } from './loot-rules.mjs';
 import { itemKey } from '../public/wowhead.js';
-import { wishLabel } from '../public/wish-states.js';
+import { mainWish, wishLabel } from '../public/wish-states.js';
 
 // Wishlist marks made in the game with the DotFSync addon («Mi wishlist»). They follow the
 // web's rules: only your own characters, and after the deadline adding or changing becomes a
@@ -81,11 +81,16 @@ function applyMark(db, mark, catalog, userId, relayedBy) {
 	const place = findItem(catalog, mark);
 	if (!place) return ['error', 'Ese objeto no está en las tablas de botín de la web.'];
 	const { raid, boss, item } = place;
-	const row = db
-		.prepare("SELECT * FROM wishlists WHERE user_id=? AND json_extract(data,'$.characterId')=?")
-		.all(c.user_id, c.id)
-		.find((r) => itemKey(JSON.parse(r.data).item) === itemKey(item.name));
-	const before = row ? JSON.parse(row.data) : null;
+	// A weapon wanted for both hands has two rows and the game shows one (addon-export.js):
+	// the mark changes that same one.
+	const row = mainWish(
+		db
+			.prepare("SELECT * FROM wishlists WHERE user_id=? AND json_extract(data,'$.characterId')=?")
+			.all(c.user_id, c.id)
+			.map((r) => ({ ...r, data: JSON.parse(r.data) }))
+			.filter((r) => itemKey(r.data.item) === itemKey(item.name)),
+	);
+	const before = row?.data ?? null;
 	if (mark.remove && !before) return ['ok', ''];
 	const same =
 		!mark.remove &&

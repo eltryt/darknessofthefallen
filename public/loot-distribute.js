@@ -1,6 +1,13 @@
 import { itemKey, wowheadItemUrl, loadTooltips } from './wowhead.js';
 import { loadRaidCatalog, itemIconUrl, bossPortrait } from './raid-catalog.js';
-import { wishLabel, wishClass, isWanted, countsAsLoot } from './wish-states.js';
+import {
+	wishLabel,
+	wishClass,
+	isWanted,
+	countsAsLoot,
+	mainWish,
+	handsText,
+} from './wish-states.js';
 import { classKey } from './roster-ui.js';
 
 // Quick loot distribution for loot officers: pick the call-up, then boss and item from
@@ -93,13 +100,22 @@ export async function mountLootDistribution(
 			event: state.event,
 		});
 
+	// One entry per character: who wants a weapon for both hands has a row for each.
+	const wishersBy = (item) => {
+		const rows = wishersOf.get(itemKey(item.name)) || [];
+		return [...new Set(rows.map((w) => w.data.characterId))].map((id) =>
+			rows.filter((w) => w.data.characterId === id),
+		);
+	};
 	function candidates(item) {
-		return (wishersOf.get(itemKey(item.name)) || [])
-			.map((w) => {
+		return wishersBy(item)
+			.map((rows) => {
+				const w = mainWish(rows);
 				const c = byChar.get(w.data.characterId);
 				const m = monthly.get(c.user_id);
 				return {
 					wish: w,
+					hands: handsText(rows, item),
 					character: c,
 					status: wishLabel(w.data.status),
 					priority: Number(w.data.priority) || 5,
@@ -131,7 +147,7 @@ export async function mountLootDistribution(
 			: '';
 
 	function itemTile(item) {
-		const count = (wishersOf.get(itemKey(item.name)) || []).length;
+		const count = wishersBy(item).length;
 		const selected = item.id === state.item;
 		return `<li><a href="${wowheadItemUrl(item.id)}" class="loot-item quality-${esc(item.quality)}${selected ? ' is-selected' : ''}${count ? ' is-marked' : ''}" data-ld-item="${item.id}" role="button" aria-pressed="${selected}"><span class="loot-icon"><img src="${itemIconUrl(item.icon)}" alt="" width="56" height="56" loading="lazy" decoding="async">${count ? `<span class="loot-mark ld-wanted" title="${count} lo quieren">${count}</span>` : ''}</span><span class="loot-name">${esc(item.name)}</span></a></li>`;
 	}
@@ -143,6 +159,7 @@ export async function mountLootDistribution(
 			<span class="ld-who"><strong>${esc(c.character.name)}</strong><small>${esc(c.character.display_name || '')}</small></span>
 			<span class="cu-pill ${wishClass(c.status)}">${esc(c.status)} · P${c.priority}</span>
 			<span class="ld-meta">${c.attendance === null ? 'Sin asistencia registrada' : `${c.attendance} %${c.eligible === false ? ' · no llega' : ''}`} · ${c.got} este mes</span>
+			${c.hands ? `<span class="ld-note">${esc(c.hands)}</span>` : ''}
 			${c.wish.data.notes ? `<span class="ld-note">«${esc(c.wish.data.notes)}»</span>` : ''}
 		</button></li>`;
 	}

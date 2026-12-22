@@ -474,3 +474,61 @@ test('the RCLootCouncil export becomes loot history and marks the wishlist obtai
 		await f.close();
 	}
 });
+
+test('the same weapon as BiS for both hands: each copy received marks one hand', async () => {
+	const f = await fixture();
+	try {
+		const c = await f.character('raider', 'Sombra');
+		await f.wish('raider', c, 'Rumination', 'off_hand');
+		await f.wish('raider', c, 'Rumination', 'main_hand');
+		const got = async () =>
+			(await f.request('/api/wishlists', 'raider')).body
+				.filter((w) => w.data.obtained)
+				.map((w) => w.data.slot)
+				.sort();
+		const csv = (...ids) =>
+			'player,date,time,id,item,response,instance,boss,isAwardReason,note,owner\n' +
+			ids
+				.map(
+					(id) =>
+						`Sombra,2026/12/17,23:27:00,${id},[Rumination],Bis,Hyjal Summit-40 Player,Jefe,false,,Tryt`,
+				)
+				.join('\n');
+		const send = async (...ids) =>
+			(await f.request('/api/loot/rc-import', 'raid_leader', 'POST', { text: csv(...ids) })).body;
+		assert.equal((await send('1797546434-1')).marked, 1);
+		assert.deepEqual(await got(), ['main_hand']);
+		// The same history again is the same single copy.
+		assert.equal((await send('1797546434-1')).marked, 0);
+		assert.deepEqual(await got(), ['main_hand']);
+		assert.equal((await send('1797546434-1', '1798151234-1')).marked, 1);
+		assert.deepEqual(await got(), ['main_hand', 'off_hand']);
+	} finally {
+		await f.close();
+	}
+});
+
+test('after the deadline the same weapon can be asked for once per hand', async () => {
+	const f = await fixture();
+	try {
+		const c = await f.character('raider', 'Sombra');
+		await f.request('/api/wishlist-window', 'loot_officer', 'POST', { closesAt: f.soon() });
+		await f.request('/api/wishlist-window/close', 'loot_officer', 'POST', {});
+		const ask = async (slot) =>
+			(
+				await f.request('/api/wishlist-requests', 'raider', 'POST', {
+					kind: 'add',
+					characterId: c,
+					item: 'Rumination',
+					slot,
+					status: 'BiS',
+					priority: 1,
+				})
+			).status;
+		assert.equal(await ask('main_hand'), 201);
+		assert.equal(await ask('off_hand'), 201);
+		assert.equal(await ask('off_hand'), 409);
+	} finally {
+		await f.close();
+	}
+});

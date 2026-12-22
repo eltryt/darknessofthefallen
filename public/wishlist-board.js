@@ -2,7 +2,7 @@
 // Two views: «Por raider» (one card per raider of the Lista de Raiders, with what they asked
 // for, boss by boss) and «Por objeto» (each item with everyone who wants it, BiS first).
 // Read-only: the loot officers and the recruitment officers see it; nobody edits from here.
-import { wishLabel, wishClass } from './wish-states.js';
+import { wishLabel, wishClass, handOf, hasBothHands, isOneHanded } from './wish-states.js';
 import { characterLink } from './roster-ui.js';
 import { loadItemNames, itemLink, itemKey, loadTooltips } from './wowhead.js';
 import { loadRaidCatalog, itemIconUrl } from './raid-catalog.js';
@@ -74,6 +74,14 @@ export async function mountWishlistBoard(host, ctx, rows) {
 					(markOrder[wishLabel(a.data.status)] ?? 3) - (markOrder[wishLabel(b.data.status)] ?? 3) ||
 					Number(a.data.priority) - Number(b.data.priority),
 			);
+	// Which hand a one-handed weapon is for, when it isn't just the main one.
+	const hand = (r) => {
+		const key = itemKey(r.data.item);
+		if (!isOneHanded(info.get(key))) return '';
+		const same = (byChar.get(r.data.characterId) || []).filter((x) => itemKey(x.data.item) === key);
+		if (handOf(r.data) === 'main_hand' && !hasBothHands(same)) return '';
+		return `<span class="wb-prio">${handOf(r.data) === 'off_hand' ? 'Mano secundaria' : 'Mano principal'}</span>`;
+	};
 	const mark = (status) =>
 		`<span class="wb-mark ${wishClass(status)}" title="${esc(wishLabel(status))}">${markIcon[wishLabel(status)] || '·'} ${esc(wishLabel(status))}</span>`;
 	const classTag = (c) =>
@@ -94,6 +102,7 @@ export async function mountWishlistBoard(host, ctx, rows) {
 						>${markIcon[wishLabel(r.data.status)] || '·'}</span
 					>
 					<span class="wb-name">${itemLink(r.data.item, ids, esc)}</span>
+					${hand(r)}
 					<span class="wb-prio" title="Prioridad (1 es la más alta)">P${esc(r.data.priority)}</span>
 					${r.data.obtained ? '<span class="wb-gotmark" title="Conseguido">✓</span>' : ''}
 				</span>
@@ -229,13 +238,16 @@ export async function mountWishlistBoard(host, ctx, rows) {
 										<h4>
 											${icon(i.name, 40)}
 											<span class="wb-name">${itemLink(i.name, ids, esc)}</span>
-											<small>${wants.filter((w) => !w.r.data.obtained).length} lo quieren</small>
+											<small
+												>${new Set(wants.filter((w) => !w.r.data.obtained).map((w) => w.c.id)).size}
+												lo quieren</small
+											>
 										</h4>
 										<ul>
 											${wants
 												.map(
 													({ c, r }) =>
-														`<li class="${r.data.obtained ? 'is-got' : ''}">${mark(r.data.status)} ${who(c)} <span class="wb-prio">P${esc(r.data.priority)}</span>${r.data.obtained ? ' <small>Conseguido</small>' : ''}${r.data.notes ? `<small class="wb-note">“${esc(r.data.notes)}”</small>` : ''}</li>`,
+														`<li class="${r.data.obtained ? 'is-got' : ''}">${mark(r.data.status)} ${who(c)} ${hand(r)} <span class="wb-prio">P${esc(r.data.priority)}</span>${r.data.obtained ? ' <small>Conseguido</small>' : ''}${r.data.notes ? `<small class="wb-note">“${esc(r.data.notes)}”</small>` : ''}</li>`,
 												)
 												.join('')}
 										</ul>

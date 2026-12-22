@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { audit, transaction } from './database-core.mjs';
-import { countsAsLoot } from '../public/wish-states.js';
+import { countsAsLoot, handOf, hasBothHands } from '../public/wish-states.js';
 import { HttpError, text, choice, can } from './domain.mjs';
 import { dmReady, discord, NO_REPLY } from './raid-lineup.mjs';
 
@@ -142,16 +142,32 @@ function notifyLootOfficers(db, kind, targetId) {
 
 // A character got an item: every wishlist row of that character for that item is marked
 // obtained (with its history row), so the wishlist follows the loot actually handed out.
-// Runs inside the caller's transaction; returns how many rows it marked.
+// A weapon wanted for both hands needs two copies: each one received marks one hand, the
+// main one first. Runs inside the caller's transaction, once the loot record is saved;
+// returns how many rows it marked.
 export function markWishObtained(db, actorId, characterId, item) {
 	const key = norm(item);
 	if (!characterId || !key) return 0;
 	let marked = 0;
-	for (const row of db
+	const rows = db
 		.prepare("SELECT * FROM wishlists WHERE json_extract(data,'$.characterId')=?")
-		.all(characterId)) {
-		const before = JSON.parse(row.data);
-		if (before.obtained || norm(before.item) !== key) continue;
+		.all(characterId)
+		.map((row) => ({ ...row, data: JSON.parse(row.data) }))
+		.filter((row) => norm(row.data.item) === key);
+	let pending = rows.filter((row) => !row.data.obtained);
+	if (hasBothHands(rows)) {
+		const received = db
+			.prepare("SELECT data FROM loot WHERE json_extract(data,'$.recipientCharacterId')=?")
+			.all(characterId)
+			.map((row) => JSON.parse(row.data))
+			.filter((d) => norm(d.item) === key && countsAsLoot(d)).length;
+		const left = Math.max(1, received) - (rows.length - pending.length);
+		pending = pending
+			.sort((a, b) => handOf(a.data).localeCompare(handOf(b.data)))
+			.slice(0, Math.max(0, left));
+	}
+	for (const row of pending) {
+		const before = row.data;
 		const after = { ...before, obtained: true };
 		db.prepare('UPDATE wishlists SET data=? WHERE id=?').run(JSON.stringify(after), row.id);
 		audit(db, actorId, 'wishlist.obtained', row.id, { before, after });
@@ -320,9 +336,9 @@ export function createWishRequest(db, user, v) {
 	}
 	const pending = db
 		.prepare(
-			"SELECT 1 FROM wishlist_requests WHERE user_id=? AND status='pending' AND kind=? AND (wishlist_id=? OR (wishlist_id IS NULL AND json_extract(payload,'$.item')=?))",
+			"SELECT 1 FROM wishlist_requests WHERE user_id=? AND status='pending' AND kind=? AND (wishlist_id=? OR (wishlist_id IS NULL AND json_extract(payload,'$.item')=? AND (json_extract(payload,'$.slot') IS 'off_hand')=?))",
 		)
-		.get(user.id, kind, wishlistId, payload.item ?? null);
+		.get(user.id, kind, wishlistId, payload.item ?? null, payload.slot === 'off_hand' ? 1 : 0);
 	if (pending) throw new HttpError(409, 'Ya tienes una petición pendiente para ese objeto.');
 	const id = randomUUID(),
 		alert = wishAlert(db, character.id, before || null, after);
@@ -416,9 +432,10 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 				if (!result.unknown.includes(line.player)) result.unknown.push(line.player);
 				continue;
 			}
-			if (!automatic) result.marked += markWishObtained(db, actorId, character.id, item);
+			const markIt = () => (result.marked += markWishObtained(db, actorId, character.id, item));
 			const rcId = line.id || `${line.player}|${line.date}|${line.time}|${item}`;
 			if (known.has(rcId)) {
+				if (!automatic) markIt();
 				result.repeated++;
 				continue;
 			}
@@ -435,6 +452,7 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 			);
 			if (twin >= 0) {
 				byHand.splice(twin, 1);
+				if (!automatic) markIt();
 				result.repeated++;
 				continue;
 			}
@@ -467,8 +485,7 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 				now(),
 			);
 			audit(db, actorId, 'loot.imported', id, { before: null, after: record });
-			if (automatic && countsAsLoot(record))
-				result.marked += markWishObtained(db, actorId, character.id, item);
+			if (!automatic || countsAsLoot(record)) markIt();
 			result.imported++;
 		}
 	});

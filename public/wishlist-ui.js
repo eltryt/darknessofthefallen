@@ -1,6 +1,16 @@
 import { loadItemNames, itemKey, itemLink, wowheadItemUrl, loadTooltips } from './wowhead.js';
 import { windowNotice, ownRequests } from './wishlist-rules-ui.js';
-import { wishMarks, wishLabel, isWanted, wishClass } from './wish-states.js';
+import {
+	wishMarks,
+	wishLabel,
+	isWanted,
+	wishClass,
+	fitsBothHands,
+	handOf,
+	hasBothHands,
+	isOneHanded,
+	mainWish,
+} from './wish-states.js';
 import {
 	loadRaidCatalog,
 	itemIconUrl as iconUrl,
@@ -19,7 +29,7 @@ const filters = [
 ];
 const PRIORITIES = [1, 2, 3, 4, 5];
 // Which raid, boss and item were open: saving reloads the section, and it reopens here.
-const memory = { raid: null, boss: null, item: null, view: 'boss' };
+const memory = { raid: null, boss: null, item: null, hand: 'main_hand', view: 'boss' };
 // The «Mi lista» view: every marked item of the character, by equipment slot in the
 // paperdoll's order, so nobody has to open each boss to see what they asked for.
 const SLOTS = [
@@ -35,10 +45,14 @@ const SLOTS = [
 	['feet', 'Pies'],
 	['finger', 'Anillos'],
 	['trinket', 'Abalorios'],
-	['main_hand', 'Armas'],
-	['off_hand', 'Mano izquierda'],
+	['main_hand', 'Mano principal y dos manos'],
+	['off_hand', 'Mano secundaria'],
 	['ranged', 'A distancia y reliquias'],
 	['other', 'Fichas, libros y otros'],
+];
+const HANDS = [
+	['main_hand', 'Mano principal'],
+	['off_hand', 'Mano secundaria'],
 ];
 // Tier tokens carry no slot in the loot tables: their icon tells which piece they are.
 const TOKEN_ICONS = [
@@ -110,10 +124,22 @@ export async function mountWishlist(host, character, refresh, ctx) {
 	const others = [];
 	for (const w of wishes) {
 		const key = itemKey(w.data.item);
-		if (bossesByItem.has(key)) wishByItem.set(key, w);
-		else others.push(w);
+		if (!bossesByItem.has(key)) others.push(w);
+		else if (wishByItem.has(key)) wishByItem.get(key).push(w);
+		else wishByItem.set(key, [w]);
 	}
-	const wishOf = (item) => wishByItem.get(itemKey(item.name));
+	const wishesOf = (item) => wishByItem.get(itemKey(item.name)) || [];
+	const wishOf = (item) => mainWish(wishesOf(item));
+	// One-handed weapons are marked hand by hand; everything else has a single mark.
+	const byHand = (item) =>
+		fitsBothHands(item, character.class) || (isOneHanded(item) && hasBothHands(wishesOf(item)));
+	const wishIn = (item, hand) => wishesOf(item).find((w) => handOf(w.data) === hand);
+	const editedWish = (item) => (byHand(item) ? wishIn(item, state.hand) : wishOf(item));
+	// The hand an item opens on: the one already marked, or the main one.
+	const firstHand = (item) => {
+		const w = item && wishOf(item);
+		return w && byHand(item) ? handOf(w.data) : 'main_hand';
+	};
 	const homeOf = (w) => {
 		const places = bossesByItem.get(itemKey(w.data.item)) || [];
 		return places.find((p) => itemKey(p.boss.name) === itemKey(w.data.boss)) || places[0];
@@ -135,6 +161,7 @@ export async function mountWishlist(host, character, refresh, ctx) {
 			raids[0].id,
 		boss: memory.boss,
 		item: memory.item,
+		hand: memory.hand,
 		filter: 'all',
 		view: memory.view,
 		query: '',
@@ -188,11 +215,11 @@ export async function mountWishlist(host, character, refresh, ctx) {
 	const shows = (item) => {
 		const w = wishOf(item);
 		if (state.filter === 'marked') return Boolean(w);
-		if (state.filter === 'BiS') return w?.data.status === 'BiS';
+		if (state.filter === 'BiS') return wishesOf(item).some((x) => x.data.status === 'BiS');
 		return true;
 	};
 	function newDraft(item) {
-		const w = item && wishOf(item);
+		const w = item && editedWish(item);
 		return w
 			? {
 					status: wishLabel(w.data.status),
@@ -228,17 +255,28 @@ export async function mountWishlist(host, character, refresh, ctx) {
 		const w = wishOf(item);
 		const selected = item.id === state.item;
 		const mark = w && wishMarks.find(([v]) => v === wishLabel(w.data.status));
-		return `<li><a href="${wowheadItemUrl(item.id)}" class="loot-item quality-${esc(item.quality)}${w ? ' is-marked ' + wishClass(w.data.status) : ''}${selected ? ' is-selected' : ''}${w?.data.obtained ? ' is-obtained' : ''}" data-item="${item.id}" role="button" aria-pressed="${selected}"><span class="loot-icon"><img src="${iconUrl(item.icon)}" alt="" width="56" height="56" loading="lazy" decoding="async">${mark ? `<span class="loot-mark" title="${esc(mark[1])}">${mark[2]}</span>` : ''}${w ? `<span class="loot-prio" title="Prioridad ${Number(w.data.priority)}">${Number(w.data.priority)}</span>` : ''}</span><span class="loot-name">${esc(item.name)}</span></a></li>`;
+		const both = hasBothHands(wishesOf(item)) ? ' ×2' : '';
+		return `<li><a href="${wowheadItemUrl(item.id)}" class="loot-item quality-${esc(item.quality)}${w ? ' is-marked ' + wishClass(w.data.status) : ''}${selected ? ' is-selected' : ''}${w?.data.obtained ? ' is-obtained' : ''}" data-item="${item.id}" role="button" aria-pressed="${selected}"><span class="loot-icon"><img src="${iconUrl(item.icon)}" alt="" width="56" height="56" loading="lazy" decoding="async">${mark ? `<span class="loot-mark" title="${esc(mark[1])}${both ? ', en las dos manos' : ''}">${mark[2]}${both}</span>` : ''}${w ? `<span class="loot-prio" title="Prioridad ${Number(w.data.priority)}">${Number(w.data.priority)}</span>` : ''}</span><span class="loot-name">${esc(item.name)}</span></a></li>`;
+	}
+
+	function handPicker(item) {
+		return `<fieldset class="mark-pick hand-pick"><legend>¿Para qué mano? <small>puedes marcar las dos</small></legend><div>${HANDS.map(
+			([hand, label]) => {
+				const w = wishIn(item, hand);
+				return `<button type="button" data-hand="${hand}" aria-pressed="${state.hand === hand}">${label}<small>${w ? `${esc(wishLabel(w.data.status))}${w.data.obtained ? ' · conseguido' : ''}` : 'Sin marcar'}</small></button>`;
+			},
+		).join('')}</div></fieldset>`;
 	}
 
 	function editor(boss) {
 		const item = currentItem();
 		if (!item)
 			return `<div class="loot-editor-empty"><span class="boss-portrait is-small">${portrait(boss, esc)}</span><p><strong>Elige un objeto</strong>Haz clic en un icono para marcarlo como BiS o mejora, darle prioridad y dejar una nota a los oficiales.</p></div>`;
-		const w = wishOf(item);
+		const w = editedWish(item);
 		const d = state.draft;
 		return `<form class="loot-editor-form" data-editor>
 			<div class="loot-editor-head quality-${esc(item.quality)}"><span class="loot-icon is-big"><img src="${iconUrl(item.icon)}" alt="" width="56" height="56"></span><div><strong>${itemLink(item.name, new Map([[itemKey(item.name), item.id]]), esc)}</strong><small>${esc(item.type || 'Ficha u objeto de misión')}</small>${w?.data.obtained ? '<span class="pill">Conseguido</span>' : ''}</div></div>
+			${byHand(item) ? handPicker(item) : ''}
 			<fieldset class="mark-pick"><legend>¿Qué es para ti?</legend><div>${wishMarks
 				.map(
 					([value, label, sign]) =>
@@ -328,7 +366,8 @@ export async function mountWishlist(host, character, refresh, ctx) {
 		const groups = new Map(SLOTS.map(([id]) => [id, []]));
 		for (const w of wishes) {
 			const home = wishByItem.has(itemKey(w.data.item)) ? homeOf(w) : null;
-			groups.get(home ? slotOf(home.item) : 'other').push({ w, home });
+			const slot = !home ? 'other' : isOneHanded(home.item) ? handOf(w.data) : slotOf(home.item);
+			groups.get(slot).push({ w, home });
 		}
 		const got = wishes.filter((w) => w.data.obtained).length;
 		const row = ({ w, home }) => {
@@ -435,12 +474,13 @@ export async function mountWishlist(host, character, refresh, ctx) {
 			raid: state.raid,
 			boss: state.boss,
 			item: state.item,
+			hand: state.hand,
 			view: state.view,
 		});
 	}
 	// Open an item in the boss view, with its editor ready.
-	function openItem(raid, boss, item) {
-		select({ view: 'boss', raid: raid.id, boss: boss.id, item: item.id });
+	function openItem(raid, boss, item, hand = firstHand(item)) {
+		select({ view: 'boss', raid: raid.id, boss: boss.id, item: item.id, hand });
 		rememberRaid(state.raid);
 		if (!shows(item)) state.filter = 'all';
 		state.query = '';
@@ -474,14 +514,14 @@ export async function mountWishlist(host, character, refresh, ctx) {
 			boss = currentBoss(),
 			raid = currentRaid(),
 			d = state.draft;
-		const w = wishOf(item);
+		const w = editedWish(item);
 		if (!w) {
 			const entry = {
 				characterId: character.id,
 				item: item.name,
 				raid: raid.name,
 				boss: boss.name,
-				slot: item.slot || '',
+				slot: byHand(item) ? state.hand : item.slot || '',
 				status: d.status,
 				priority: d.priority,
 				notes: d.notes,
@@ -505,12 +545,24 @@ export async function mountWishlist(host, character, refresh, ctx) {
 		const form = host.querySelector('[data-editor]');
 		if (!form) return;
 		const keepNotes = () => (state.draft.notes = form.elements.notes.value);
+		form.querySelectorAll('[data-hand]').forEach(
+			(b) =>
+				(b.onclick = () => {
+					keepNotes();
+					const item = currentItem();
+					const unsaved = !editedWish(item);
+					select({ hand: b.dataset.hand });
+					// Picking the mark first and the hand after must not lose the mark.
+					if (!unsaved || editedWish(item)) state.draft = newDraft(item);
+					renderEditor();
+				}),
+		);
 		form.querySelectorAll('[data-mark]').forEach(
 			(b) =>
 				(b.onclick = () => {
 					keepNotes();
 					state.draft.status = b.dataset.mark;
-					if (b.dataset.mark === 'BiS' && !wishOf(currentItem())) state.draft.priority = 1;
+					if (b.dataset.mark === 'BiS' && !editedWish(currentItem())) state.draft.priority = 1;
 					renderEditor();
 				}),
 		);
@@ -528,7 +580,7 @@ export async function mountWishlist(host, character, refresh, ctx) {
 			form.querySelector('[type=submit]').disabled = true;
 			void run(save);
 		};
-		const w = wishOf(currentItem());
+		const w = editedWish(currentItem());
 		const obtained = form.querySelector('[data-obtained]');
 		if (obtained && w)
 			obtained.onchange = () =>
@@ -593,7 +645,7 @@ export async function mountWishlist(host, character, refresh, ctx) {
 				(b.onclick = () => {
 					const w = wishes.find((x) => x.id === b.dataset.openWish);
 					const home = w && homeOf(w);
-					if (home) openItem(home.raid, home.boss, home.item);
+					if (home) openItem(home.raid, home.boss, home.item, handOf(w.data));
 				}),
 		);
 		host.querySelectorAll('[data-got]').forEach(
@@ -647,6 +699,7 @@ export async function mountWishlist(host, character, refresh, ctx) {
 					e.preventDefault();
 					const id = Number(a.dataset.item);
 					select({ item: state.item === id ? null : id });
+					select({ hand: firstHand(currentItem()) });
 					state.draft = newDraft(currentItem());
 					host.querySelectorAll('[data-item]').forEach((x) => {
 						const on = Number(x.dataset.item) === state.item;

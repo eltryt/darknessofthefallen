@@ -9899,6 +9899,14 @@ button.gm-note-x:hover {
 	grid-template-columns: repeat(3, 1fr);
 	gap: 6px;
 }
+.hand-pick > div {
+	grid-template-columns: repeat(2, 1fr);
+}
+.hand-pick legend small,
+.hand-pick button small {
+	color: var(--muted);
+	font-weight: 400;
+}
 .prio-pick > div {
 	display: grid;
 	grid-template-columns: repeat(5, 1fr);
