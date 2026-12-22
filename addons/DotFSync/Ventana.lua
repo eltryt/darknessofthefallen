@@ -293,8 +293,8 @@ local function Crear()
 	-- Raids (pestaña «Por jefe»)
 	f.raids = {}
 	for i, raid in ipairs(ns.BOTIN) do
-		local b = E.Boton(f, raid.corto, 94, 30)
-		b:SetPoint("TOPLEFT", 12 + (i - 1) * 93, -104)
+		local b = E.Boton(f, raid.corto, ({ 104, 104, 74 })[i] or 94, 30)
+		b:SetPoint("TOPLEFT", 12 + (i - 1) * 103, -104)
 		b.raid = raid
 		b:SetScript("OnClick", function()
 			elegidoRaid, elegidoJefe, elegidoBotin = raid, nil, nil
@@ -516,7 +516,7 @@ local function PintarEditor(d, completo)
 	e.estado:SetText(texto)
 end
 
-local function ObjetoCoincide(o) return Coincide(o[2]) or Coincide((GetItemInfo(o[1]))) end
+local function ObjetoCoincide(o) return Coincide(o[2]) or Coincide((ns.InfoObjeto(o[1]))) end
 
 local function PintarJefe(d)
 	local completo = d ~= nil and not d.mia
@@ -613,8 +613,7 @@ local function PintarJefe(d)
 		b:SetScript("OnEnter", TooltipObjeto)
 		b:SetScript("OnClick", function(self)
 			if IsModifiedClick("CHATLINK") then
-				local _, enlace = GetItemInfo(self.id)
-				if enlace then ChatEdit_InsertLink(enlace) end
+				ns.Enlazar(self.id)
 				return
 			end
 			elegidoBotin = self.id
@@ -675,7 +674,7 @@ local function PintarObjeto(d)
 		end
 		IconoObjeto(v.icono, elegidoObjeto)
 		v.nombre:SetText(ns.Nombre(elegidoObjeto))
-		local _, _, _, _, _, tipo, subtipo, _, hueco = GetItemInfo(elegidoObjeto)
+		local _, _, _, _, _, tipo, subtipo, _, hueco = ns.InfoObjeto(elegidoObjeto)
 		local jefe = d and d.objetos[elegidoObjeto] and d.objetos[elegidoObjeto].jefe
 		local partes = {}
 		for _, x in ipairs({ hueco and _G[hueco] or "", subtipo or tipo or "", jefe or "" }) do
@@ -812,8 +811,7 @@ local function PintarJugador(d)
 		end)
 		fila:SetScript("OnClick", function(self)
 			if IsModifiedClick("CHATLINK") then
-				local _, enlace = GetItemInfo(self.id)
-				if enlace then ChatEdit_InsertLink(enlace) end
+				ns.Enlazar(self.id)
 				return
 			end
 			local info = ns.DelBotin(self.id)
@@ -925,17 +923,27 @@ function ns.Pintar()
 	v.icono:SetTexture(nil)
 	v.nombre:SetText("")
 	v.detalle:SetText("")
-	if enSync then
-		v.sync:SetText(TextoSync(d, motivo))
-	elseif enAjustes then
-		ns.PintarAjustes(v.ajustes)
-	elseif enJefe then
-		PintarJefe(d)
-	elseif enObjeto then
-		v.anunciar:Show()
-		PintarObjeto(d)
-	else
-		PintarJugador(d)
+	v.anunciar:SetShown(enObjeto)
+	-- Si algo falla al pintar, se dice en la ventana: una captura basta para saber qué es
+	local ok, fallo = pcall(function()
+		if enSync then
+			v.sync:SetText(TextoSync(d, motivo))
+		elseif enAjustes then
+			ns.PintarAjustes(v.ajustes)
+		elseif enJefe then
+			PintarJefe(d)
+		elseif enObjeto then
+			PintarObjeto(d)
+		else
+			PintarJugador(d)
+		end
+	end)
+	if not ok then
+		v.derJefe:Fin(0)
+		v.editor:Hide()
+		v.vacio:Show()
+		v.vacio:SetText("|cffff8a8aEl addon ha fallado (" .. ns.VERSION .. "). Manda una captura de esto a Tryt:|r\n" .. tostring(fallo))
+		geterrorhandler()(fallo)
 	end
 end
 
@@ -966,7 +974,7 @@ function ns.Anunciar()
 	if not elegidoObjeto then return end
 	local _, partes = TextoAnuncio(elegidoObjeto)
 	if #partes == 0 then return end
-	local _, enlace = GetItemInfo(elegidoObjeto)
+	local _, enlace = ns.InfoObjeto(elegidoObjeto)
 	local d = ns.Datos()
 	local nombre = enlace or (d and d.objetos[elegidoObjeto] and d.objetos[elegidoObjeto].nombre) or ("objeto " .. elegidoObjeto)
 	-- El chat admite 255 caracteres por mensaje: si no cabe, sigue en otro
@@ -974,13 +982,13 @@ function ns.Anunciar()
 	local linea = nombre .. " · wishlist: "
 	for i, parte in ipairs(partes) do
 		if i > 1 and #linea + #parte > 245 then
-			SendChatMessage(linea, canal)
+			ns.Decir(linea, canal)
 			linea = parte
 		else
 			linea = linea .. (i > 1 and " · " or "") .. parte
 		end
 	end
-	SendChatMessage(linea, canal)
+	ns.Decir(linea, canal)
 	anunciado = elegidoObjeto
 	C_Timer.After(5, function() anunciado = nil ns.Pintar() end)
 	ns.Pintar()

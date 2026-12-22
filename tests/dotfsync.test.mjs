@@ -569,3 +569,11 @@ test('the RCLootCouncil history uploads by itself, once, and only for loot ranks
 		server.close();
 	}
 });
+
+test('the addon never calls the old game functions that some clients do not have', () => {
+	for (const file of ['Datos', 'Marcas', 'Ventana', 'Ajustes', 'Compartir', 'Minimapa', 'Estilo']) {
+		const code = readFileSync(new URL(`../addons/DotFSync/${file}.lua`, import.meta.url), 'utf8');
+		const old = code.match(/(?<![.\w])(GetItemInfo|SendChatMessage|ChatEdit_InsertLink)\(/g);
+		assert.equal(old, null, `${file}.lua: ${old}`);
+	}
+});

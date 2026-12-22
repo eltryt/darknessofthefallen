@@ -13,6 +13,16 @@ local _, ns = ...
 ns.ORO = "|cffc9a25a"
 function ns.Avisar(msg) DEFAULT_CHAT_FRAME:AddMessage(ns.ORO .. "DotFSync|r: " .. msg) end
 
+-- Los nombres antiguos (GetItemInfo, SendChatMessage, ChatEdit_InsertLink) solo existen si el juego
+-- tiene encendida la opción loadDeprecationFallbacks, y no todos la tienen: siempre estos.
+ns.InfoObjeto = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+ns.Decir = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+function ns.Enlazar(id)
+	local _, enlace = ns.InfoObjeto(id)
+	local poner = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
+	if enlace and poner then poner(enlace) end
+end
+
 local function SinReino(n) return n and (n:gsub("%-.*$", "")) or "" end
 local function Clave(n) return string.lower(SinReino(n)) end
 ns.Clave = Clave
@@ -187,7 +197,7 @@ function ns.Icono(id)
 end
 
 function ns.Nombre(id)
-	local nombre, _, calidad = GetItemInfo(id)
+	local nombre, _, calidad = ns.InfoObjeto(id)
 	if not nombre then
 		-- Aún no está en la caché del juego: el nombre de las tablas de botín o de la wishlist
 		local d, info = ns.Datos(), ns.DelBotin(id)
