@@ -194,7 +194,7 @@ end
 -- Descripción emergente de los objetos: quién lo pide
 -- ---------------------------------------------------------------------------------------
 local function AlTooltipObjeto(tt, id)
-	if not id or not ns.Datos() then return end
+	if not id or not ns.Op("tooltip") or not ns.Datos() then return end
 	local l, enGrupo = ns.Candidatos(id)
 	if #l == 0 then return end
 	tt:AddLine(" ")

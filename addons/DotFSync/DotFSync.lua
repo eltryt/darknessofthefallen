@@ -15,7 +15,7 @@
 -- }
 
 local ADDON, ns = ...
-local VERSION = "1.2.1"
+local VERSION = "1.3.0"
 local PREFIX = "|cffc9a25aDotFSync|r: "
 local DELAY = 2 -- segundos: los eventos de un mismo momento se agrupan en una sola captura
 
@@ -269,10 +269,10 @@ local function capture(parts)
 	char.faccion = UnitFactionGroup("player")
 	char.nivel = UnitLevel("player")
 	char.sexo = UnitSex("player")
-	char.oro = GetMoney()
+	char.oro = ns.Op("oro") and GetMoney() or nil
 	char.capturado = now
 	if parts.equipo then char.equipo = equipment() end
-	if parts.bolsas then
+	if parts.bolsas and ns.Op("bolsas") then
 		char.bolsas = collect(bagList())
 		char.bolsasFecha = now
 	end
@@ -280,12 +280,12 @@ local function capture(parts)
 		local list = professions()
 		if #list > 0 or not char.profesiones then char.profesiones = list end
 	end
-	if parts.banco and bankOpen then
+	if parts.banco and bankOpen and ns.Op("banco") then
 		local list = collect(bankList())
 		local first = not char.bancoFecha or (now - char.bancoFecha) > 60
 		char.banco = list
 		char.bancoFecha = now
-		if first then say("banco leído (" .. #list .. " objetos). Haz /reload cuando quieras subirlo.") end
+		if first and ns.Op("avisoBanco") then say("banco leído (" .. #list .. " objetos). Haz /reload cuando quieras subirlo.") end
 	end
 end
 
@@ -340,6 +340,7 @@ events.ADDON_LOADED = function(name)
 	if name ~= ADDON then return end
 	DotFSyncOpciones = DotFSyncOpciones or {}
 	DotFSyncOpciones.minimapa = DotFSyncOpciones.minimapa or {}
+	ns.PrepararAjustes()
 	ns.LimpiarMarcas()
 end
 events.PLAYER_LOGIN = function()
@@ -382,10 +383,14 @@ SlashCmdList.DOTF = function(arg)
 	arg = (arg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
 	if arg == "minimapa" then return ns.AlternarMinimapa() end
 	if arg == "auto" then
-		DotFSyncOpciones.sinAuto = not DotFSyncOpciones.sinAuto
-		say(DotFSyncOpciones.sinAuto and "la ventana ya no se abre sola." or "la ventana se abre sola al matar a un jefe y al despojarlo.")
+		local si = not (ns.Op("abrirJefe") or ns.Op("abrirBotin"))
+		ns.Poner("abrirJefe", si)
+		ns.Poner("abrirBotin", si)
+		ns.Pintar()
+		say(si and "la ventana se abre sola al matar a un jefe y al despojarlo." or "la ventana ya no se abre sola.")
 		return
 	end
+	if arg == "ajustes" or arg == "config" then return ns.AbrirAjustes() end
 	ns.Alternar()
 end
 

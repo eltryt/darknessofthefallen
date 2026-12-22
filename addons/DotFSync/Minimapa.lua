@@ -94,6 +94,7 @@ function ns.AlternarMinimapa()
 	local o = DotFSyncOpciones.minimapa
 	o.oculto = not o.oculto
 	ns.BotonMinimapa()
-	ns.Avisar(o.oculto and "botón del minimapa oculto. Sigue en la bolsa de addons; /dotf minimapa lo vuelve a enseñar."
+	ns.Pintar()
+	ns.Avisar(o.oculto and "botón del minimapa oculto. Sigue en la bolsa de addons; se vuelve a enseñar en Ajustes o con /dotf minimapa."
 		or "botón del minimapa visible.")
 end

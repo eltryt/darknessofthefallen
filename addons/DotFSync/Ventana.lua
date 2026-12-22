@@ -6,13 +6,13 @@ local _, ns = ...
 local ANCHO, ALTO, IZQ = 940, 580, 310
 local FILA_IZQ, FILA_DER = 44, 34
 local v -- la ventana
-local modo = "jefe" -- jefe | objeto | jugador | sync
+local modo = "jefe" -- jefe | objeto | jugador | sync | ajustes
 local elegidoObjeto, elegidoJugador
 local elegidoRaid, elegidoJefe, elegidoBotin -- pestaña «Por jefe»: raid, jefe e id del objeto
 local listaBotin -- ids que han caído (nil = todo lo pedido)
 local jefeBotin
 local filtro = ""
-local soloBanda = false
+local soloBanda = false -- el ajuste «Enseñar solo a los de la banda», leído al pintar
 
 local function Texto(padre, fuente, ancho, alinear)
 	local t = padre:CreateFontString(nil, "OVERLAY", fuente or "GameFontHighlight")
@@ -222,6 +222,7 @@ local function Crear()
 	local ok, f = pcall(CreateFrame, "Frame", "DotFSyncVentana", UIParent, "BasicFrameTemplateWithInset")
 	if not ok then f = CreateFrame("Frame", "DotFSyncVentana", UIParent) end
 	f:SetSize(ANCHO, ALTO)
+	f:SetScale(ns.Escala())
 	f:SetPoint("CENTER")
 	f:SetFrameStrata("HIGH")
 	f:SetClampedToScreen(true)
@@ -248,7 +249,7 @@ local function Crear()
 	f.titulo = Texto(f, "GameFontHighlight", ANCHO - 80, "CENTER")
 	f.titulo:SetPoint("TOP", 0, -6)
 	f.titulo:SetText(ns.ORO .. "Darkness of the Fallen|r · DotFSync")
-	f.fecha = Texto(f, "GameFontDisableSmall", 360, "RIGHT")
+	f.fecha = Texto(f, "GameFontDisableSmall", 280, "RIGHT")
 	f.fecha:SetPoint("TOPRIGHT", -16, -56)
 
 	f.pestanas = {
@@ -256,8 +257,10 @@ local function Crear()
 		Pestana(f, "Por objeto", "objeto", 174),
 		Pestana(f, "Por jugador", "jugador", 290),
 		Pestana(f, "Sincronización", "sync", 406),
+		Pestana(f, "Ajustes", "ajustes", 534),
 	}
 	f.pestanas[4]:SetWidth(124)
+	f.pestanas[5]:SetWidth(90)
 
 	-- Raids (pestaña «Por jefe»)
 	f.raids = {}
@@ -324,7 +327,7 @@ local function Crear()
 	chk:SetSize(24, 24)
 	chk:SetPoint("TOPRIGHT", -150, -92)
 	chk:SetScript("OnClick", function(self)
-		soloBanda = self:GetChecked() and true or false
+		ns.Poner("soloBanda", self:GetChecked())
 		ns.Pintar()
 	end)
 	f.chkTxt = Texto(f, "GameFontHighlightSmall")
@@ -371,6 +374,8 @@ local function Crear()
 	f.sync:SetJustifyV("TOP")
 	f.sync:SetSpacing(4)
 	f.sync:SetPoint("TOPLEFT", 30, -96)
+
+	f.ajustes = ns.CrearAjustes(f)
 
 	tinsert(UISpecialFrames, "DotFSyncVentana")
 	return f
@@ -787,8 +792,8 @@ local function TextoSync(d, motivo)
 	local char = ns.Personaje and ns.Personaje()
 	l[#l + 1] = ns.ORO .. "TUS PERSONAJES EN LA WEB|r"
 	if char and char.capturado then
-		l[#l + 1] = ("%s: equipo, bolsas, oro y profesiones capturados %s."):format(char.nombre or "?", Hace(char.capturado))
-		l[#l + 1] = char.bancoFecha and ("Banco: copia de %s (se actualiza al abrir el banco)."):format(Hace(char.bancoFecha))
+		l[#l + 1] = ("%s: datos capturados %s."):format(char.nombre or "?", Hace(char.capturado))
+		l[#l + 1] = not ns.Op("banco") and "Banco: apagado en Ajustes." or char.bancoFecha and ("Banco: copia de %s (se actualiza al abrir el banco)."):format(Hace(char.bancoFecha))
 			or "Banco: sin leer todavía. Abre el banco una vez con este personaje."
 	else
 		l[#l + 1] = "Este personaje todavía no está capturado: espera unos segundos."
@@ -813,27 +818,30 @@ local function TextoSync(d, motivo)
 	end
 	l[#l + 1] = " "
 	l[#l + 1] = ns.ORO .. "ATAJOS|r"
-	l[#l + 1] = "/dotf · abrir esta ventana   |   Alt + clic en un objeto · quién lo pide   |   /dotf auto · abrir sola con cada jefe o no"
+	l[#l + 1] = "/dotf · abrir esta ventana   |   Alt + clic en un objeto · quién lo pide   |   /dotf ajustes · qué hace el addon y qué no"
 	l[#l + 1] = "/dotfsync · resumen de la captura en el chat   |   /dotf minimapa · enseñar u ocultar el botón del minimapa"
 	return table.concat(l, "\n")
 end
 
 function ns.Pintar()
 	if not v or not v:IsShown() then return end
+	soloBanda = ns.Op("soloBanda")
+	v.chk:SetChecked(soloBanda)
 	local d, motivo = ns.Datos()
 	-- El botín y tus marcas se ven siempre; quién pide cada cosa, solo con la wishlist entera
 	local completo = d ~= nil and not d.mia
 	if (modo == "objeto" and not completo) or (modo == "jugador" and not d) then modo = "jefe" end
 	for _, b in ipairs(v.pestanas) do
-		b:SetEnabled(b.clave ~= modo and (b.clave == "sync" or b.clave == "jefe" or completo or (b.clave == "jugador" and d ~= nil)))
+		b:SetEnabled(b.clave ~= modo and (b.clave == "sync" or b.clave == "ajustes" or b.clave == "jefe" or completo or (b.clave == "jugador" and d ~= nil)))
 	end
 	local enSync = modo == "sync"
+	local enAjustes = modo == "ajustes"
 	local enObjeto = modo == "objeto"
 	local enJefe = modo == "jefe"
 	v.titulo:SetText(ns.ORO .. "Darkness of the Fallen|r · " ..
-		(enSync and "DotFSync" or (listaBotin and enObjeto and ("Reparto" .. (jefeBotin and (" · |cffffffff" .. jefeBotin .. "|r") or ""))) or (enJefe and "Botín por jefe" or "Wishlist")))
+		(enSync and "DotFSync" or enAjustes and "Ajustes" or (listaBotin and enObjeto and ("Reparto" .. (jefeBotin and (" · |cffffffff" .. jefeBotin .. "|r") or ""))) or (enJefe and "Botín por jefe" or "Wishlist")))
 	v.fecha:SetText(d and ("Wishlist de la web del " .. (d.fecha or "?")) or "")
-	for _, x in ipairs({ v.izq.sf, v.buscar, v.icono, v.nombre, v.detalle, v.pie, v.vacio }) do x:SetShown(not enSync) end
+	for _, x in ipairs({ v.izq.sf, v.buscar, v.icono, v.nombre, v.detalle, v.pie, v.vacio }) do x:SetShown(not enSync and not enAjustes) end
 	v.chk:SetShown(enObjeto or (enJefe and completo))
 	v.chkTxt:SetShown(enObjeto or (enJefe and completo))
 	v.izq.sf:SetPoint("TOPLEFT", 12, enJefe and -138 or -112)
@@ -845,12 +853,17 @@ function ns.Pintar()
 	Mostrar(v.cabObjeto, enObjeto)
 	Mostrar(v.cabJugador, modo == "jugador")
 	v.sync:SetShown(enSync)
+	v.ajustes:SetShown(enAjustes)
 	v.icono:SetTexCoord(0, 1, 0, 1)
 	v.icono:SetTexture(nil)
 	v.nombre:SetText("")
 	v.detalle:SetText("")
 	if enSync then
 		v.sync:SetText(TextoSync(d, motivo))
+		v.anunciar:Hide()
+		v.todo:Hide()
+	elseif enAjustes then
+		ns.PintarAjustes(v.ajustes)
 		v.anunciar:Hide()
 		v.todo:Hide()
 	elseif enJefe then
@@ -875,6 +888,11 @@ function ns.Abrir(ids, jefe, id)
 	if ids and v.buscar:GetText() ~= "" then v.buscar:SetText("") end
 	v:Show()
 	ns.Pintar()
+end
+
+function ns.AbrirAjustes()
+	modo = "ajustes"
+	ns.Abrir()
 end
 
 function ns.Alternar()
@@ -904,12 +922,12 @@ end
 local f = CreateFrame("Frame")
 f:SetScript("OnEvent", function(_, evento, ...)
 	if evento == "ENCOUNTER_END" then
-		-- Jefe muerto: se abre con su botín (con «/dotf auto» apagado, sale al abrirla a mano)
+		-- Jefe muerto: se abre con su botín (si está apagado en Ajustes, sale al abrirla a mano)
 		local enc, _, _, _, matado = ...
 		local sitio = (matado == 1 or matado == true) and ns.DelEncuentro(enc)
 		if sitio then
 			elegidoRaid, elegidoJefe, elegidoBotin = sitio.raid, sitio.jefe, nil
-			if Opciones().sinAuto then return ns.Pintar() end
+			if not ns.Op("abrirJefe") or ns.Op("raid_" .. sitio.raid.id) == false then return ns.Pintar() end
 			modo = "jefe"
 			if v and v.buscar:GetText() ~= "" then v.buscar:SetText("") end
 			if v then v.derJefe.sf:SetVerticalScroll(0) end
@@ -918,7 +936,7 @@ f:SetScript("OnEvent", function(_, evento, ...)
 		return
 	end
 	if evento == "GET_ITEM_INFO_RECEIVED" then
-		if v and v:IsShown() and modo ~= "sync" then
+		if v and v:IsShown() and modo ~= "sync" and modo ~= "ajustes" then
 			-- Muchos objetos llegan a la vez: se repinta una sola vez
 			if not f.pendiente then
 				f.pendiente = true
@@ -932,7 +950,7 @@ f:SetScript("OnEvent", function(_, evento, ...)
 		return
 	end
 	local d = ns.Datos()
-	if Opciones().sinAuto or not d or d.mia or not (IsInRaid() or IsInGroup()) then return end
+	if not ns.Op("abrirBotin") or not d or d.mia or not (IsInRaid() or IsInGroup()) then return end
 	local ids, vistos = {}, {}
 	for i = 1, GetNumLootItems() do
 		local id = ns.IdDe(GetLootSlotLink(i))
@@ -952,7 +970,7 @@ f:RegisterEvent("GROUP_ROSTER_UPDATE")
 
 if HandleModifiedItemClick then
 	hooksecurefunc("HandleModifiedItemClick", function(enlace)
-		if not IsAltKeyDown() or IsShiftKeyDown() or IsControlKeyDown() then return end
+		if not ns.Op("altClic") or not IsAltKeyDown() or IsShiftKeyDown() or IsControlKeyDown() then return end
 		local id = ns.IdDe(enlace)
 		local d = ns.Datos()
 		if id and d and not d.mia and d.deseos[id] then ns.Abrir({ id }, nil, id) end
