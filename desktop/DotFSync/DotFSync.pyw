@@ -125,6 +125,9 @@ class App:
         self.next_value = self.card(cards, 1, "Próximo intento")
         self.wish_value = self.card(cards, 2, "Wishlist en el juego")
 
+        self.loot_note = self.label(body, "", fg=MUTED, font=self.f_small)
+        self.loot_note.pack(fill="x", pady=(8, 0))
+
         self.banner = tk.Label(body, bg=WARN_BG, fg="#ffd08a", wraplength=540, justify="left",
                                anchor="w", padx=12, pady=10, highlightthickness=1,
                                highlightbackground=WARN_LINE)
@@ -197,6 +200,7 @@ class App:
         else:
             self.banner.pack_forget()
         self.wish_value.configure(text=self.wishlist_text(), font=self.f_big if self.state.get("wishlist_bajada") else self.f_small)
+        self.loot_note.configure(text=self.loot_text())
         self.send_button.configure(state="disabled" if self.busy else "normal",
                                    text="Enviando…" if self.busy else "Actualizar web")
 
@@ -294,6 +298,16 @@ class App:
         self.fetch_wishlist()
         self.send()
 
+    # --- botín del RCLootCouncil ----------------------------------------------------------
+    def loot_text(self):
+        """Solo lo ve quien puede subir el botín: a los demás la web no se lo pide."""
+        b = self.state.get("botin")
+        if not b:
+            return ""
+        n = b.get("nuevas", 0)
+        news = "nada nuevo" if not n else f"{n} {'entrega nueva' if n == 1 else 'entregas nuevas'}"
+        return f"Botín del RCLootCouncil · {news} · {when(b.get('t'))}"
+
     # --- wishlist para el addon ---------------------------------------------------------
     def wishlist_text(self):
         estado = self.state.get("wishlist_estado")
@@ -369,6 +383,8 @@ class App:
                     self.last_error = ""
                     now = time.time()
                     self.state["ultimo_envio"] = now
+                    if data.get("botin"):
+                        self.state["botin"] = {"nuevas": data["botin"].get("imported", 0), "t": now}
                     enviados = self.state.setdefault("enviados", {})
                     game = core.normalize_game_dir(self.cfg.get("carpeta", ""))
                     try:
@@ -403,7 +419,7 @@ class App:
         """Mira si el juego ha vuelto a escribir el archivo; espera a que deje de cambiar."""
         game = core.normalize_game_dir(self.cfg.get("carpeta", ""))
         if game:
-            mark = core.fingerprint(core.saved_variable_files(game))
+            mark = core.fingerprint(core.saved_variable_files(game) + core.rc_files(game))
             if self.seen is None:
                 self.seen = mark
             elif mark != self.seen:

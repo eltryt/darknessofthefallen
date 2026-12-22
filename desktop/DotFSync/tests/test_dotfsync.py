@@ -92,6 +92,7 @@ class LuaReaderTest(unittest.TestCase):
 class _Handler(BaseHTTPRequestHandler):
     calls: list = []
     statuses: list = []
+    officer = False
 
     def do_POST(self):  # noqa: N802
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -100,12 +101,15 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
+        if self.path.endswith("/loot"):
+            self.wfile.write(json.dumps({"ok": True, "imported": len(body["entregas"])}).encode())
+            return
         keys = list(body["personajes"])
         marks = [
             {"clave": m["clave"], "id": m["id"], "t": m["t"], "r": "peticion", "texto": "Plazo ]=] cerrado"}
             for m in body.get("marcas", []) + body.get("recibidos", {}).get("marcas", [])
         ]
-        self.wfile.write(json.dumps({"ok": status == 200, "saved": keys, "older": [], "marcas": marks}).encode())
+        self.wfile.write(json.dumps({"ok": status == 200, "saved": keys, "older": [], "marcas": marks, "repartos": _Handler.officer}).encode())
 
     def log_message(self, *args):
         pass
@@ -200,6 +204,54 @@ class UploadTest(unittest.TestCase):
         self.assertIn("PvP-Mishuko Uchiha|278615|1797600000", core.load_answers())
         core.send_now(self.cfg)
         self.assertEqual(_Handler.calls[1][1]["recibidos"]["marcas"], [])
+
+    def test_rc_history_goes_up_only_for_loot_officers(self):
+        rc = """RCLootCouncilDB = {
+["global"] = {
+["log"] = {
+"<10:33:13> RCLootCouncilLootDB = roto { [",
+},
+},
+}
+RCLootCouncilLootDB = {
+["factionrealm"] = {
+["Alliance - PvP"] = {
+["Mishuko Uchiha"] = {
+{
+["id"] = "1797546434-3",
+["response"] = "Bis",
+["instance"] = "Onyxia's Lair-40 Player",
+["boss"] = "Onyxia",
+["owner"] = "Tryt Urador",
+["lootWon"] = "|cnIQ4:|Hitem:279031::::::::60|h[Máscara]|h|r",
+["isAwardReason"] = false,
+["note"] = "Es mi bis",
+},
+{
+["id"] = "1797546312-1",
+["response"] = "Disenchant",
+["lootWon"] = "|cnIQ4:|Hitem:1|h[Master's Belt]|h|r",
+["isAwardReason"] = true,
+},
+},
+},
+},
+}
+"""
+        (self.saved.parent / "RCLootCouncil.lua").write_text(rc, encoding="utf-8")
+        core.send_now(self.cfg)
+        self.assertEqual(len(_Handler.calls), 1)
+        _Handler.officer = True
+        self.addCleanup(setattr, _Handler, "officer", False)
+        answer = core.send_now(self.cfg)
+        self.assertEqual(answer["botin"]["imported"], 2)
+        awards = _Handler.calls[-1][1]["entregas"]
+        self.assertEqual([a["motivo"] for a in awards], [True, False])
+        self.assertEqual(awards[1], {
+            "id": "1797546434-3", "jugador": "Mishuko Uchiha", "objeto": "Máscara", "respuesta": "Bis",
+            "banda": "Onyxia's Lair-40 Player", "jefe": "Onyxia", "nota": "Es mi bis",
+            "reparte": "Tryt Urador", "motivo": False,
+        })
 
     def test_keeps_data_when_the_web_fails(self):
         _Handler.statuses[:] = [503]

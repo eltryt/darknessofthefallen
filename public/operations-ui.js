@@ -493,7 +493,9 @@ export async function operationTab(tab, el, ctx) {
 								<h3 id="rc-title">Subir lo repartido con el RC Loot Council</h3>
 								<p>
 									Se apunta en el historial y se marca como conseguido en la wishlist de cada uno.
-									Lo que ya estaba no se repite: puedes pegar el historial entero.
+									Lo que ya estaba no se repite: puedes pegar el historial entero. Con el programa
+									DotFSync abierto (1.5.0 o posterior) se sube solo al hacer <code>/reload</code>,
+									sin exportar nada.
 								</p>
 							</div>
 							<ol class="rc-steps">

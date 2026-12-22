@@ -473,3 +473,99 @@ test('el zip de CurseForge lleva todos los archivos que carga el addon', async (
 	for (const [, npc] of botin.matchAll(/npc = (\d+)/g))
 		assert.ok(retratos.includes(`${npc}.tga`), npc);
 });
+
+test('the RCLootCouncil history uploads by itself, once, and only for loot ranks', async () => {
+	const db = openDatabase(':memory:');
+	const keys = { adrios: 'dotf_' + 'a'.repeat(40), ana: 'dotf_' + 'b'.repeat(40) };
+	for (const [id, rank, name, surname] of [
+		['adrios', 'loot_officer', 'Adrios', ''],
+		['ana', 'member', 'Ana', 'Luz'],
+	]) {
+		db.prepare('INSERT INTO users VALUES(?,?,?,?)').run(id, id, rank, '2026-10-01');
+		db.prepare(
+			'INSERT INTO characters(id,user_id,name,surname,class,role,created_at) VALUES(?,?,?,?,?,?,?)',
+		).run(`c-${id}`, id, name, surname, 'Brujo', 'DPS distancia', '2026-10-01');
+		db.prepare(
+			'INSERT INTO dotfsync_keys(user_id,key_hash,created_at,last_used_at) VALUES(?,?,?,NULL)',
+		).run(id, createHash('sha256').update(keys[id]).digest('hex'), '2026-10-01');
+	}
+	const wish = (id, item) =>
+		db
+			.prepare('INSERT INTO wishlists(id,user_id,data) VALUES(?,?,?)')
+			.run(id, 'ana', JSON.stringify({ characterId: 'c-ana', item, status: 'BiS' }));
+	wish('w1', 'Serathil');
+	wish('w2', 'Deceit');
+	const byHand = (id, item, date) =>
+		db
+			.prepare('INSERT INTO loot(id,data,created_at) VALUES(?,?,?)')
+			.run(
+				id,
+				JSON.stringify({ item, date, recipientCharacterId: 'c-ana', recipientUserId: 'ana' }),
+				date,
+			);
+	byHand('mano', "Master's Belt", new Date(1797546500 * 1000 + 3600e3).toISOString());
+	const server = createServer(createApp(db, { APP_ORIGIN: ORIGIN, DOTFSYNC_KEY: KEY }));
+	await new Promise((r) => server.listen(0, '127.0.0.1', r));
+	const send = async (key, entregas) => {
+		const res = await fetch(`http://127.0.0.1:${server.address().port}/api/dotfsync/loot`, {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+			body: JSON.stringify({ entregas }),
+		});
+		return { status: res.status, body: await res.json() };
+	};
+	const award = (id, jugador, objeto, respuesta, extra = {}) => ({
+		id,
+		jugador,
+		objeto,
+		respuesta,
+		banda: "Onyxia's Lair-40 Player",
+		jefe: 'Onyxia',
+		nota: '',
+		reparte: 'Adrios',
+		motivo: false,
+		...extra,
+	});
+	const history = [
+		award('1797546434-3', 'Ana Luz', 'Serathil', 'Bis'),
+		award('1797546440-4', 'Ana Luz', 'Deceit', 'Pass'),
+		award('1797546500-5', 'Ana Luz', "Master's Belt", 'Bis'),
+		award('1797546510-6', 'Ana Otra', 'Serathil', 'Bis'),
+		award('1797546520-7', 'Adrios', 'Vis', 'Disenchant', { motivo: true }),
+		award('roto', 'Ana Luz', 'Vis', 'Bis'),
+	];
+	const obtained = () =>
+		db
+			.prepare('SELECT id,data FROM wishlists ORDER BY id')
+			.all()
+			.map((r) => !!JSON.parse(r.data).obtained);
+	try {
+		assert.equal((await send(keys.ana, history)).status, 403);
+		const first = (await send(keys.adrios, history)).body;
+		assert.deepEqual(first, {
+			ok: true,
+			imported: 2,
+			repeated: 1,
+			skipped: 1,
+			marked: 1,
+			unknown: ['Ana Otra'],
+		});
+		assert.deepEqual(obtained(), [true, false]);
+		// An officer corrects the web: the next upload of the same history respects it.
+		const row = db.prepare("SELECT id,data FROM loot WHERE data LIKE '%Serathil%'").get();
+		db.prepare('DELETE FROM loot WHERE id=?').run(row.id);
+		db.prepare(
+			"INSERT INTO audit(actor_id,action,target,changes,created_at) VALUES('adrios','loot.deleted',?,?,'2026-12-18')",
+		).run(row.id, JSON.stringify({ before: JSON.parse(row.data), after: null }));
+		db.prepare("UPDATE wishlists SET data=json_set(data,'$.obtained',json('false'))").run();
+		const again = (await send(KEY, history)).body;
+		assert.deepEqual([again.imported, again.repeated, again.marked], [0, 3, 0]);
+		assert.deepEqual(obtained(), [false, false]);
+		// The guild's shared key also brings what is new.
+		const more = [...history, award('1797546600-8', 'Ana Luz', 'Serathil', 'Bis')];
+		assert.equal((await send(KEY, more)).body.imported, 1);
+		assert.deepEqual(obtained(), [true, false]);
+	} finally {
+		server.close();
+	}
+});

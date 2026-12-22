@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { HttpError, can } from './domain.mjs';
 import { transaction } from './database-core.mjs';
 import { attendance } from './operations.mjs';
+import { importAwards } from './loot-rules.mjs';
 import { applyMarks, cleanMarks } from './wish-marks.mjs';
 import { buildAddonExport } from '../public/addon-export.js';
 
@@ -14,11 +15,13 @@ import { buildAddonExport } from '../public/addon-export.js';
 // nobody else sees them, officers included.
 export const PATH = '/api/dotfsync';
 export const WISHLIST_PATH = '/api/dotfsync/wishlist';
+export const LOOT_PATH = '/api/dotfsync/loot';
 export const KEY_PATH = '/api/dotfsync/key';
 export const MAX_BODY = 2 * 1024 * 1024;
 const MAX_CHARACTERS = 50;
 const MAX_ITEMS = 800;
 const MAX_PROFESSIONS = 20;
+const MAX_AWARDS = 1500;
 
 const digest = (value) => createHash('sha256').update(String(value)).digest();
 const hashKey = (key) => digest(key).toString('hex');
@@ -129,6 +132,27 @@ export function cleanUpload(payload) {
 	const chars = entries.map(character).filter(Boolean);
 	if (!chars.length) throw new HttpError(400, 'Ningún personaje válido en el envío.');
 	return chars;
+}
+
+// The RCLootCouncil history of a loot officer, with the field names of its own CSV export.
+export function cleanAwards(payload) {
+	const list = payload?.entregas;
+	if (!Array.isArray(list)) throw new HttpError(400, 'Falta la lista de entregas.');
+	if (list.length > MAX_AWARDS)
+		throw new HttpError(413, `Como mucho ${MAX_AWARDS} entregas por envío.`);
+	return list
+		.filter((e) => e && typeof e === 'object' && /^1\d{9}-\d{1,6}$/.test(e.id))
+		.map((e) => ({
+			id: e.id,
+			player: text(e.jugador, 60),
+			item: text(e.objeto, 120),
+			response: text(e.respuesta, 80),
+			instance: text(e.banda, 80),
+			boss: text(e.jefe, 80),
+			note: text(e.nota, 300),
+			owner: text(e.reparte, 60),
+			isAwardReason: String(e.motivo === true),
+		}));
 }
 
 export function saveUpload(db, chars, now = new Date(), userId = null) {
@@ -277,8 +301,9 @@ export async function dotfsyncTokenApi({
 	}
 	const upload = path === PATH && ['POST', 'PUT'].includes(method);
 	const wishlist = path === WISHLIST_PATH && method === 'GET';
-	if (!upload && !wishlist) return false;
-	throttle(req, upload ? 'dotfsync-upload' : 'dotfsync-wishlist', 20);
+	const awards = path === LOOT_PATH && method === 'POST';
+	if (!upload && !wishlist && !awards) return false;
+	throttle(req, awards ? 'dotfsync-loot' : upload ? 'dotfsync-upload' : 'dotfsync-wishlist', 20);
 	const who = signer(db, req, env);
 	if (!who) {
 		send(401, { error: 'Clave no válida.' }, noStore);
@@ -293,7 +318,16 @@ export async function dotfsyncTokenApi({
 		throw new HttpError(415, 'Se requiere JSON.');
 	if (Number(req.headers['content-length']) > MAX_BODY)
 		throw new HttpError(413, 'El envío es demasiado grande.');
+	const mayImport = !who.user || can(who.user, 'loot.import');
+	if (awards && !mayImport) throw new HttpError(403, 'Tu rango no puede subir el botín.');
 	const payload = await readBody(MAX_BODY);
+	if (awards) {
+		const result = importAwards(db, who.user?.id ?? 'shared-key', cleanAwards(payload), {
+			automatic: true,
+		});
+		send(200, { ok: true, ...result }, noStore);
+		return true;
+	}
 	let chars = cleanUpload(payload);
 	const marks = cleanMarks(payload.marcas);
 	// A personal key only uploads the member's own characters (by name, as on the web).
@@ -315,7 +349,8 @@ export async function dotfsyncTokenApi({
 			...applyMarks(db, relayedMarks, catalog, null, who.user?.id ?? 'shared-key'),
 		);
 	}
-	send(200, { ok: true, saved, older, others, marcas, relayed }, noStore);
+	// repartos: the program may send the RCLootCouncil history too (LOOT_PATH).
+	send(200, { ok: true, saved, older, others, marcas, relayed, repartos: mayImport }, noStore);
 	return true;
 }
 

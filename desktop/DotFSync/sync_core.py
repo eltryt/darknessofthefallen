@@ -17,9 +17,12 @@ from pathlib import Path
 
 from lua_reader import LuaError, parse_saved_variables
 
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 DEFAULT_URL = "https://darknessofthefallen.com/api/dotfsync"
 SV_NAME = "DotFSync.lua"
+RC_NAME = "RCLootCouncil.lua"
+RC_VARIABLE = "RCLootCouncilLootDB"
+RC_MAX = 1500  # como mucho, las últimas entregas
 VARIABLE = "DotFSyncDB"
 GAME_CANDIDATES = [
     r"C:\Program Files (x86)\World of Warcraft\_forever_",
@@ -109,6 +112,12 @@ def saved_variable_files(game_dir: Path) -> list[Path]:
     )
 
 
+def rc_files(game_dir: Path) -> list[Path]:
+    """El historial de RCLootCouncil, uno por cuenta, si se usa ese addon."""
+    root = game_dir / "WTF" / "Account"
+    return sorted(f for f in root.glob(f"*/SavedVariables/{RC_NAME}") if f.is_file())
+
+
 # --- leer -----------------------------------------------------------------------------------
 def _utf8(value):
     """El lector trabaja byte a byte (latin-1); aquí se vuelve a UTF-8, que es lo que guarda WoW."""
@@ -171,6 +180,52 @@ def collect(game_dir: Path) -> dict:
     if relayed or passed:
         payload["recibidos"] = {"personajes": relayed, "marcas": passed}
     return payload
+
+
+# --- entregas del RCLootCouncil ---------------------------------------------------------------
+def read_awards(path: Path) -> list[dict]:
+    """Las entregas del historial. Delante va el registro de errores del addon, enorme: se salta."""
+    data = path.read_bytes().decode("latin-1")
+    start = data.find(f"\n{RC_VARIABLE} = ")
+    if start < 0 and not data.startswith(f"{RC_VARIABLE} = "):
+        return []
+    db = _utf8(parse_saved_variables(data[start + 1:])).get(RC_VARIABLE)
+    realms = db.get("factionrealm") if isinstance(db, dict) else None
+    out = []
+    for players in realms.values() if isinstance(realms, dict) else []:
+        for player, entries in players.items() if isinstance(players, dict) else []:
+            if isinstance(entries, dict):  # una lista con huecos se lee como tabla
+                entries = list(entries.values())
+            for e in entries if isinstance(entries, list) else []:
+                if not isinstance(e, dict) or not e.get("id"):
+                    continue
+                link = str(e.get("lootWon") or "")
+                name = link[link.find("[") + 1:link.rfind("]")] if "[" in link and "]" in link else ""
+                if not name:
+                    continue
+                out.append({
+                    "id": str(e["id"]), "jugador": str(player), "objeto": name,
+                    "respuesta": str(e.get("response") or ""), "banda": str(e.get("instance") or ""),
+                    "jefe": str(e.get("boss") or ""), "nota": str(e.get("note") or ""),
+                    "reparte": str(e.get("owner") or ""), "motivo": e.get("isAwardReason") is True,
+                })
+    return out
+
+
+def collect_awards(game_dir: Path) -> list[dict]:
+    found: dict = {}
+    for f in rc_files(game_dir):
+        for award in read_awards(f):
+            found[award["id"]] = award
+    return sorted(found.values(), key=lambda a: a["id"])[-RC_MAX:]
+
+
+def send_awards(cfg: dict, game_dir: Path) -> dict | None:
+    """Sube el historial entero: la web se queda solo con lo que no tiene. None si no hay nada."""
+    awards = collect_awards(game_dir)
+    if not awards:
+        return None
+    return upload({"entregas": awards}, cfg["url"].rstrip("/") + "/loot", cfg["clave"])
 
 
 # --- marcas de la wishlist hechas en el juego -------------------------------------------------
@@ -368,6 +423,12 @@ def send_now(cfg: dict) -> dict:
     answer = upload(payload, cfg["url"], cfg["clave"])
     save_answers(answer.get("marcas"))
     clear_pending()
+    # Solo a quien la web deja subir el botín: a los demás ni se les lee el historial.
+    if answer.get("repartos"):
+        try:
+            answer["botin"] = send_awards(cfg, game)
+        except (LuaError, OSError) as e:
+            raise UploadError(f"Los personajes se subieron, pero no se puede leer el historial de RCLootCouncil: {e}", retry=False) from e
     return answer
 
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { audit, transaction } from './database-core.mjs';
+import { countsAsLoot } from '../public/wish-states.js';
 import { HttpError, text, choice, can } from './domain.mjs';
 import { dmReady, discord, NO_REPLY } from './raid-lineup.mjs';
 
@@ -154,7 +155,14 @@ export function markWishObtained(db, actorId, characterId, item) {
 		const after = { ...before, obtained: true };
 		db.prepare('UPDATE wishlists SET data=? WHERE id=?').run(JSON.stringify(after), row.id);
 		audit(db, actorId, 'wishlist.obtained', row.id, { before, after });
-		recordWishChange(db, { actorId, entryId: row.id, ownerId: row.user_id, before, after });
+		recordWishChange(db, {
+			// The guild's shared key is nobody's account: the change shows as the owner's.
+			actorId: actorId === 'shared-key' ? row.user_id : actorId,
+			entryId: row.id,
+			ownerId: row.user_id,
+			before,
+			after,
+		});
 		marked++;
 	}
 	return marked;
@@ -367,6 +375,106 @@ export function excuseAttendance(db, user, id, v) {
 	});
 }
 
+// RCLootCouncil awards → loot records, one per line of parseRcExport. An award already on the
+// web is skipped, by its RC id or because an officer registered it by hand. With `automatic`
+// (DotFSync sends the whole history every time) what an officer deleted stays deleted, only new
+// awards touch the wishlists, and the full name must match: the history can hold other groups.
+export function importAwards(db, actorId, lines, { automatic = false } = {}) {
+	const characters = db
+		.prepare('SELECT id,user_id,name,surname FROM characters WHERE archived_at IS NULL')
+		.all();
+	const findCharacter = (player) => {
+		const full = norm(player.replace(/-[^-\s]+$/, ''));
+		const first = full.split(/\s+/)[0];
+		return (
+			characters.find((c) => norm([c.name, c.surname].filter(Boolean).join(' ')) === full) ||
+			characters.find((c) => norm(c.name) === first && !(automatic && c.surname && full !== first))
+		);
+	};
+	const known = new Set(),
+		byHand = [];
+	for (const row of db.prepare('SELECT data FROM loot').all()) {
+		const d = JSON.parse(row.data);
+		if (d.rcId) known.add(d.rcId);
+		else byHand.push(d);
+	}
+	if (automatic)
+		for (const row of db.prepare("SELECT changes FROM audit WHERE action='loot.deleted'").all()) {
+			const rcId = JSON.parse(row.changes)?.before?.rcId;
+			if (rcId) known.add(rcId);
+		}
+	const result = { imported: 0, repeated: 0, skipped: 0, marked: 0, unknown: [] };
+	transaction(db, () => {
+		for (const line of lines) {
+			const item = (line.item.match(/\[([^\]]+)\]/) || [])[1] || line.item;
+			if (!line.player || !item || /^true$/i.test(line.isAwardReason)) {
+				result.skipped++;
+				continue;
+			}
+			const character = findCharacter(line.player);
+			if (!character) {
+				if (!result.unknown.includes(line.player)) result.unknown.push(line.player);
+				continue;
+			}
+			if (!automatic) result.marked += markWishObtained(db, actorId, character.id, item);
+			const rcId = line.id || `${line.player}|${line.date}|${line.time}|${item}`;
+			if (known.has(rcId)) {
+				result.repeated++;
+				continue;
+			}
+			const unix = Number(String(line.id || '').split('-')[0]);
+			const date =
+				unix > 1e9
+					? new Date(unix * 1000).toISOString()
+					: new Date(`${line.date.replace(/\//g, '-')}T${line.time || '00:00:00'}Z`).toISOString();
+			const twin = byHand.findIndex(
+				(d) =>
+					d.recipientCharacterId === character.id &&
+					norm(d.item) === norm(item) &&
+					Math.abs(Date.parse(d.date) - Date.parse(date)) < 12 * 3600e3,
+			);
+			if (twin >= 0) {
+				byHand.splice(twin, 1);
+				result.repeated++;
+				continue;
+			}
+			known.add(rcId);
+			const instance = line.instance.replace(/-\d+ Player$/i, '');
+			const recipientName = [character.name, character.surname].filter(Boolean).join(' ');
+			const record = {
+				item,
+				raidId: '',
+				raidTitle: rcRaids[norm(instance)] || instance || 'Raid',
+				boss: line.boss || '',
+				recipientCharacterId: character.id,
+				recipientUserId: character.user_id,
+				recipientName,
+				date,
+				reason: `Repartido con el RCLootCouncil${line.owner && line.owner !== 'Unknown' ? ` (${line.owner})` : ''}.`,
+				notes: line.note && line.note !== 'nil' ? `Nota del jugador: ${line.note}` : '',
+				method: 'RCLootCouncil',
+				requestType: rcResponses[norm(line.response)] || '',
+				rcResponse: line.response,
+				rcId,
+				candidates: [{ id: character.id, name: recipientName }],
+				council: [],
+				status: 'Asignado',
+			};
+			const id = randomUUID();
+			db.prepare('INSERT INTO loot(id,data,created_at) VALUES(?,?,?)').run(
+				id,
+				JSON.stringify(record),
+				now(),
+			);
+			audit(db, actorId, 'loot.imported', id, { before: null, after: record });
+			if (automatic && countsAsLoot(record))
+				result.marked += markWishObtained(db, actorId, character.id, item);
+			result.imported++;
+		}
+	});
+	return result;
+}
+
 export async function lootRulesApi({
 	db,
 	user,
@@ -391,78 +499,7 @@ export async function lootRulesApi({
 		if (typeof v.text !== 'string' || v.text.length > 2_000_000)
 			throw new HttpError(400, 'Pega el texto exportado del RCLootCouncil.');
 		const lines = parseRcExport(v.text);
-		const characters = db
-			.prepare('SELECT id,user_id,name,surname FROM characters WHERE archived_at IS NULL')
-			.all();
-		const findCharacter = (player) => {
-			const full = norm(player.replace(/-[^-\s]+$/, ''));
-			const first = full.split(/\s+/)[0];
-			return (
-				characters.find((c) => norm([c.name, c.surname].filter(Boolean).join(' ')) === full) ||
-				characters.find((c) => norm(c.name) === first)
-			);
-		};
-		const result = { imported: 0, repeated: 0, skipped: 0, marked: 0, unknown: [] };
-		transaction(db, () => {
-			for (const line of lines) {
-				const item = (line.item.match(/\[([^\]]+)\]/) || [])[1] || line.item;
-				if (!line.player || !item || /^true$/i.test(line.isAwardReason)) {
-					result.skipped++;
-					continue;
-				}
-				const character = findCharacter(line.player);
-				if (!character) {
-					if (!result.unknown.includes(line.player)) result.unknown.push(line.player);
-					continue;
-				}
-				result.marked += markWishObtained(db, user.id, character.id, item);
-				const rcId = line.id || `${line.player}|${line.date}|${line.time}|${item}`;
-				if (db.prepare("SELECT 1 FROM loot WHERE json_extract(data,'$.rcId')=?").get(rcId)) {
-					result.repeated++;
-					continue;
-				}
-				const unix = Number(String(line.id || '').split('-')[0]);
-				const date =
-					unix > 1e9
-						? new Date(unix * 1000).toISOString()
-						: new Date(
-								`${line.date.replace(/\//g, '-')}T${line.time || '00:00:00'}Z`,
-							).toISOString();
-				const instance = line.instance.replace(/-\d+ Player$/i, '');
-				const record = {
-					item,
-					raidId: '',
-					raidTitle: rcRaids[norm(instance)] || instance || 'Raid',
-					boss: line.boss || '',
-					recipientCharacterId: character.id,
-					recipientUserId: character.user_id,
-					recipientName: [character.name, character.surname].filter(Boolean).join(' '),
-					date,
-					reason: `Repartido con el RCLootCouncil${line.owner && line.owner !== 'Unknown' ? ` (${line.owner})` : ''}.`,
-					notes: line.note && line.note !== 'nil' ? `Nota del jugador: ${line.note}` : '',
-					method: 'RCLootCouncil',
-					requestType: rcResponses[norm(line.response)] || '',
-					rcResponse: line.response,
-					rcId,
-					candidates: [
-						{
-							id: character.id,
-							name: [character.name, character.surname].filter(Boolean).join(' '),
-						},
-					],
-					council: [],
-					status: 'Asignado',
-				};
-				const id = randomUUID();
-				db.prepare('INSERT INTO loot(id,data,created_at) VALUES(?,?,?)').run(
-					id,
-					JSON.stringify(record),
-					now(),
-				);
-				log('loot.imported', id, null, record);
-				result.imported++;
-			}
-		});
+		const result = importAwards(db, user.id, lines);
 		send(200, result);
 		return true;
 	}
