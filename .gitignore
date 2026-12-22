@@ -14,6 +14,7 @@ dist/
 desktop/DotFSync/config.json
 desktop/DotFSync/estado.json
 desktop/DotFSync/pendiente.json
+desktop/DotFSync/marcas.json
 desktop/DotFSync/*.tmp
 desktop/DotFSync/build/
 desktop/DotFSync/dist/

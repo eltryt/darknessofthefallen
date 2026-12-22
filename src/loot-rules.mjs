@@ -279,6 +279,70 @@ const requestRow = (r) => ({
 	payload: JSON.parse(r.payload),
 });
 
+// After the deadline a member asks for an addition or a change (from the web or the game).
+export function createWishRequest(db, user, v) {
+	if (wishlistWindow(db).state !== 'closed')
+		throw new HttpError(409, 'El plazo de la wishlist está abierto: haz el cambio directamente.');
+	const kind = choice(v.kind, ['add', 'change'], 'tipo de petición'),
+		reason = text(v.reason ?? '', 'motivo', 500, false);
+	let character,
+		payload,
+		before,
+		after,
+		wishlistId = null;
+	if (kind === 'add') {
+		character = db
+			.prepare('SELECT * FROM characters WHERE id=? AND archived_at IS NULL')
+			.get(text(v.characterId, 'personaje', 80));
+		if (!character) throw new HttpError(404, 'Personaje activo no encontrado.');
+		if (character.user_id !== user.id)
+			throw new HttpError(403, 'Solo puedes pedir cambios en la wishlist de tus personajes.');
+		payload = newEntry(v, character);
+		after = payload;
+	} else {
+		wishlistId = text(v.wishlistId, 'objeto de la wishlist', 80);
+		const row = db
+			.prepare('SELECT * FROM wishlists WHERE id=? AND user_id=?')
+			.get(wishlistId, user.id);
+		if (!row) throw new HttpError(404, 'Ese objeto ya no está en tu wishlist.');
+		before = JSON.parse(row.data);
+		payload = changeInput(v);
+		after = { ...before, ...payload };
+		character = { id: before.characterId, name: before.characterName };
+	}
+	const pending = db
+		.prepare(
+			"SELECT 1 FROM wishlist_requests WHERE user_id=? AND status='pending' AND kind=? AND (wishlist_id=? OR (wishlist_id IS NULL AND json_extract(payload,'$.item')=?))",
+		)
+		.get(user.id, kind, wishlistId, payload.item ?? null);
+	if (pending) throw new HttpError(409, 'Ya tienes una petición pendiente para ese objeto.');
+	const id = randomUUID(),
+		alert = wishAlert(db, character.id, before || null, after);
+	transaction(db, () => {
+		db.prepare(
+			`INSERT INTO wishlist_requests(id,user_id,character_id,character_name,kind,wishlist_id,payload,reason,alert,created_at)
+			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		).run(
+			id,
+			user.id,
+			character.id,
+			character.name || '',
+			kind,
+			wishlistId,
+			JSON.stringify(payload),
+			reason,
+			alert,
+			now(),
+		);
+		audit(db, user.id, 'wishlist.request_created', id, {
+			before: null,
+			after: { kind, wishlistId, payload, reason, alert },
+		});
+		notifyLootOfficers(db, 'wishlist-request', id);
+	});
+	return { id, alert };
+}
+
 // Excused absences leave the monthly percentage (attendanceMetrics in domain.mjs).
 export function excuseAttendance(db, user, id, v) {
 	const row = db.prepare('SELECT id,status FROM attendance WHERE id=?').get(id);
@@ -545,67 +609,7 @@ export async function lootRulesApi({
 			return true;
 		}
 		if (method === 'POST') {
-			if (wishlistWindow(db).state !== 'closed')
-				throw new HttpError(
-					409,
-					'El plazo de la wishlist está abierto: haz el cambio directamente.',
-				);
-			const v = await body(),
-				kind = choice(v.kind, ['add', 'change'], 'tipo de petición'),
-				reason = text(v.reason ?? '', 'motivo', 500, false);
-			let character,
-				payload,
-				before,
-				after,
-				wishlistId = null;
-			if (kind === 'add') {
-				character = db
-					.prepare('SELECT * FROM characters WHERE id=? AND archived_at IS NULL')
-					.get(text(v.characterId, 'personaje', 80));
-				if (!character) throw new HttpError(404, 'Personaje activo no encontrado.');
-				if (character.user_id !== user.id)
-					throw new HttpError(403, 'Solo puedes pedir cambios en la wishlist de tus personajes.');
-				payload = newEntry(v, character);
-				after = payload;
-			} else {
-				wishlistId = text(v.wishlistId, 'objeto de la wishlist', 80);
-				const row = db
-					.prepare('SELECT * FROM wishlists WHERE id=? AND user_id=?')
-					.get(wishlistId, user.id);
-				if (!row) throw new HttpError(404, 'Ese objeto ya no está en tu wishlist.');
-				before = JSON.parse(row.data);
-				payload = changeInput(v);
-				after = { ...before, ...payload };
-				character = { id: before.characterId, name: before.characterName };
-			}
-			const pending = db
-				.prepare(
-					"SELECT 1 FROM wishlist_requests WHERE user_id=? AND status='pending' AND kind=? AND (wishlist_id=? OR (wishlist_id IS NULL AND json_extract(payload,'$.item')=?))",
-				)
-				.get(user.id, kind, wishlistId, payload.item ?? null);
-			if (pending) throw new HttpError(409, 'Ya tienes una petición pendiente para ese objeto.');
-			const id = randomUUID(),
-				alert = wishAlert(db, character.id, before || null, after);
-			transaction(db, () => {
-				db.prepare(
-					`INSERT INTO wishlist_requests(id,user_id,character_id,character_name,kind,wishlist_id,payload,reason,alert,created_at)
-					 VALUES(?,?,?,?,?,?,?,?,?,?)`,
-				).run(
-					id,
-					user.id,
-					character.id,
-					character.name || '',
-					kind,
-					wishlistId,
-					JSON.stringify(payload),
-					reason,
-					alert,
-					now(),
-				);
-				log('wishlist.request_created', id, null, { kind, wishlistId, payload, reason, alert });
-				notifyLootOfficers(db, 'wishlist-request', id);
-			});
-			send(201, { id, alert });
+			send(201, createWishRequest(db, user, await body()));
 			return true;
 		}
 	}

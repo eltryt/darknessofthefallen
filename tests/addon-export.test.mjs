@@ -17,7 +17,7 @@ const catalog = {
 };
 const roster = [
 	{ id: 'c1', user_id: 'u1', name: 'Velmora', class: 'Brujo' },
-	{ id: 'c2', user_id: 'u2', name: 'Nyssa', class: 'Mago' },
+	{ id: 'c2', user_id: 'u2', name: 'Nyssa', surname: 'Lunargenta', class: 'Mago' },
 ];
 const wish = (characterId, characterName, item, status, extra = {}) => ({
 	data: { characterId, characterName, item, status, priority: 2, ...extra },
@@ -44,10 +44,10 @@ test('addon export: raiders, wishes and items in the line format the addon reads
 	});
 	const lines = text.split('\n');
 	assert.match(lines[0], /^DWISH;1;[^;]+;1797624000$/);
-	assert.ok(lines.includes('R;Velmora;WARLOCK;96;1'));
-	assert.ok(lines.includes('R;Nyssa;MAGE;;0'));
-	assert.ok(lines.includes('W;278450;Velmora;B;2;0;para el set ya'));
-	assert.ok(lines.includes('W;278450;Nyssa;m;5;1;'));
+	assert.ok(lines.includes('R;Velmora;WARLOCK;96;1;Velmora'));
+	assert.ok(lines.includes('R;Nyssa;MAGE;;0;Nyssa Lunargenta'));
+	assert.ok(lines.includes('W;278450;Velmora;B;2;0;para el set ya;Velmora'));
+	assert.ok(lines.includes('W;278450;Nyssa;m;5;1;;Nyssa Lunargenta'));
 	assert.ok(lines.includes('I;278450;Phantomspeaker Mask;Kathris the Haunted'));
 	assert.deepEqual(
 		{ wishes, raiders, items, missing },
@@ -62,6 +62,6 @@ test('addon export: an old BiS row keeps its own item id', () => {
 			wish('c1', 'Velmora', 'Fuera del catálogo', 'BiS', { itemId: 19019, boss: 'Ragnaros' }),
 		],
 	});
-	assert.match(text, /\nW;19019;Velmora;B;2;0;\n/);
+	assert.match(text, /\nW;19019;Velmora;B;2;0;;Velmora\n/);
 	assert.match(text, /\nI;19019;Fuera del catálogo;Ragnaros$/);
 });

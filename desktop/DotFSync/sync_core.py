@@ -17,7 +17,7 @@ from pathlib import Path
 
 from lua_reader import LuaError, parse_saved_variables
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 DEFAULT_URL = "https://darknessofthefallen.com/api/dotfsync"
 SV_NAME = "DotFSync.lua"
 VARIABLE = "DotFSyncDB"
@@ -44,6 +44,7 @@ def app_dir() -> Path:
 CONFIG_FILE = app_dir() / "config.json"
 STATE_FILE = app_dir() / "estado.json"
 PENDING_FILE = app_dir() / "pendiente.json"
+ANSWERS_FILE = app_dir() / "marcas.json"  # qué contestó la web a cada marca hecha en el juego
 
 
 # --- configuración y estado ---------------------------------------------------------------
@@ -135,6 +136,7 @@ def read_file(path: Path) -> dict:
 def collect(game_dir: Path) -> dict:
     """Junta los personajes de todas las cuentas en un solo envío."""
     characters: dict = {}
+    marks: dict = {}
     addon = None
     for f in saved_variable_files(game_dir):
         db = read_file(f)
@@ -147,7 +149,46 @@ def collect(game_dir: Path) -> dict:
                 old = characters.get(key)
                 if not old or (char.get("capturado") or 0) >= (old.get("capturado") or 0):
                     characters[key] = char
-    return {"formato": 1, "addon": addon, "programa": APP_VERSION, "personajes": characters}
+        for mark in db.get("marcas") if isinstance(db.get("marcas"), list) else []:
+            if isinstance(mark, dict) and mark.get("clave") and mark.get("id") and mark.get("t"):
+                marks[mark_key(mark)] = mark
+    payload = {"formato": 1, "addon": addon, "programa": APP_VERSION, "personajes": characters}
+    # Las que la web ya contestó no se repiten: el juego no las olvida hasta el siguiente /reload.
+    answered = prune_answers(set(marks))
+    waiting = [m for k, m in marks.items() if k not in answered]
+    if waiting:
+        payload["marcas"] = waiting
+    return payload
+
+
+# --- marcas de la wishlist hechas en el juego -------------------------------------------------
+def mark_key(mark: dict) -> str:
+    return f"{mark.get('clave')}|{mark.get('id')}|{mark.get('t')}"
+
+
+def load_answers() -> dict:
+    data = _read_json(ANSWERS_FILE, {})
+    return data if isinstance(data, dict) else {}
+
+
+def prune_answers(alive: set) -> dict:
+    """Olvida las respuestas de marcas que el juego ya borró."""
+    answers = load_answers()
+    kept = {k: v for k, v in answers.items() if k in alive}
+    if kept != answers:
+        _write_json(ANSWERS_FILE, kept)
+    return kept
+
+
+def save_answers(results) -> int:
+    """Guarda lo que contestó la web a cada marca; write_wishlist se lo cuenta al juego."""
+    results = [r for r in results or [] if isinstance(r, dict) and r.get("r")]
+    if results:
+        answers = load_answers()
+        for r in results:
+            answers[mark_key(r)] = {"r": str(r["r"]), "texto": str(r.get("texto") or "")}
+        _write_json(ANSWERS_FILE, answers)
+    return len(results)
 
 
 def fingerprint(files: list[Path]) -> tuple:
@@ -251,7 +292,14 @@ def write_wishlist(game_dir: Path, text: str, now: float | None = None) -> Path 
     target = folder / "Wishlist.lua"
     body = (
         "-- Escrito por el programa DotFSync con la wishlist de darknessofthefallen.com. No lo edites.\n"
+        f"DotFSyncPrograma = {lua_long_string(APP_VERSION)}\n"
         f"DotFSyncWishlist = {{ bajada = {int(now or time.time())}, texto = {lua_long_string(text)} }}\n"
+        "DotFSyncRespuestas = {\n"
+        + "".join(
+            f"\t[ {lua_long_string(k)} ] = {{ r = {lua_long_string(a['r'])}, texto = {lua_long_string(a['texto'])} }},\n"
+            for k, a in load_answers().items()
+        )
+        + "}\n"
     )
     tmp = target.with_suffix(".tmp")
     tmp.write_text(body, encoding="utf-8")
@@ -306,6 +354,7 @@ def send_now(cfg: dict) -> dict:
         raise UploadError("El archivo del addon todavía no tiene personajes. Haz /reload en el juego.", retry=False)
     queue(payload)
     answer = upload(payload, cfg["url"], cfg["clave"])
+    save_answers(answer.get("marcas"))
     clear_pending()
     return answer
 

@@ -101,7 +101,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         keys = list(body["personajes"])
-        self.wfile.write(json.dumps({"ok": status == 200, "saved": keys, "older": []}).encode())
+        marks = [
+            {"clave": m["clave"], "id": m["id"], "t": m["t"], "r": "peticion", "texto": "Plazo ]=] cerrado"}
+            for m in body.get("marcas", [])
+        ]
+        self.wfile.write(json.dumps({"ok": status == 200, "saved": keys, "older": [], "marcas": marks}).encode())
 
     def log_message(self, *args):
         pass
@@ -115,6 +119,8 @@ class UploadTest(unittest.TestCase):
         sv.mkdir(parents=True)
         (sv / "DotFSync.lua").write_text(SAMPLE, encoding="utf-8")
         core.PENDING_FILE = root / "pendiente.json"
+        core.ANSWERS_FILE = root / "marcas.json"
+        self.saved = sv / "DotFSync.lua"
         self.server = HTTPServer(("127.0.0.1", 0), _Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.cfg = {
@@ -136,6 +142,35 @@ class UploadTest(unittest.TestCase):
         self.assertEqual(auth, "Bearer clave-de-prueba")
         self.assertEqual(body["personajes"]["PvP-Tryt Urador"]["nivel"], 60)
         self.assertFalse(core.PENDING_FILE.exists())
+
+    def test_marks_are_sent_once_and_the_answer_reaches_the_game(self):
+        mark = """	["marcas"] = {
+		{
+			["clave"] = "PvP-Tryt Urador",
+			["personaje"] = "Tryt Urador",
+			["id"] = 278615,
+			["e"] = "B",
+			["p"] = 1,
+			["t"] = 1797600000,
+		}, -- [1]
+	},
+"""
+        with_mark = SAMPLE.replace('	["personajes"] = {', mark + '	["personajes"] = {', 1)
+        self.saved.write_text(with_mark, encoding="utf-8")
+        core.send_now(self.cfg)
+        self.assertEqual(_Handler.calls[0][1]["marcas"][0]["id"], 278615)
+        # El juego aún la tiene en su archivo, pero ya está contestada.
+        core.send_now(self.cfg)
+        self.assertNotIn("marcas", _Handler.calls[1][1])
+        game = Path(self.tmp.name) / "_forever_"
+        core.addon_dir(game).mkdir(parents=True)
+        body = core.write_wishlist(game, "DWISH;1;x;1").read_text(encoding="utf-8")
+        self.assertIn("[=[\nPvP-Tryt Urador|278615|1797600000]=]", body)
+        self.assertIn("texto = [==[\nPlazo ]=] cerrado]==]", body)
+        # Cuando el juego la borra, su respuesta se olvida.
+        self.saved.write_text(SAMPLE, encoding="utf-8")
+        core.send_now(self.cfg)
+        self.assertEqual(core.load_answers(), {})
 
     def test_keeps_data_when_the_web_fails(self):
         _Handler.statuses[:] = [503]
@@ -170,6 +205,7 @@ class WishlistFileTest(unittest.TestCase):
     def test_written_only_inside_the_addon_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             game = Path(tmp)
+            core.ANSWERS_FILE = game / "marcas.json"
             self.assertIsNone(core.write_wishlist(game, "DWISH;1;x;1"))
             core.addon_dir(game).mkdir(parents=True)
             path = core.write_wishlist(game, "DWISH;1;x;1\nW;19337;Ana;B;1;0;", now=1797600000)

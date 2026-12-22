@@ -11,10 +11,11 @@
 --       bolsas = { {id, nombre, cantidad, calidad, ilvl, enlace} }, bolsasFecha,
 --       banco = { ... }, bancoFecha (nil hasta abrir el banco una vez) },
 --   },
+--   marcas = { {clave, personaje, id, e, p, jefe, t} }, -- wishlist marcada en el juego (Marcas.lua)
 -- }
 
 local ADDON, ns = ...
-local VERSION = "1.1.0"
+local VERSION = "1.2.0"
 local PREFIX = "|cffc9a25aDotFSync|r: "
 local DELAY = 2 -- segundos: los eventos de un mismo momento se agrupan en una sola captura
 
@@ -339,6 +340,7 @@ events.ADDON_LOADED = function(name)
 	if name ~= ADDON then return end
 	DotFSyncOpciones = DotFSyncOpciones or {}
 	DotFSyncOpciones.minimapa = DotFSyncOpciones.minimapa or {}
+	ns.LimpiarMarcas()
 end
 events.PLAYER_LOGIN = function()
 	if ns.BotonMinimapa then ns.BotonMinimapa() end
@@ -367,7 +369,9 @@ local function count(list)
 	return n
 end
 
--- Para la ventana: el personaje con su última captura.
+-- Para la ventana: quién es el personaje, lo guardado de él y lo mismo con una captura nueva.
+ns.Identidad = playerIdentity
+function ns.Registro() return (record()) end
 function ns.Personaje()
 	flush()
 	return (record())

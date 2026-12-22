@@ -5,6 +5,9 @@ import { openDatabase } from '../src/db.mjs';
 import { createApp } from '../src/app.mjs';
 import { issueSession } from '../src/auth.mjs';
 import { cleanUpload } from '../src/dotfsync-api.mjs';
+import { applyMarks, cleanMarks } from '../src/wish-marks.mjs';
+import { buildLua, OUTPUT } from '../scripts/build-dotfsync-loot.mjs';
+import { readFileSync } from 'node:fs';
 
 const ORIGIN = 'http://localhost:3000';
 const KEY = 'k'.repeat(48);
@@ -206,7 +209,18 @@ test('personal keys: own characters only, wishlist for the ranks that read it', 
 		assert.match(text, /^DWISH;1;/);
 		assert.match(text, /\nW;19337;Ana;B;1;0;/);
 
-		assert.equal((await wishlist(await keyFor('ana'))).status, 403);
+		// A member who can't read everyone's wishlist gets only their own.
+		db.prepare('INSERT INTO wishlists(id,user_id,data) VALUES(?,?,?)').run(
+			'w2',
+			'tryt',
+			JSON.stringify({ characterId: 'c1', item: 'X', itemId: 5, priority: 1, status: 'BiS' }),
+		);
+		const own = await wishlist(await keyFor('ana'));
+		assert.equal(own.status, 200);
+		const mine = await own.json();
+		assert.equal(mine.wishes, 1);
+		assert.match(mine.text, /^DWISH;1;[^\n]+;mia\n/);
+		assert.doesNotMatch(mine.text, /Tryt/);
 		assert.equal((await wishlist(await keyFor('adrios'))).status, 200);
 		assert.equal((await wishlist('x'.repeat(40))).status, 401);
 
@@ -233,4 +247,110 @@ test('without any key, uploads are refused', async () => {
 	} finally {
 		server.close();
 	}
+});
+
+const catalog = {
+	raids: [
+		{
+			name: 'Cavernas del Túmulo',
+			bosses: [
+				{
+					id: 'barrow-chillhowl',
+					name: 'Chillhowl',
+					items: [{ id: 278615, name: 'Crown of the Hollow Queen', slot: 'head' }],
+				},
+			],
+		},
+	],
+};
+const NOW = Math.floor(Date.now() / 1000);
+const mark = (extra = {}) => ({
+	clave: 'PvP-Tryt Urador',
+	personaje: 'Tryt Urador',
+	id: 278615,
+	e: 'M',
+	p: 2,
+	jefe: 'barrow-chillhowl',
+	t: NOW,
+	...extra,
+});
+function marksDb() {
+	const db = openDatabase(':memory:');
+	for (const id of ['tryt', 'ana'])
+		db.prepare('INSERT INTO users VALUES(?,?,?,?)').run(id, id, 'member', '2026-10-01');
+	db.prepare(
+		'INSERT INTO characters(id,user_id,name,surname,class,role,created_at) VALUES(?,?,?,?,?,?,?)',
+	).run('c1', 'tryt', 'Tryt', 'Urador', 'Brujo', 'DPS distancia', '2026-10-01');
+	return {
+		db,
+		send: (extra, user = 'tryt') => applyMarks(db, cleanMarks([mark(extra)]), catalog, user)[0],
+		wishes: () =>
+			db
+				.prepare('SELECT data FROM wishlists')
+				.all()
+				.map((r) => JSON.parse(r.data)),
+	};
+}
+
+test('marks from the game: added, changed and removed with the rules of the web', () => {
+	const { db, send, wishes } = marksDb();
+	assert.equal(send().r, 'ok');
+	assert.deepEqual(wishes(), [
+		{
+			characterName: 'Tryt',
+			characterId: 'c1',
+			item: 'Crown of the Hollow Queen',
+			raid: 'Cavernas del Túmulo',
+			boss: 'Chillhowl',
+			slot: 'head',
+			notes: '',
+			status: 'Mejora mayor',
+			priority: 2,
+			obtained: false,
+		},
+	]);
+	// A BiS is always priority 1, whatever the file says.
+	assert.equal(send({ e: 'B', p: 4 }).r, 'ok');
+	assert.deepEqual([wishes()[0].status, wishes()[0].priority], ['BiS', 1]);
+	// Sent twice: nothing new in the history.
+	assert.equal(send({ e: 'B' }).r, 'ok');
+	assert.equal(db.prepare('SELECT COUNT(*) AS n FROM wishlist_changes').get().n, 2);
+	// A mark older than the last change on the web never overwrites it.
+	assert.equal(send({ e: 'm', t: NOW - 3600 }).r, 'error');
+	assert.equal(wishes()[0].status, 'BiS');
+	// Somebody else's key can't touch this character.
+	assert.equal(send({ e: 'X' }, 'ana').r, 'error');
+	assert.equal(send({ e: 'X' }).r, 'ok');
+	assert.deepEqual(wishes(), []);
+	assert.equal(send({ id: 1 }).r, 'error');
+	assert.deepEqual(cleanMarks([mark({ e: 'Z' }), mark({ t: 5 }), null, 'x']), []);
+	assert.deepEqual(cleanMarks(undefined), []);
+});
+
+test('marks from the game after the deadline become one request', () => {
+	const { db, send, wishes } = marksDb();
+	send();
+	db.prepare(
+		"INSERT INTO wishlist_windows(id,opened_at,closes_at,opened_by) VALUES('v','2026-12-01','2026-12-02','tryt')",
+	).run();
+	const requests = () => db.prepare('SELECT * FROM wishlist_requests').all();
+	assert.equal(send({ e: 'B' }).r, 'peticion');
+	assert.equal(wishes()[0].status, 'Mejora mayor');
+	assert.deepEqual(JSON.parse(requests()[0].payload), { status: 'BiS', priority: 1 });
+	// Sent again after an officer said no: it does not ask twice.
+	db.prepare("UPDATE wishlist_requests SET status='rejected'").run();
+	assert.equal(send({ e: 'B' }).r, 'peticion');
+	assert.equal(requests().length, 1);
+	// Removing stays allowed.
+	assert.equal(send({ e: 'X' }).r, 'ok');
+	assert.deepEqual(wishes(), []);
+});
+
+test('the boss loot inside the addon matches the raid catalogue', () => {
+	const raids = JSON.parse(readFileSync(new URL('../public/catalog/raids.json', import.meta.url)));
+	assert.equal(
+		readFileSync(OUTPUT, 'utf8').replace(/\r/g, ''),
+		buildLua(raids),
+		'Ejecuta node scripts/build-dotfsync-loot.mjs y sube la versión del addon.',
+	);
 });

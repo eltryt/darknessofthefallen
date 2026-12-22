@@ -1,12 +1,12 @@
 -- DotFSync · la wishlist de la web dentro del juego.
 --
--- El programa DotFSync la baja de darknessofthefallen.com (solo con la clave de un rango que
--- ve todas las wishlists: oficiales de botín, líderes de raid y más) y la escribe en
--- Wishlist.lua, dentro de esta carpeta. El juego lo lee al entrar o con /reload: no hay que
+-- El programa DotFSync la baja de darknessofthefallen.com y la escribe en Wishlist.lua, dentro
+-- de esta carpeta: entera con la clave de un rango que ve todas las wishlists (oficiales de
+-- botín, líderes de raid y más); con las demás claves, solo la tuya («mia»). El juego lo lee al entrar o con /reload: no hay que
 -- copiar ni pegar nada. Formato del texto (public/addon-export.js), una línea por registro:
---   DWISH;1;<fecha legible>;<marca de tiempo>
---   R;<nombre>;<CLASE en inglés>;<asistencia del mes 0-100>;<objetos recibidos este mes>
---   W;<id del objeto>;<nombre>;<B|M|m: BiS, Mejora mayor, Mejora menor>;<prioridad 1-5>;<1 si ya lo tiene>;<nota>
+--   DWISH;1;<fecha legible>;<marca de tiempo>[;mia]
+--   R;<nombre>;<CLASE en inglés>;<asistencia del mes 0-100>;<objetos recibidos este mes>;<nombre y apellido>
+--   W;<id del objeto>;<nombre>;<B|M|m: BiS, Mejora mayor, Mejora menor>;<prioridad 1-5>;<1 si ya lo tiene>;<nota>;<nombre y apellido>
 --   I;<id del objeto>;<nombre del objeto>;<jefe>
 local _, ns = ...
 
@@ -36,6 +36,7 @@ local function Leer(texto)
 	texto = (texto or ""):gsub("\r", "")
 	local d = { raiders = {}, deseos = {}, objetos = {}, porJugador = {}, nDeseos = 0 }
 	local cabecera = false
+	local cortos = {} -- cuántos comparten el nombre sin apellido
 	for linea in texto:gmatch("[^\n]+") do
 		linea = linea:gsub("^%s+", ""):gsub("%s+$", "")
 		local c = Campos(linea)
@@ -44,16 +45,19 @@ local function Leer(texto)
 			cabecera = true
 			d.fecha = c[3]
 			d.t = tonumber(c[4])
+			d.mia = c[5] == "mia"
 		elseif c[1] == "R" and c[2] and c[2] ~= "" then
-			d.raiders[Clave(c[2])] = { n = c[2], clase = c[3], asist = tonumber(c[4]), botin = tonumber(c[5]) }
+			local entero = (c[6] and c[6] ~= "") and c[6] or c[2]
+			cortos[c[2]] = (cortos[c[2]] or 0) + 1
+			d.raiders[Clave(entero)] = { n = c[2], entero = entero, clase = c[3], asist = tonumber(c[4]), botin = tonumber(c[5]) }
 		elseif c[1] == "W" then
 			local id = tonumber(c[2])
 			if id and c[3] and c[3] ~= "" and ns.ESTADOS[c[4]] then
-				local w = { id = id, n = c[3], e = c[4], p = tonumber(c[5]) or 5, tiene = c[6] == "1",
+				local k = Clave((c[8] and c[8] ~= "") and c[8] or c[3])
+				local w = { id = id, n = c[3], clave = k, e = c[4], p = tonumber(c[5]) or 5, tiene = c[6] == "1",
 					nota = (c[7] and c[7] ~= "") and c[7] or nil }
 				d.deseos[id] = d.deseos[id] or {}
 				table.insert(d.deseos[id], w)
-				local k = Clave(c[3])
 				d.porJugador[k] = d.porJugador[k] or {}
 				table.insert(d.porJugador[k], w)
 				d.nDeseos = d.nDeseos + 1
@@ -64,6 +68,14 @@ local function Leer(texto)
 		end
 	end
 	if not cabecera then return nil, "el archivo de la wishlist está dañado: vuelve a abrir el programa." end
+	-- Si dos se llaman igual, se enseñan con el apellido
+	for _, r in pairs(d.raiders) do
+		if cortos[r.n] > 1 then r.n = r.entero end
+	end
+	for clave, lista in pairs(d.porJugador) do
+		local r = d.raiders[clave]
+		for _, w in ipairs(lista) do w.n = r and r.n or w.n end
+	end
 	return d
 end
 
@@ -84,40 +96,47 @@ end
 -- ---------------------------------------------------------------------------------------
 -- Quién quiere un objeto, en el orden de la web: lo que pide → prioridad → asistencia → menos botín
 -- ---------------------------------------------------------------------------------------
+-- La banda puede dar «Mishuko» y la web «Mishuko Uchiha», o al revés: el nombre solo vale
+-- cuando a uno de los dos le falta el apellido, para no confundir a dos que se llaman igual.
+local function NombreDe(unidad)
+	local nombre, apellido = UnitName(unidad)
+	if nombre and apellido and apellido ~= "" and RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled() then
+		return nombre .. " " .. apellido
+	end
+	return nombre
+end
 function ns.EnBanda()
-	local l = {}
+	local l, primeras = {}, {}
 	if IsInRaid() or IsInGroup() then
 		for i = 1, GetNumGroupMembers() do
 			local nombre = IsInRaid() and GetRaidRosterInfo(i)
-				or (i == 1 and UnitName("player") or UnitName("party" .. (i - 1)))
-			-- La banda puede dar «Mishuko» y la web «Mishuko Uchiha»: vale también la primera palabra
+				or NombreDe(i == 1 and "player" or "party" .. (i - 1))
 			local k = nombre and Clave(nombre) or ""
 			if k ~= "" then
 				l[k] = true
-				l[k:match("^(%S+)") or k] = true
+				primeras[k:match("^(%S+)") or k] = true
 			end
 		end
 	end
-	return l
+	return l, primeras
 end
-local function Dentro(banda, nombre)
-	local k = Clave(nombre)
-	return banda[k] or banda[k:match("^(%S+)") or k] or false
+local function Dentro(banda, primeras, k)
+	return banda[k] or banda[k:match("^(%S+)") or k] or primeras[k] or false
 end
 
 function ns.Candidatos(id)
 	local d = ns.Datos()
 	local lista = d and d.deseos[id]
 	if not lista then return {}, false end
-	local banda = ns.EnBanda()
+	local banda, primeras = ns.EnBanda()
 	local enGrupo = next(banda) ~= nil
 	local l = {}
 	for _, w in ipairs(lista) do
-		local r = d.raiders[Clave(w.n)] or {}
+		local r = d.raiders[w.clave] or {}
 		l[#l + 1] = {
-			n = w.n, e = w.e, p = w.p, tiene = w.tiene, nota = w.nota,
+			n = w.n, clave = w.clave, e = w.e, p = w.p, tiene = w.tiene, nota = w.nota,
 			clase = r.clase, asist = r.asist, botin = r.botin,
-			dentro = not enGrupo or Dentro(banda, w.n),
+			dentro = not enGrupo or Dentro(banda, primeras, w.clave),
 		}
 	end
 	table.sort(l, function(a, b)
@@ -161,12 +180,14 @@ end
 
 function ns.Nombre(id)
 	local nombre, _, calidad = GetItemInfo(id)
-	local d = ns.Datos()
-	if nombre then
-		local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[calidad or 1]
-		return (c and c.hex or "|cffffffff") .. nombre .. "|r"
+	if not nombre then
+		-- Aún no está en la caché del juego: el nombre de las tablas de botín o de la wishlist
+		local d, info = ns.Datos(), ns.DelBotin(id)
+		nombre = info and info.nombre or (d and d.objetos[id] and d.objetos[id].nombre) or ("Objeto " .. id)
+		calidad = info and info.calidad or 4
 	end
-	return "|cffa335ee" .. ((d and d.objetos[id] and d.objetos[id].nombre) or ("Objeto " .. id)) .. "|r"
+	local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[calidad or 1]
+	return (c and c.hex or "|cffffffff") .. nombre .. "|r"
 end
 
 -- ---------------------------------------------------------------------------------------

@@ -48,10 +48,13 @@ Web  GET /api/dotfsync/wishlist  ──▶  programa  ──▶  AddOns\DotFSync
 ### La ventana del juego y la wishlist
 
 - Se abre con **el botón del logo junto al minimapa** (se arrastra alrededor), desde **la bolsa de addons del minimapa** o con `/dotf`. `/dotf minimapa` oculta o enseña el botón.
+- **Por jefe** (la que sale al abrir): Barrow Deeps, Hyjal Summit y Onyxia, sus jefes y todo lo que puede tirar cada uno, con quién lo pide debajo de cada objeto. Lo ven todos; los nombres, solo quien ve todas las wishlists. Si acabas de matar a un jefe, sale el suyo.
+- **Marcar desde el juego:** en «Por jefe», elige un objeto y pulsa BiS (siempre prioridad 1), Mejora mayor o Mejora menor (prioridad 1 a 5) o Quitar. Vale para el personaje con el que estás. Los **patrones** tienen un solo botón, «Lo necesito», y solo si el personaje tiene esa profesión; en la web quedan como Mejora mayor, prioridad 1.
+- **Cuándo llega la marca a la web:** al hacer `/reload` con el programa (1.2.0 o posterior) abierto. Sigue las normas de la web: solo tus personajes y, con el plazo cerrado, añadir o cambiar se convierte en una petición a los oficiales de botín. Si en la web hay un cambio más nuevo del mismo objeto, gana el de la web. La respuesta se ve en el juego tras el siguiente `/reload`.
 - **Por objeto:** todo lo pedido, con su icono y cuántos lo piden como BiS, mejora mayor o menor. Al elegir uno, quién lo pide en el orden de la web (lo que pide → prioridad → asistencia → menos botín), quién está en la banda y quién lo tiene ya. «Anunciar en banda» lo escribe en el chat de banda.
 - **Por jugador:** la wishlist de cada uno con los iconos de los objetos, el jefe y si ya lo tiene. Clic en un objeto: quién más lo pide.
 - Se abre sola al despojar a un jefe si cae algo que alguien pide (`/dotf auto` lo apaga), y **Alt + clic** en cualquier objeto abre su reparto. La descripción emergente de los objetos dice quién los pide.
-- **Quién la tiene.** El programa la baja con la clave personal solo si tu rango ve todas las wishlists en la web (`wishlists.read`: oficial de botín, líder de raid, oficial, GM). Para el resto, la web responde 403 y la ventana solo enseña la sincronización. Los oficiales de botín de ahora: **Infusiones, Colhados, Adrios y Tryt** (comprueba en el Panel que los cuatro tienen ese rango o uno mayor).
+- **Quién la tiene.** El programa la baja con la clave personal solo si tu rango ve todas las wishlists en la web (`wishlists.read`: oficial de botín, líder de raid, oficial, GM). El resto baja solo la suya: ve el botín de cada jefe y sus marcas, no lo que piden los demás. Los oficiales de botín de ahora: **Infusiones, Colhados, Adrios y Tryt** (comprueba en el Panel que los cuatro tienen ese rango o uno mayor).
 - El programa la baja al abrirse, después de cada envío y cada 15 minutos; la escribe en `AddOns\DotFSync\Wishlist.lua` (está en `.gitignore`: lleva datos de los miembros). El juego la lee al hacer `/reload`. **La primera vez hay que cerrar y abrir el juego**: el juego no ve archivos nuevos de un addon hasta reiniciarse.
 - DotFSync sustituye al addon `DarknessWishlist` (el de copiar y pegar). Si los dos están activos, la descripción emergente no se repite, pero lo mejor es desactivar `DarknessWishlist`.
 
@@ -64,6 +67,8 @@ Sin ventana también vale: `python sync_core.py --enviar --reintentar` desde `de
 - Pruebas del programa: `python -m unittest discover -s tests` en `desktop/DotFSync`.
 - Generar el `.exe`: `powershell -ExecutionPolicy Bypass -File build.ps1` en `desktop/DotFSync` (pasa las pruebas, llama a PyInstaller y copia `config.json` junto al `.exe`).
 - Pruebas del endpoint: `node --test tests/dotfsync.test.mjs`.
+- El botín del addon (`Botin.lua`) sale de `public/catalog/raids.json`: si cambia el catálogo, `node scripts/build-dotfsync-loot.mjs` y sube la versión del addon. Una prueba avisa si se queda atrás.
+- Un archivo nuevo del addon va también en la lista de `.github/workflows/curseforge.yml`, y obliga a cerrar y abrir el juego.
 - Worker en local: `npx wrangler dev --local --var APP_ORIGIN:http://localhost:8787`, con `DOTFSYNC_KEY=…` en `.dev.vars` (ignorado por git), y `"url": "http://localhost:8787/api/dotfsync"` en `config.json`.
 
 ### Publicar en CurseForge
@@ -74,9 +79,9 @@ Sin ventana también vale: `python sync_core.py --enviar --reintentar` desde `de
 
 ### Las claves
 
-- **Personales** (lo normal): cada miembro genera la suya en Mi perfil › Inventario. Empiezan por `dotf_`; la web solo guarda su SHA-256 (`dotfsync_keys`), así que no se puede volver a enseñar: «Generar otra» la sustituye y «Anular» la borra. Con ella el programa sube **solo los personajes de ese miembro** (los demás del archivo se ignoran y la respuesta los lista en `others`) y baja la wishlist si su rango la ve.
+- **Personales** (lo normal): cada miembro genera la suya en Mi perfil › Inventario. Empiezan por `dotf_`; la web solo guarda su SHA-256 (`dotfsync_keys`), así que no se puede volver a enseñar: «Generar otra» la sustituye y «Anular» la borra. Con ella el programa sube **solo los personajes de ese miembro** (los demás del archivo se ignoran y la respuesta los lista en `others`) y baja la wishlist entera si su rango la ve, o solo la suya.
 - **La compartida** `DOTFSYNC_KEY` (64 caracteres) sigue valiendo: secret del Worker `darknessofthefallen-backend` y `desktop/DotFSync/config.json` (más su copia en `dist/`). Sube cualquier personaje y baja la wishlist. No se la des a nadie: para los oficiales, claves personales.
-- Nada de esto está en el repositorio: `config.json`, `estado.json`, `pendiente.json`, `dist/`, `build/`, `.dev.vars` y `addons/DotFSync/Wishlist.lua` están en `.gitignore`.
+- Nada de esto está en el repositorio: `config.json`, `estado.json`, `pendiente.json`, `marcas.json`, `dist/`, `build/`, `.dev.vars` y `addons/DotFSync/Wishlist.lua` están en `.gitignore`.
 - Para cambiar la compartida: pon una nueva en `config.json` y súbela con `npx wrangler secret put DOTFSYNC_KEY` (la pide por teclado).
 
 ## Decisiones tomadas

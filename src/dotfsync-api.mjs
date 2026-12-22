@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { HttpError, can } from './domain.mjs';
 import { transaction } from './database-core.mjs';
 import { attendance } from './operations.mjs';
+import { applyMarks, cleanMarks } from './wish-marks.mjs';
 import { buildAddonExport } from '../public/addon-export.js';
 
 // DotFSync: the desktop program uploads what the in-game addon saved (gear, bags, bank, gold
@@ -186,12 +187,20 @@ export function charactersFor(db, userId) {
 		.map((row) => ({ ...JSON.parse(row.data), receivedAt: row.received_at }));
 }
 
-// The wishlist text the addon reads (the same as «Copiar para el addon» on the board).
+// The wishlist text the addon reads (the same as «Copiar para el addon» on the board). Ranks
+// that can't read everyone's get only their own wishes, for «Mi wishlist» in the game.
 export async function wishlistExport(db, user, readCatalog, now = new Date()) {
+	const own = !can(user, 'wishlists.read');
 	const parse = (row) => ({ ...row, data: JSON.parse(row.data) });
-	const list = db.prepare('SELECT * FROM wishlists ORDER BY rowid DESC').all().map(parse);
+	const list = db
+		.prepare('SELECT * FROM wishlists ORDER BY rowid DESC')
+		.all()
+		.filter((row) => !own || row.user_id === user.id)
+		.map(parse);
 	const roster = db
-		.prepare('SELECT c.id,c.user_id,c.name,c.class FROM characters c WHERE c.archived_at IS NULL')
+		.prepare(
+			'SELECT c.id,c.user_id,c.name,c.surname,c.class FROM characters c WHERE c.archived_at IS NULL',
+		)
 		.all();
 	const loot = db.prepare('SELECT * FROM loot ORDER BY created_at DESC LIMIT 500').all().map(parse);
 	const catalog = await readCatalog().catch(() => ({ raids: [] }));
@@ -201,6 +210,7 @@ export async function wishlistExport(db, user, readCatalog, now = new Date()) {
 		catalog,
 		attendance: attendance(db, user, new URL('http://localhost/')),
 		loot,
+		own,
 		now,
 	});
 	return { text: out.text, wishes: out.wishes, raiders: out.raiders, missing: out.missing };
@@ -234,11 +244,6 @@ export async function dotfsyncTokenApi({
 		return true;
 	}
 	if (wishlist) {
-		// The ranks that read every wishlist on the web (Panel › Wishlists) read it in the game.
-		if (who.user && !can(who.user, 'wishlists.read')) {
-			send(403, { error: 'Tu rango no puede ver la wishlist de la hermandad.' }, noStore);
-			return true;
-		}
 		const reader = who.user || { id: 'system:dotfsync', rank: 'leader' };
 		send(200, await wishlistExport(db, reader, readCatalog), noStore);
 		return true;
@@ -247,7 +252,9 @@ export async function dotfsyncTokenApi({
 		throw new HttpError(415, 'Se requiere JSON.');
 	if (Number(req.headers['content-length']) > MAX_BODY)
 		throw new HttpError(413, 'El envío es demasiado grande.');
-	let chars = cleanUpload(await readBody(MAX_BODY));
+	const payload = await readBody(MAX_BODY);
+	let chars = cleanUpload(payload);
+	const marks = cleanMarks(payload.marcas);
 	// A personal key only uploads the member's own characters (by name, as on the web).
 	let others = [];
 	if (who.user) {
@@ -256,7 +263,10 @@ export async function dotfsyncTokenApi({
 		chars = chars.filter((c) => mine.has(c.name.toLowerCase()));
 	}
 	const { saved, older } = saveUpload(db, chars, new Date(), who.user?.id ?? null);
-	send(200, { ok: true, saved, older, others }, noStore);
+	const marcas = marks.length
+		? applyMarks(db, marks, await readCatalog(), who.user?.id ?? null)
+		: [];
+	send(200, { ok: true, saved, older, others, marcas }, noStore);
 	return true;
 }
 

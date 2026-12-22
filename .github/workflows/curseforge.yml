@@ -61,7 +61,7 @@ jobs:
         run: |
           mkdir -p out/DotFSync/Media
           cd addons/DotFSync
-          cp DotFSync.toc DotFSync.lua Datos.lua Ventana.lua Minimapa.lua ../../out/DotFSync/
+          cp DotFSync.toc DotFSync.lua Botin.lua Datos.lua Marcas.lua Ventana.lua Minimapa.lua ../../out/DotFSync/
           cp Media/logo.tga Media/logo-128.tga ../../out/DotFSync/Media/
           cd ../../out
           printf -- '-- Aquí escribe el programa DotFSync la wishlist de la hermandad.\nDotFSyncWishlist = nil\n' > DotFSync/Wishlist.lua

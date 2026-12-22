@@ -1,8 +1,8 @@
 // The text the loot officers paste in the game for the Darkness Wishlist addon (/dw importar).
 // One record per line, fields joined by «;» (addons/DarknessWishlist/Datos.lua reads it):
-//   DWISH;1;<readable date>;<unix time>
-//   R;<character>;<WoW class token>;<attendance this month 0-100 or empty>;<loot this month>
-//   W;<item id>;<character>;<B|M|m>;<priority 1-5>;<1 if obtained>;<notes>
+//   DWISH;1;<readable date>;<unix time>;<«mia» when it only carries the reader's own wishes>
+//   R;<character>;<WoW class token>;<attendance this month 0-100 or empty>;<loot this month>;<full name>
+//   W;<item id>;<character>;<B|M|m>;<priority 1-5>;<1 if obtained>;<notes>;<full name>
 //   I;<item id>;<item name>;<boss>
 // Rows only keep the item's name, so the id comes from the raid catalogue (or the row's own
 // itemId, for old BiS rows); items without one can't be matched in the game and are counted.
@@ -36,6 +36,7 @@ export function buildAddonExport({
 	catalog = { raids: [] },
 	attendance = null,
 	loot = [],
+	own = false,
 	now = new Date(),
 }) {
 	const items = new Map();
@@ -72,15 +73,19 @@ export function buildAddonExport({
 		}
 		const c = chars.get(d.characterId);
 		const name = clean(c?.name || d.characterName, 40);
-		if (!raiders.has(name)) {
+		// Two characters can share the first name: the surname tells them apart in the game.
+		const full = clean([c?.name || d.characterName, c?.surname].filter(Boolean).join(' '), 60);
+		if (!raiders.has(full)) {
 			const pct = c ? monthly.get(c.user_id) : undefined;
 			raiders.set(
-				name,
-				`R;${name};${classTokens[c?.class] || ''};${pct == null ? '' : Math.round(pct)};${c ? got.get(c.user_id) || 0 : ''}`,
+				full,
+				`R;${name};${classTokens[c?.class] || ''};${pct == null ? '' : Math.round(pct)};${c ? got.get(c.user_id) || 0 : ''};${full}`,
 			);
 		}
 		const priority = Math.min(5, Math.max(1, Number(d.priority) || 5));
-		lines.push(`W;${id};${name};${mark};${priority};${d.obtained ? 1 : 0};${clean(d.notes, 200)}`);
+		lines.push(
+			`W;${id};${name};${mark};${priority};${d.obtained ? 1 : 0};${clean(d.notes, 200)};${full}`,
+		);
 		if (!used.has(id))
 			used.set(id, `I;${id};${clean(found?.name || d.item)};${clean(found?.boss || d.boss)}`);
 	}
@@ -92,7 +97,7 @@ export function buildAddonExport({
 		minute: '2-digit',
 	});
 	const text = [
-		`DWISH;${ADDON_EXPORT_VERSION};${clean(readable, 40)};${Math.floor(now.getTime() / 1000)}`,
+		`DWISH;${ADDON_EXPORT_VERSION};${clean(readable, 40)};${Math.floor(now.getTime() / 1000)}${own ? ';mia' : ''}`,
 		...raiders.values(),
 		...lines,
 		...used.values(),
