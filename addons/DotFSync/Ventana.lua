@@ -1,6 +1,6 @@
 -- DotFSync · la ventana: el botín de cada jefe con quién lo pide y tus marcas, la wishlist por
 -- objeto (para repartir), por jugador (qué pide cada uno) y el estado de la sincronización. Se abre con el botón del minimapa,
--- desde la bolsa de addons, con /dotf, al despojar a un jefe o con Alt + clic en un objeto.
+-- desde la bolsa de addons, con /dotf, al matar o despojar a un jefe o con Alt + clic en un objeto.
 local _, ns = ...
 
 local ANCHO, ALTO, IZQ = 940, 580, 310
@@ -813,7 +813,7 @@ local function TextoSync(d, motivo)
 	end
 	l[#l + 1] = " "
 	l[#l + 1] = ns.ORO .. "ATAJOS|r"
-	l[#l + 1] = "/dotf · abrir esta ventana   |   Alt + clic en un objeto · quién lo pide   |   /dotf auto · abrir sola al despojar o no"
+	l[#l + 1] = "/dotf · abrir esta ventana   |   Alt + clic en un objeto · quién lo pide   |   /dotf auto · abrir sola con cada jefe o no"
 	l[#l + 1] = "/dotfsync · resumen de la captura en el chat   |   /dotf minimapa · enseñar u ocultar el botón del minimapa"
 	return table.concat(l, "\n")
 end
@@ -904,12 +904,16 @@ end
 local f = CreateFrame("Frame")
 f:SetScript("OnEvent", function(_, evento, ...)
 	if evento == "ENCOUNTER_END" then
-		-- Al abrir la ventana después de matar a un jefe, sale su botín
+		-- Jefe muerto: se abre con su botín (con «/dotf auto» apagado, sale al abrirla a mano)
 		local enc, _, _, _, matado = ...
 		local sitio = (matado == 1 or matado == true) and ns.DelEncuentro(enc)
 		if sitio then
 			elegidoRaid, elegidoJefe, elegidoBotin = sitio.raid, sitio.jefe, nil
-			ns.Pintar()
+			if Opciones().sinAuto then return ns.Pintar() end
+			modo = "jefe"
+			if v and v.buscar:GetText() ~= "" then v.buscar:SetText("") end
+			if v then v.derJefe.sf:SetVerticalScroll(0) end
+			ns.Abrir()
 		end
 		return
 	end

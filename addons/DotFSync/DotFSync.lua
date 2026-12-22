@@ -15,7 +15,7 @@
 -- }
 
 local ADDON, ns = ...
-local VERSION = "1.2.0"
+local VERSION = "1.2.1"
 local PREFIX = "|cffc9a25aDotFSync|r: "
 local DELAY = 2 -- segundos: los eventos de un mismo momento se agrupan en una sola captura
 
@@ -383,7 +383,7 @@ SlashCmdList.DOTF = function(arg)
 	if arg == "minimapa" then return ns.AlternarMinimapa() end
 	if arg == "auto" then
 		DotFSyncOpciones.sinAuto = not DotFSyncOpciones.sinAuto
-		say(DotFSyncOpciones.sinAuto and "la ventana ya no se abre sola al despojar." or "la ventana se abre sola al despojar a un jefe.")
+		say(DotFSyncOpciones.sinAuto and "la ventana ya no se abre sola." or "la ventana se abre sola al matar a un jefe y al despojarlo.")
 		return
 	end
 	ns.Alternar()
