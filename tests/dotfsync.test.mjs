@@ -455,3 +455,21 @@ test('a loot officer relays what members without the program passed to their add
 		server.close();
 	}
 });
+
+test('el zip de CurseForge lleva todos los archivos que carga el addon', async () => {
+	const { readFile, readdir } = await import('node:fs/promises');
+	const raiz = new URL('../', import.meta.url);
+	const leer = (ruta) => readFile(new URL(ruta, raiz), 'utf8');
+	const [toc, flujo, botin] = await Promise.all([
+		leer('addons/DotFSync/DotFSync.toc'),
+		leer('.github/workflows/curseforge.yml'),
+		leer('addons/DotFSync/Botin.lua'),
+	]);
+	const copia = flujo.match(/cp DotFSync\.toc .*/)[0].split(' ');
+	for (const archivo of toc.match(/^\w+\.lua/gm).filter((f) => f !== 'Wishlist.lua'))
+		assert.ok(copia.includes(archivo), archivo);
+	assert.match(flujo, /Media\/Fuentes Media\/Jefes/);
+	const retratos = await readdir(new URL('addons/DotFSync/Media/Jefes/', raiz));
+	for (const [, npc] of botin.matchAll(/npc = (\d+)/g))
+		assert.ok(retratos.includes(`${npc}.tga`), npc);
+});

@@ -47,7 +47,7 @@ export function buildLua(catalog) {
 	const raids = [...catalog.raids].sort((a, b) => place(a) - place(b));
 	const out = [
 		'-- Generado por scripts/build-dotfsync-loot.mjs desde public/catalog/raids.json. No lo edites.',
-		'-- objetos: { id, nombre, calidad, tipo }; enc: identificador de ENCOUNTER_END.',
+		'-- objetos: { id, nombre, calidad, tipo }; enc: identificador de ENCOUNTER_END; npc: retrato en Media/Jefes.',
 		'local _, ns = ...',
 		'ns.BOTIN = {',
 	];
@@ -58,7 +58,7 @@ export function buildLua(catalog) {
 		for (const boss of raid.bosses) {
 			const enc = ENCOUNTERS[boss.id];
 			out.push(
-				`\t\t{ id = ${str(boss.id)}, nombre = ${str(boss.name)}${enc ? `, enc = ${enc}` : ''}, objetos = {`,
+				`\t\t{ id = ${str(boss.id)}, nombre = ${str(boss.name)}${enc ? `, enc = ${enc}` : ''}${boss.portrait ? `, npc = ${boss.npc}` : ''}, objetos = {`,
 			);
 			for (const i of boss.items)
 				out.push(`\t\t\t{ ${i.id}, ${str(i.name)}, ${QUALITY[i.quality] ?? 1}, ${str(i.type)} },`);

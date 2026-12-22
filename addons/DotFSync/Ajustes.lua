@@ -1,6 +1,7 @@
 -- DotFSync · la pestaña «Ajustes»: qué hace el addon y qué no. Se guarda por cuenta en
 -- DotFSyncOpciones.ajustes; lo que no se ha tocado vale lo que diga DEFECTO.
 local _, ns = ...
+local E = ns.E
 
 local DEFECTO = {
 	abrirJefe = true, raid_barrow = true, raid_hyjal = true, raid_onyxia = true,
@@ -61,65 +62,59 @@ end
 -- ---------------------------------------------------------------------------------------
 -- { clave, texto, explicación, de qué otro ajuste depende }
 local IZQUIERDA = {
-	{ titulo = "ABRIR LA VENTANA SOLA" },
+	{ titulo = "Abrir la ventana sola" },
 	{ "abrirJefe", "Al matar a un jefe", "Con todo su botín y quién lo pide." },
 	{ "raid_barrow", "En Barrow Deeps", nil, "abrirJefe" },
 	{ "raid_hyjal", "En Hyjal Summit", nil, "abrirJefe" },
 	{ "raid_onyxia", "En Onyxia", nil, "abrirJefe" },
 	{ "abrirBotin", "Al despojar", "Solo si cae algo que alguien pide." },
-	{ titulo = "PASAR DATOS ENTRE ADDONS" },
+	{ titulo = "Pasar datos entre addons" },
 	{ "compartir", "Pasar los míos a un oficial de botín", "Si no tienes el programa: equipo, profesiones y marcas." },
 	{ "compartirTodo", "También bolsas, banco y oro", nil, "compartir" },
 	{ "recibir", "Recibir los de la hermandad", "Si tienes el programa y eres oficial de botín." },
-	{ titulo = "TAMAÑO DE LA VENTANA" },
+	{ titulo = "Tamaño de la ventana" },
 }
 local DERECHA = {
-	{ titulo = "QUÉ SE VE" },
+	{ titulo = "Qué se ve" },
 	{ "minimapa", "Botón del minimapa", "Sin él, la ventana sigue en la bolsa de addons y con /dotf." },
 	{ "tooltip", "Quién pide cada objeto, en su descripción", "Al pasar el ratón por encima." },
 	{ "altClic", "Alt + clic en un objeto", "Abre quién lo pide." },
-	{ "soloBanda", "Enseñar solo a los de la banda", "Cuando estás en grupo, oculta a los que no están." },
-	{ titulo = "QUÉ SE GUARDA PARA LA WEB" },
-	{ "bolsas", "Bolsas", "Si apagas algo, sale vacío en Mi perfil › Inventario." },
+	{ "soloBanda", "Solo los de la banda", "En grupo, oculta a los que no están. Es la misma casilla que en la ventana." },
+	{ titulo = "Qué se guarda para la web" },
+	{ nota = "Lo que apagues se borra y sale vacío en Mi perfil › Inventario." },
+	{ "bolsas", "Bolsas" },
 	{ "banco", "Banco" },
 	{ "oro", "Oro" },
+	{ titulo = "Avisos" },
 	{ "avisoBanco", "Avisar en el chat al leer el banco" },
 }
-
-local function Letra(padre, fuente, x, y)
-	local t = padre:CreateFontString(nil, "OVERLAY", fuente)
-	t:SetPoint("TOPLEFT", x, y)
-	t:SetJustifyH("LEFT")
-	return t
-end
 
 local function Columna(p, lista, x)
 	local y = 0
 	for _, a in ipairs(lista) do
 		if a.titulo then
 			if y < 0 then y = y - 14 end
-			Letra(p, "GameFontNormal", x, y):SetText(ns.ORO .. a.titulo .. "|r")
+			local t = E.Texto(p, 14, "oro", true)
+			t:SetPoint("TOPLEFT", x, y)
+			t:SetText(a.titulo)
+			E.Raya(p, x, y - 22, 440)
+			y = y - 32
+		elseif a.nota then
+			local t = E.Texto(p, 12, "suave")
+			t:SetPoint("TOPLEFT", x, y)
+			t:SetText(a.nota)
 			y = y - 22
 		else
 			local clave, texto, detalle, depende = unpack(a, 1, 4)
-			local c = CreateFrame("CheckButton", nil, p, "UICheckButtonTemplate")
-			local sangria = depende and 24 or 0
-			c:SetSize(24, 24)
-			c:SetPoint("TOPLEFT", x + sangria, y)
+			local c = E.Casilla(p, texto, detalle)
+			c:SetPoint("TOPLEFT", x + (depende and 26 or 0), y)
 			c.clave, c.depende = clave, depende
-			c.letra = Letra(p, "GameFontHighlight", x + sangria + 28, y - 5)
-			c.letra:SetText(texto)
-			c:SetHitRectInsets(0, -c.letra:GetStringWidth() - 8, 0, 0)
 			c:SetScript("OnClick", function(self)
-				ns.Poner(self.clave, self:GetChecked())
+				ns.Poner(self.clave, not self:GetChecked())
 				ns.Pintar()
 			end)
 			p.casillas[#p.casillas + 1] = c
-			y = y - 26
-			if detalle then
-				Letra(p, "GameFontDisableSmall", x + sangria + 28, y + 2):SetText(detalle)
-				y = y - 16
-			end
+			y = y - (detalle and 41 or 26)
 		end
 	end
 	return y
@@ -127,16 +122,14 @@ end
 
 function ns.CrearAjustes(f)
 	local p = CreateFrame("Frame", nil, f)
-	p:SetPoint("TOPLEFT", 30, -96)
-	p:SetPoint("BOTTOMRIGHT", -20, 16)
+	p:SetPoint("TOPLEFT", 24, -108)
+	p:SetPoint("BOTTOMRIGHT", -24, 16)
 	p.casillas, p.escalas = {}, {}
 	local y = Columna(p, IZQUIERDA, 0)
-	Columna(p, DERECHA, 440)
+	Columna(p, DERECHA, 492)
 	for i, escala in ipairs(ESCALAS) do
-		local b = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
-		b:SetSize(62, 24)
-		b:SetPoint("TOPLEFT", (i - 1) * 66, y - 2)
-		b:SetText(math.floor(escala * 100 + 0.5) .. " %")
+		local b = E.Boton(p, math.floor(escala * 100 + 0.5) .. " %", 64, 30)
+		b:SetPoint("TOPLEFT", (i - 1) * 63, y)
 		b.escala = escala
 		b:SetScript("OnClick", function()
 			DotFSyncOpciones.escala = escala
@@ -149,11 +142,17 @@ function ns.CrearAjustes(f)
 		end)
 		p.escalas[i] = b
 	end
-	local r = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
-	r:SetSize(200, 26)
+	-- Restablecer pide un segundo clic: también cambia lo que se comparte
+	local r = E.Boton(p, "Restablecer ajustes", 210, 30)
 	r:SetPoint("BOTTOMLEFT", 0, 0)
-	r:SetText("Volver a los de fábrica")
-	r:SetScript("OnClick", function()
+	r:SetScript("OnHide", function(self)
+		self.seguro = false
+		self:SetText("Restablecer ajustes")
+	end)
+	r:SetScript("OnClick", function(self)
+		self.seguro = not self.seguro
+		self:SetText(self.seguro and "¿Seguro? Pulsa otra vez" or "Restablecer ajustes")
+		if self.seguro then return end
 		DotFSyncOpciones.ajustes = {}
 		ns.Poner("minimapa", true)
 		p.escalas[3]:Click() -- 100 %
@@ -167,7 +166,6 @@ function ns.PintarAjustes(p)
 		c:SetChecked(ns.Op(c.clave))
 		local vale = not c.depende or ns.Op(c.depende)
 		c:SetEnabled(vale)
-		c.letra:SetAlpha(vale and 1 or 0.45)
 	end
-	for _, b in ipairs(p.escalas) do b:SetEnabled(b.escala ~= ns.Escala()) end
+	for _, b in ipairs(p.escalas) do b:Elegir(b.escala == ns.Escala()) end
 end

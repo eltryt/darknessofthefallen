@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>DotFSync · maqueta de la ventana</title>
+<style>
+@font-face{font-family:Fira;src:url(../../addons/DotFSync/Media/Fuentes/FiraSans-Regular.ttf)}
+@font-face{font-family:Fira;font-weight:600;src:url(../../addons/DotFSync/Media/Fuentes/FiraSans-SemiBold.ttf)}
+/* Solo lo que el juego sabe dibujar: rectángulos, líneas de 1 px, texturas y texto. */
+:root{--fondo:#0c0e15;--panel:#141722;--alto:#1e2230;--linea:#303644;--oro:#d8b982;--texto:#e9e6df;--suave:#a9afbd;
+--bis:#ffb54a;--mayor:#b9a8ff;--menor:#7fc4ff;--bien:#8fe0a4;--mal:#ff9a9a;--epico:#c77dff}
+*{box-sizing:border-box;margin:0}body{background:#39423a;padding:24px;font:13px/1.3 Fira;color:var(--texto)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+.v{position:relative;width:980px;height:620px;background:var(--fondo);border:1px solid #000;box-shadow:inset 0 0 0 1px var(--linea);margin-bottom:28px;overflow:hidden}
+.v>*{position:absolute}
+.cab{left:1px;right:1px;top:1px;height:52px;background:var(--panel)}
+.cab img{position:absolute;left:12px;top:8px;width:36px}.cab b{position:absolute;left:58px;top:9px;font-size:16px;color:var(--oro)}
+.cab span{position:absolute;left:58px;top:30px;font-size:12px;color:var(--suave)}.cab .est{left:auto;right:52px;top:19px}
+.cab .est i{display:inline-block;width:7px;height:7px;background:var(--bien);margin-right:7px}
+.cab .x{position:absolute;right:10px;top:12px;width:28px;height:28px;text-align:center;font-size:20px;line-height:26px;color:var(--suave)}
+.tabs{left:1px;right:1px;top:53px;height:38px;border-bottom:1px solid var(--linea);display:flex;padding-left:12px;background:var(--panel)}
+.tabs button{padding:0 14px;color:var(--suave);font-size:14px;border-bottom:2px solid transparent;height:38px}
+.tabs .on{color:var(--texto);font-weight:600;border-color:var(--oro)}
+.izq{left:12px;top:104px;width:280px;bottom:12px}
+.seg{display:flex;height:30px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--linea)}
+.seg button{flex:1;text-align:center;color:var(--suave);font-size:12.5px;border-right:1px solid var(--linea)}
+.seg button:last-child{border:0}.seg .on{background:var(--alto);color:var(--oro);font-weight:600;box-shadow:inset 0 0 0 1px var(--oro)}
+.busca{margin-top:8px;height:30px;background:#080a10;box-shadow:inset 0 0 0 1px var(--linea);padding:7px 10px;color:var(--suave)}
+.fila{display:block;position:relative;width:100%;height:46px;margin-bottom:2px}
+.fila img{position:absolute;left:8px;top:5px;width:36px;height:36px}.fila b{position:absolute;left:54px;top:6px;font-weight:600;font-size:14px;white-space:nowrap}
+.fila small{position:absolute;left:54px;top:25px;font-size:12px;color:var(--suave);white-space:nowrap}.fila em{position:absolute;right:8px;top:13px;font-style:normal;font-size:12px;color:var(--oro)}
+.fila.on{background:var(--alto)}.fila.on:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--oro)}
+.lista{margin-top:10px;height:424px;overflow:hidden}
+.der{left:308px;right:12px;top:104px;bottom:12px}
+.der>*{position:absolute}.tit img{width:52px;height:52px;box-shadow:0 0 0 1px var(--linea)}.tit b{position:absolute;left:66px;top:5px;font-size:20px;white-space:nowrap}
+.tit span{position:absolute;left:66px;top:32px;color:var(--suave);white-space:nowrap}
+.chk{color:var(--texto);display:flex;gap:8px;align-items:center}.chk i,.op i{width:16px;height:16px;box-shadow:inset 0 0 0 1px #7b8398;background:#080a10;flex:none}
+.on>i{background:var(--oro)!important;box-shadow:inset 0 0 0 1px var(--oro),inset 0 0 0 4px #080a10!important}
+.obj{position:absolute;left:0;width:650px;height:50px;background:var(--panel)}
+.obj.on{background:var(--alto);box-shadow:inset 0 0 0 1px var(--oro)}
+.obj>img{position:absolute;left:8px;top:7px;width:36px;height:36px;border:1px solid var(--epico)}
+.obj>b{position:absolute;left:54px;top:7px;font-size:14px;color:var(--epico);white-space:nowrap}.obj>b small{font-weight:400;font-size:12px;color:var(--suave);margin-left:8px}
+.obj>div{position:absolute;left:54px;top:27px;font-size:13px;white-space:nowrap;width:584px;overflow:hidden;text-overflow:ellipsis}
+.obj>div u{text-decoration:none;font-weight:600;margin-right:6px}.obj>div span{margin-right:14px}
+.mia{position:absolute;right:10px;top:7px;font-size:12px;font-weight:600}
+.obj u:before,.tr span:nth-child(2):before{content:"";display:inline-block;width:4px;height:12px;background:currentColor;margin-right:6px;vertical-align:-1px}
+.st:before{content:"";display:inline-block;width:8px;height:8px;background:#ffd08a;margin-right:7px}
+.B{color:var(--bis)}.M{color:var(--mayor)}.m{color:var(--menor)}.no{color:var(--suave)}
+.barra{position:absolute;right:0;top:0;width:6px;background:#7b8398}
+.edi{left:0;right:0;bottom:0;height:98px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--linea)}
+.edi>*{position:absolute}.edi p{left:12px;top:9px;white-space:nowrap}.edi .seg,.edi .q{top:36px}
+.edi .seg{height:30px}.edi .seg button{flex:none}
+.q{height:30px;padding:0 14px;box-shadow:inset 0 0 0 1px var(--linea);background:var(--alto)}
+.th{font-size:12px;color:var(--suave)}.th span,.tr span{position:absolute;white-space:nowrap}
+.tr{position:absolute;left:0;width:650px;height:34px}.tr span{top:9px}.tr:nth-child(even){background:var(--panel)}
+.pri{background:var(--oro);color:#14110a;font-weight:600;height:32px;padding:0 16px}
+.op{position:absolute;display:flex;gap:10px}.op div small{display:block;color:var(--suave);font-size:12px;margin-top:1px}.op.off{opacity:.45}
+h3{position:absolute;font-size:14px;color:var(--oro);font-weight:600}
+.raya{position:absolute;height:1px;background:var(--linea)}
+</style>
+<script>
+const IC='https://render.worldofwarcraft.com/classic1x-eu/icons/56/',J='../../public/assets/bosses/',L='../../public/assets/guild-logo-128.webp';
+const C={w:'#8788ee',m:'#3fc7eb',g:'#c69b6d',p:'#f48cba',h:'#aad372',r:'#fff468',s:'#ffffff',c:'#4d94ff',d:'#ff7c0a'};
+const n=(t,c)=>`<span style="color:${C[c]}">${t}</span>`;
+const marco=(tab,cuerpo,titulo)=>`<section class="v" aria-label="${titulo}"><div class="cab"><img src="${L}" alt=""><b>Darkness of the Fallen</b><span>${titulo}</span><span class="est"><i></i>Wishlist de la web, 22 dic, 11:58</span><button class="x" aria-label="Cerrar">×</button></div>
+<div class="tabs">${['Por jefe','Por objeto','Por jugador','Sincronización','Ajustes'].map(t=>`<button class="${t==tab?'on':''}">${t}</button>`).join('')}</div>${cuerpo}</section>`;
+const seg=(a,on,w)=>`<div class="seg">${a.map((t,i)=>`<button class="${i==on?'on':''}" ${w?`style="width:${w[i]}px"`:''}>${t}</button>`).join('')}</div>`;
+const fila=(img,b,s,e,on,col)=>`<button class="fila ${on?'on':''}"><img src="${img}" alt=""><b style="color:${col||'inherit'}">${b}</b><small>${s}</small><em>${e||''}</em></button>`;
+const jefes=[[249790,'Bandalar',20,14,2],[250081,'Time-Lost Battalion',20,11,0],[250070,'Old Gloomlurker',19,12,1],[250077,'Kathris the Haunted',12,9,0],[253861,'Elder Minderel',20,13,3],[250083,'Council of Thorns',21,10,0],[256466,'The Wild King',22,15,1],[250076,'Ancient of Decay',21,8,0],[257638,'Sylvestris Dusksong',20,12,0]];
+const objs=[['inv_helmet_01',"Dreamcaller's Visage",'Cabeza · Malla',`<u class="B">BiS</u>${n('Korvath','h')}${n('Lunaria','s')}<u class="M">Mayor</u>${n('Brumol','s')}`,''],
+['inv_shoulder_19','Mantle of the Greatstag','Hombro · Cuero',`<u class="B">BiS</u>${n('Aelthir','d')}<u class="m">Menor</u>${n('Nyxara','r')}`,''],
+['inv_misc_cape_01','Drape of the Black Thorn','Espalda',`<u class="B">BiS</u>${n('Velmora','w')}${n('Sirocco','m')}${n('Orwen','p')}<u class="M">Mayor</u>${n('Nyxara','r')}${n('Tharion','g')}${n('Eldwin','c')}<span class="no">+1 más</span>`,'<span class="B">BiS</span> <span style="color:#ffd08a">(sin subir)</span>',1],
+['inv_chest_leather_02','Vest of the Lightless Sky','Pecho · Cuero',`<u class="M">Mayor</u>${n('Nyxara','r')}`,''],
+['inv_chest_plate11','Ironoak Breastplate','Pecho · Placas','<span class="no">Nadie lo pide</span>',''],
+['inv_bracer_07','Moonwake Bands','Muñeca · Tela',`<u class="B">BiS</u>${n('Sirocco','m')}<u class="M">Mayor</u>${n('Velmora','w')}`,'<span class="M">Mejora mayor P2</span>'],
+['inv_bracer_02','Stormroot Bindings','Muñeca · Malla',`<u class="m">Menor</u>${n('Brumol','s')}`,'']];
+const izq=(x)=>`<div class="izq">${x}</div>`;
+document.addEventListener('DOMContentLoaded',()=>{document.body.innerHTML=
+marco('Por jefe',izq(seg(['Barrow Deeps','Hyjal Summit','Onyxia'],1)+'<div class="busca">Buscar</div><div class="lista">'+jefes.map((j,i)=>fila(J+j[0]+'.webp',j[1],`${j[2]} objetos, ${j[3]} pedidos`,j[4]?j[4]+(j[4]>1?' tuyos':' tuyo'):'',i==0)).join('')+'</div>')+
+`<div class="der"><div class="tit"><img src="${J}249790.webp" alt=""><b>Bandalar</b><span>20 objetos. 9 personas piden algo.</span></div><button class="chk" style="right:0;top:18px"><i></i>Solo los de la banda</button>
+<div style="left:0;top:64px;width:660px;height:332px;overflow:hidden">${[...objs.filter(o=>!o[3].includes('Nadie')),...objs.filter(o=>o[3].includes('Nadie'))].map((o,i)=>`<button class="obj ${i==2?'on':''}" style="top:${i*52}px"><img src="${IC+o[0]}.jpg" alt=""><b>${o[1]}<small>${o[2]}</small></b><div>${o[3]}</div><span class="mia">${o[4]!==''?o[4]===1?'':'' :''}${typeof o[4]=='string'?o[4]:''}</span></button>`).join('')}<i class="barra" style="height:120px"></i></div>
+<div class="edi"><p style="top:11px" class="no">Tu marca en <span style="color:var(--epico)">Drape of the Black Thorn</span>, para Velmora Sombra</p><button class="q" style="right:12px;top:6px;height:24px;width:106px;text-align:center">Ver reparto</button><p class="st" style="top:auto;bottom:9px;color:#ffd08a;font-size:12px">Sin subir: <span style="color:var(--texto)">haz /reload y el programa DotFSync la sube a la web.</span></p>
+<div style="left:12px;top:0">${seg(['BiS','Mejora mayor','Mejora menor'],0,[64,112,112]).replace('class="seg"','class="seg" style="position:absolute;top:36px"')}</div><span class="no" style="left:316px;top:43px">Prioridad 1, siempre</span><button class="q" style="right:12px;height:28px;width:76px;text-align:center">Quitar</button></div></div>`,'Botín por jefe')+
+marco('Por objeto',izq('<div class="busca" style="margin:0">Buscar</div><div class="lista" style="height:460px">'+[objs[2],objs[5],objs[0],objs[1]].map((o,i)=>fila(IC+o[0]+'.jpg',o[1],['<span class="B">3 BiS</span>, <span class="M">3 mayor</span>, <span class="m">1 menor</span>','<span class="B">1 BiS</span>, <span class="M">1 mayor</span>','<span class="B">2 BiS</span>, <span class="M">1 mayor</span>','<span class="B">1 BiS</span>, <span class="m">1 menor</span>'][i],'',i==0,'var(--epico)')).join('')+'</div>')+
+`<div class="der"><div class="tit"><img src="${IC}inv_misc_cape_01.jpg" alt="" style="border:1px solid var(--epico)"><b style="color:var(--epico)">Drape of the Black Thorn</b><span>Espalda. Lo tira Bandalar.</span></div><button class="chk" style="right:0;top:18px"><i></i>Solo los de la banda</button>
+<div class="th" style="top:70px;left:0">${[['Jugador',12],['Pide',190],['Prioridad',310],['Asistencia',390],['Botín del mes',476],['En la banda',576]].map(x=>`<span style="left:${x[1]}px">${x[0]}</span>`).join('')}</div>
+<div style="left:0;top:90px;width:660px">${[['Velmora','w','B','BiS',1,'96 %',1,1],['Orwen','p','B','BiS',1,'91 %',2,1],['Sirocco','m','B','BiS',1,'78 %',0,1],['Tharion','g','M','Mejora mayor',1,'100 %',1,1],['Nyxara','r','M','Mejora mayor',2,'88 %',0,1],['Eldwin','c','M','Mejora mayor',3,'64 %',3,0],['Korvath','h','m','Mejora menor',4,'93 %',1,0]].map((r,i)=>`<div class="tr" style="top:${i*35}px;"><span style="left:12px;font-weight:600;font-size:14px;top:8px">${n(r[0],r[1]).replace('<span','<i').replace('</span','</i').replace('style="','style="font-style:normal;')}</span><span class="${r[7]?r[2]:'no'}" style="left:190px;font-weight:600">${r[3]}</span><span style="left:310px">${r[4]}</span><span style="left:390px">${r[5]}</span><span style="left:476px">${r[6]}</span><span style="left:576px" class="${r[7]?'':'no'}">${r[7]?'Dentro':'Fuera'}</span></div>`).join('')}</div>
+<div class="edi" style="height:52px"><p style="top:17px" class="no">Se enviará: BiS: Velmora, Orwen, Sirocco · Mejora mayor: Tharion, Nyxara</p><button class="pri" style="right:10px;top:10px">Anunciar en banda</button></div></div>`,'Reparto: Bandalar')+
+marco('Ajustes',(()=>{const op=(x,y,t,d,on,off)=>`<button class="op ${on?'on':''} ${off?'off':''}" style="left:${x}px;top:${y}px"><i></i><div>${t}${d?`<small>${d}</small>`:''}</div></button>`,h=(x,y,t)=>`<h3 style="left:${x}px;top:${y}px">${t}</h3><i class="raya" style="left:${x}px;top:${y+22}px;width:440px"></i>`;
+return `<div style="inset:104px 0 0 0">${h(24,0,'Abrir la ventana sola')+op(24,32,'Al matar a un jefe','Con todo su botín y quién lo pide.',1)+op(50,70,'En Barrow Deeps','',1)+op(190,70,'En Hyjal Summit','',1)+op(330,70,'En Onyxia','',1)+op(24,98,'Al despojar','Solo si cae algo que alguien pide.',1)
++h(24,152,'Pasar datos entre addons')+op(24,184,'Pasar los míos a un oficial de botín','Si no tienes el programa: equipo, profesiones y marcas.',1)+op(50,222,'También bolsas, banco y oro','',0)+op(24,250,'Recibir los de la hermandad','Si tienes el programa y eres oficial de botín.',1)
++h(24,304,'Tamaño de la ventana')}<div style="position:absolute;left:24px;top:336px">${seg(['80 %','90 %','100 %','110 %','120 %'],2,[64,64,64,64,64])}</div>
+${h(508,0,'Qué se ve')+op(508,32,'Botón del minimapa','Sin él, la ventana sigue en la bolsa de addons y con /dotf.',1)+op(508,72,'Quién pide cada objeto, en su descripción','Al pasar el ratón por encima.',1)+op(508,112,'Alt + clic en un objeto','Abre quién lo pide.',1)+op(508,152,'Solo los de la banda','En grupo, oculta a los que no están. Es la misma casilla que en la ventana.',0)
++h(508,208,'Qué se guarda para la web')+'<p class="no" style="position:absolute;left:508px;top:238px;font-size:12px">Lo que apagues se borra y sale vacío en Mi perfil › Inventario.</p>'+op(508,260,'Bolsas','',1)+op(508,286,'Banco','',1)+op(508,312,'Oro','',1)+h(508,352,'Avisos')+op(508,384,'Avisar en el chat al leer el banco','',1)}
+<button class="q" style="position:absolute;left:24px;bottom:16px">Restablecer ajustes</button></div>`})(),'Ajustes')+
+marco('Por jefe',izq(seg(['Barrow Deeps','Hyjal Summit','Onyxia'],0)+'<div class="busca" style="color:var(--texto)">espada de fuego</div><p class="no" style="padding:18px 8px">Nada coincide con «espada de fuego».</p>')+`<div class="der"></div>`,'Botín por jefe')});
+</script><body></body></html>

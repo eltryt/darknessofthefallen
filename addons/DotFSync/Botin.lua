@@ -1,9 +1,9 @@
 -- Generado por scripts/build-dotfsync-loot.mjs desde public/catalog/raids.json. No lo edites.
--- objetos: { id, nombre, calidad, tipo }; enc: identificador de ENCOUNTER_END.
+-- objetos: { id, nombre, calidad, tipo }; enc: identificador de ENCOUNTER_END; npc: retrato en Media/Jefes.
 local _, ns = ...
 ns.BOTIN = {
 	{ id = "barrow", nombre = "Cavernas del Túmulo", corto = "Barrow Deeps", jefes = {
-		{ id = "barrow-chillhowl", nombre = "Chillhowl", enc = 3491, objetos = {
+		{ id = "barrow-chillhowl", nombre = "Chillhowl", enc = 3491, npc = 259867, objetos = {
 			{ 278615, "Crown of the Hollow Queen", 4, "Cabeza · Tela" },
 			{ 278607, "Auroral Epaulets", 4, "Hombro · Cuero" },
 			{ 18204, "Pelambre de Eskhandar", 4, "Espalda" },
@@ -16,7 +16,7 @@ ns.BOTIN = {
 			{ 278666, "Crystalstring Hornbow", 4, "A distancia · Arco" },
 			{ 277172, "Corrupted Chillhowl Shard", 3, "" },
 		} },
-		{ id = "barrow-khalith-the-dreadspinner", nombre = "Khalith the Dreadspinner", enc = 3489, objetos = {
+		{ id = "barrow-khalith-the-dreadspinner", nombre = "Khalith the Dreadspinner", enc = 3489, npc = 259902, objetos = {
 			{ 278936, "Mask of the Dreadmother", 4, "Cabeza · Cuero" },
 			{ 278660, "Twin Fang Mantle", 4, "Hombro · Cuero" },
 			{ 278942, "Gravesilk Mantle", 4, "Hombro · Malla" },
@@ -29,7 +29,7 @@ ns.BOTIN = {
 			{ 278664, "Gallowsbough", 4, "Dos manos · Bastón" },
 			{ 277174, "Corrupted Dreadspinner Shard", 3, "" },
 		} },
-		{ id = "barrow-amethrax", nombre = "Amethrax", enc = 3484, objetos = {
+		{ id = "barrow-amethrax", nombre = "Amethrax", enc = 3484, npc = 259907, objetos = {
 			{ 278914, "Crystalheart Skullcap", 4, "Cabeza · Malla" },
 			{ 278662, "Garb of Endless Gleam", 4, "Pecho · Tela" },
 			{ 279494, "Vambraces of Echoing Stone", 4, "Muñeca · Malla" },
@@ -42,7 +42,7 @@ ns.BOTIN = {
 			{ 278658, "Crystalline Rampart", 4, "Mano secundaria · Escudo" },
 			{ 277179, "Corrupted Amethrax Shard", 3, "" },
 		} },
-		{ id = "barrow-elder-tangleclaw", nombre = "Elder Tangleclaw", enc = 3486, objetos = {
+		{ id = "barrow-elder-tangleclaw", nombre = "Elder Tangleclaw", enc = 3486, npc = 259904, objetos = {
 			{ 278960, "Crown of the Blackmaw", 4, "Cabeza · Placas" },
 			{ 278959, "Skyhowl Spaulder", 4, "Hombro · Malla" },
 			{ 278962, "Omenfur Pelt", 4, "Espalda" },
@@ -55,7 +55,7 @@ ns.BOTIN = {
 			{ 278963, "Totem of Elders", 4, "Reliquia · Tótem" },
 			{ 277175, "Corrupted Tangleclaw Shard", 3, "" },
 		} },
-		{ id = "barrow-well-of-sorrow", nombre = "Well of Sorrow", enc = 3483, objetos = {
+		{ id = "barrow-well-of-sorrow", nombre = "Well of Sorrow", enc = 3483, npc = 259866, objetos = {
 			{ 278929, "Moonmist Mask", 4, "Cabeza · Cuero" },
 			{ 278933, "Riptide Pendant", 4, "Cuello · +17 fuerza" },
 			{ 278931, "Breastplate of the Drowned Moon", 4, "Pecho · Malla" },
@@ -68,7 +68,7 @@ ns.BOTIN = {
 			{ 278667, "Sorrow's Reflection", 4, "A distancia · Varita" },
 			{ 277178, "Corrupted Sorrowful Shard", 3, "" },
 		} },
-		{ id = "barrow-del-lynar-songwood", nombre = "Del'lynar Songwood", enc = 3487, objetos = {
+		{ id = "barrow-del-lynar-songwood", nombre = "Del'lynar Songwood", enc = 3487, npc = 259911, objetos = {
 			{ 278940, "Circlet of Preserved Moments", 4, "Cabeza · Tela" },
 			{ 278941, "Songwood Grasps", 4, "Manos · Cuero" },
 			{ 278971, "Gloves of Distant Self", 4, "Manos · Tela" },
@@ -79,7 +79,7 @@ ns.BOTIN = {
 			{ 278937, "Flickerstep Treads", 4, "Pies · Malla" },
 			{ 278975, "Inverted Stopwatch", 4, "Alhaja · Necesitas ser de nivel 60" },
 		} },
-		{ id = "barrow-ravus-and-darlissa", nombre = "Ravus and Darlissa", enc = 3485, objetos = {
+		{ id = "barrow-ravus-and-darlissa", nombre = "Ravus and Darlissa", enc = 3485, npc = 259905, objetos = {
 			{ 279036, "Corrupted Gloves of the Harbinger", 4, "" },
 			{ 279035, "Corrupted Gloves of the Sentinel", 4, "" },
 			{ 279034, "Corrupted Gloves of the Warden", 4, "" },
@@ -94,7 +94,7 @@ ns.BOTIN = {
 			{ 278969, "Idol of Primal Attraction", 4, "Reliquia · Ídolo" },
 			{ 278916, "Waistguard of Hidden Splendor", 4, "Cintura · Placas" },
 		} },
-		{ id = "barrow-sonya-darkhallow", nombre = "Sonya Darkhallow", enc = 3490, objetos = {
+		{ id = "barrow-sonya-darkhallow", nombre = "Sonya Darkhallow", enc = 3490, npc = 259912, objetos = {
 			{ 279039, "Corrupted Leggings of the Harbinger", 4, "" },
 			{ 279038, "Corrupted Leggings of the Sentinel", 4, "" },
 			{ 279037, "Corrupted Leggings of the Warden", 4, "" },
@@ -110,7 +110,7 @@ ns.BOTIN = {
 			{ 269027, "Sonya's Darkened Glaive", 4, "Una mano · Espada" },
 			{ 278977, "Nightwarden Bindings", 4, "Muñeca · Cuero" },
 		} },
-		{ id = "barrow-umbrinoth", nombre = "Umbrinoth", enc = 3488, objetos = {
+		{ id = "barrow-umbrinoth", nombre = "Umbrinoth", enc = 3488, npc = 259913, objetos = {
 			{ 278922, "Legion Commander Mantle", 4, "Hombro · Tela" },
 			{ 278613, "Pit Lord Pauldrons", 4, "Hombro · Placas" },
 			{ 278925, "Skullforged Pauldrons", 4, "Hombro · Malla" },
@@ -157,7 +157,7 @@ ns.BOTIN = {
 		} },
 	} },
 	{ id = "hyjal", nombre = "Cima Hyjal", corto = "Hyjal Summit", jefes = {
-		{ id = "hyjal-bandalar", nombre = "Bandalar", enc = 3337, objetos = {
+		{ id = "hyjal-bandalar", nombre = "Bandalar", enc = 3337, npc = 249790, objetos = {
 			{ 278206, "Dreamcaller's Visage", 4, "Cabeza · Malla" },
 			{ 278212, "Mantle of the Greatstag", 4, "Hombro · Cuero" },
 			{ 278215, "Drape of the Black Thorn", 4, "Espalda" },
@@ -179,7 +179,7 @@ ns.BOTIN = {
 			{ 18202, "Garra izquierda de Eskhandar", 4, "Mano secundaria · Arma de puño" },
 			{ 266436, "Undying Leaf", 5, "" },
 		} },
-		{ id = "hyjal-time-lost-battalion", nombre = "Time-Lost Battalion", enc = 3339, objetos = {
+		{ id = "hyjal-time-lost-battalion", nombre = "Time-Lost Battalion", enc = 3339, npc = 250081, objetos = {
 			{ 278258, "Greathelm of the Colossus", 4, "Cabeza · Placas" },
 			{ 278263, "Spritewing Mantle", 4, "Hombro · Tela" },
 			{ 278526, "Pauldrons of Zin-Azshari", 4, "Hombro · Placas" },
@@ -201,7 +201,7 @@ ns.BOTIN = {
 			{ 278260, "Wraithfang Knives", 4, "Arma arrojadiza · Arrojadizas" },
 			{ 266436, "Undying Leaf", 5, "" },
 		} },
-		{ id = "hyjal-old-gloomlurker", nombre = "Old Gloomlurker", enc = 3338, objetos = {
+		{ id = "hyjal-old-gloomlurker", nombre = "Old Gloomlurker", enc = 3338, npc = 250070, objetos = {
 			{ 278417, "Helm of the Murkwatch", 4, "Cabeza · Malla" },
 			{ 278421, "Spaulders of Lost Paths", 4, "Hombro · Cuero" },
 			{ 278425, "Patient Terror Pauldrons", 4, "Hombro · Placas" },
@@ -222,7 +222,7 @@ ns.BOTIN = {
 			{ 278226, "Wand of Forgotten Wails", 4, "A distancia · Varita" },
 			{ 266436, "Undying Leaf", 5, "" },
 		} },
-		{ id = "hyjal-kathris-the-haunted", nombre = "Kathris the Haunted", enc = 3346, objetos = {
+		{ id = "hyjal-kathris-the-haunted", nombre = "Kathris the Haunted", enc = 3346, npc = 250077, objetos = {
 			{ 279030, "Corrupted Pauldrons of the Harbinger", 4, "" },
 			{ 279029, "Corrupted Pauldrons of the Sentinel", 4, "" },
 			{ 279028, "Corrupted Pauldrons of the Warden", 4, "" },
@@ -236,7 +236,7 @@ ns.BOTIN = {
 			{ 278229, "Soulrip Staff", 4, "Dos manos · Bastón" },
 			{ 266436, "Undying Leaf", 5, "" },
 		} },
-		{ id = "hyjal-elder-minderel", nombre = "Elder Minderel", enc = 3342, objetos = {
+		{ id = "hyjal-elder-minderel", nombre = "Elder Minderel", enc = 3342, npc = 253861, objetos = {
 			{ 278318, "Headdress of Enduring Faith", 4, "Cabeza · Tela" },
 			{ 278313, "Cowl of Winter's Grace", 4, "Cabeza · Cuero" },
 			{ 278315, "Helm of the Unbreakable", 4, "Cabeza · Placas" },
@@ -258,7 +258,7 @@ ns.BOTIN = {
 			{ 278223, "Fang of the Forlorn", 4, "Mano principal · Daga" },
 			{ 266436, "Undying Leaf", 5, "" },
 		} },
-		{ id = "hyjal-council-of-thorns", nombre = "Council of Thorns", enc = 3347, objetos = {
+		{ id = "hyjal-council-of-thorns", nombre = "Council of Thorns", enc = 3347, npc = 250083, objetos = {
 			{ 278457, "Starsong Circlet", 4, "Cabeza · Cuero" },
 			{ 279490, "Vanguard Greathelm", 4, "Cabeza · Placas" },
 			{ 278446, "Cloak of the Verdant Conclave", 4, "Espalda" },
@@ -281,7 +281,7 @@ ns.BOTIN = {
 			{ 291869, "Wild God's Blessing", 4, "Alhaja · +20 resistencia a Naturaleza" },
 			{ 278481, "Final Bloom Spaulders", 4, "Hombro · Malla" },
 		} },
-		{ id = "hyjal-the-wild-king", nombre = "The Wild King", enc = 3349, objetos = {
+		{ id = "hyjal-the-wild-king", nombre = "The Wild King", enc = 3349, npc = 256466, objetos = {
 			{ 279026, "Corrupted Chestguard of the Harbinger", 4, "" },
 			{ 279025, "Corrupted Chestguard of the Sentinel", 4, "" },
 			{ 279024, "Corrupted Chestguard of the Warden", 4, "" },
@@ -305,7 +305,7 @@ ns.BOTIN = {
 			{ 278427, "Worldspine Maul", 4, "Dos manos · Maza" },
 			{ 266436, "Undying Leaf", 5, "" },
 		} },
-		{ id = "hyjal-ancient-of-decay", nombre = "Ancient of Decay", enc = 3344, objetos = {
+		{ id = "hyjal-ancient-of-decay", nombre = "Ancient of Decay", enc = 3344, npc = 250076, objetos = {
 			{ 278247, "Hood of Twisted Renewal", 4, "Cabeza · Tela" },
 			{ 279484, "Shawl of the Seventh Vision", 4, "Cabeza · Tela" },
 			{ 278237, "Mask of Festering Madness", 4, "Cabeza · Cuero" },
@@ -328,7 +328,7 @@ ns.BOTIN = {
 			{ 278216, "Bulwark of Lost Seasons", 4, "Mano secundaria · Escudo" },
 			{ 266436, "Undying Leaf", 5, "" },
 		} },
-		{ id = "hyjal-sylvestris-dusksong", nombre = "Sylvestris Dusksong", enc = 3340, objetos = {
+		{ id = "hyjal-sylvestris-dusksong", nombre = "Sylvestris Dusksong", enc = 3340, npc = 257638, objetos = {
 			{ 278280, "Tempestwing Circlet", 4, "Cabeza · Tela" },
 			{ 278273, "Roostkeeper's Visage", 4, "Cabeza · Cuero" },
 			{ 278546, "Shockseed Amulet", 4, "Cuello · +13 aguante" },
@@ -350,7 +350,7 @@ ns.BOTIN = {
 			{ 278278, "Libram of the Wild Sky", 4, "Reliquia · Tratado" },
 			{ 266436, "Undying Leaf", 5, "" },
 		} },
-		{ id = "hyjal-gharalis-the-abyssal", nombre = "Gharalis the Abyssal", enc = 3345, objetos = {
+		{ id = "hyjal-gharalis-the-abyssal", nombre = "Gharalis the Abyssal", enc = 3345, npc = 250075, objetos = {
 			{ 278432, "Helm of the Empty Vessel", 4, "Cabeza · Placas" },
 			{ 278504, "Gharalis' Nightmare", 4, "Cuello · Necesitas ser de nivel 60" },
 			{ 278442, "Sunken Spaulders", 4, "Hombro · Cuero" },
@@ -371,7 +371,7 @@ ns.BOTIN = {
 			{ 278440, "Totem of The Undergrove", 4, "Reliquia · Tótem" },
 			{ 266436, "Undying Leaf", 5, "" },
 		} },
-		{ id = "hyjal-anara-chillwind", nombre = "Anara Chillwind", enc = 3341, objetos = {
+		{ id = "hyjal-anara-chillwind", nombre = "Anara Chillwind", enc = 3341, npc = 249787, objetos = {
 			{ 278302, "Crown of the Crescent Hunt", 4, "Cabeza · Malla" },
 			{ 278524, "Moon Guard Warhelm", 4, "Cabeza · Malla" },
 			{ 278538, "Oath of Elune", 4, "Cuello · +8 fuerza" },
@@ -393,7 +393,7 @@ ns.BOTIN = {
 			{ 278305, "Wand of Pale Light", 4, "A distancia · Varita" },
 			{ 266436, "Undying Leaf", 5, "" },
 		} },
-		{ id = "hyjal-tracker-stillwind", nombre = "Tracker Stillwind", enc = 3343, objetos = {
+		{ id = "hyjal-tracker-stillwind", nombre = "Tracker Stillwind", enc = 3343, npc = 250074, objetos = {
 			{ 279042, "Corrupted Boots of the Harbinger", 4, "" },
 			{ 279041, "Corrupted Boots of the Sentinel", 4, "" },
 			{ 279040, "Corrupted Boots of the Warden", 4, "" },
@@ -409,7 +409,7 @@ ns.BOTIN = {
 			{ 16665, "Escrito sobre Disparo tranquilizante", 2, "" },
 			{ 266436, "Undying Leaf", 5, "" },
 		} },
-		{ id = "hyjal-nythus-the-dreambound", nombre = "Nythus the Dreambound", enc = 3348, objetos = {
+		{ id = "hyjal-nythus-the-dreambound", nombre = "Nythus the Dreambound", enc = 3348, npc = 250078, objetos = {
 			{ 278475, "Gorget of Remorse", 4, "Cuello · +17 fuerza" },
 			{ 278441, "Dreamless Sky Epaulets", 4, "Hombro · Tela" },
 			{ 278394, "Drake Root Pauldrons", 4, "Hombro · Placas" },
@@ -438,7 +438,7 @@ ns.BOTIN = {
 		} },
 	} },
 	{ id = "onyxia", nombre = "Guarida de Onyxia", corto = "Onyxia", jefes = {
-		{ id = "onyxia-onyxia", nombre = "Onyxia", enc = 1084, objetos = {
+		{ id = "onyxia-onyxia", nombre = "Onyxia", enc = 1084, npc = 10184, objetos = {
 			{ 279033, "Corrupted Helm of the Harbinger", 4, "" },
 			{ 279032, "Corrupted Helm of the Sentinel", 4, "" },
 			{ 279031, "Corrupted Helm of the Warden", 4, "" },
