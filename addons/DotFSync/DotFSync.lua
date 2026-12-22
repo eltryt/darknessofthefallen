@@ -12,10 +12,12 @@
 --       banco = { ... }, bancoFecha (nil hasta abrir el banco una vez) },
 --   },
 --   marcas = { {clave, personaje, id, e, p, jefe, t} }, -- wishlist marcada en el juego (Marcas.lua)
+--   recibidos = { como personajes }, marcasRecibidas = { como marcas }, -- de otros miembros (Compartir.lua)
+--   envios, prestadas -- lo que este jugador pasó a otro y lo que le contestó, si no tiene el programa
 -- }
 
 local ADDON, ns = ...
-local VERSION = "1.3.0"
+local VERSION = "1.4.0"
 local PREFIX = "|cffc9a25aDotFSync|r: "
 local DELAY = 2 -- segundos: los eventos de un mismo momento se agrupan en una sola captura
 
@@ -141,6 +143,7 @@ local SLOT_NAMES = {
 	[15] = "Espalda", [16] = "Mano derecha", [17] = "Mano izquierda", [18] = "A distancia",
 	[19] = "Tabardo",
 }
+ns.HUECOS = SLOT_NAMES
 local function equipment()
 	local list = {}
 	for slot = 1, 19 do
@@ -342,6 +345,7 @@ events.ADDON_LOADED = function(name)
 	DotFSyncOpciones.minimapa = DotFSyncOpciones.minimapa or {}
 	ns.PrepararAjustes()
 	ns.LimpiarMarcas()
+	ns.LimpiarRecibidos()
 end
 events.PLAYER_LOGIN = function()
 	if ns.BotonMinimapa then ns.BotonMinimapa() end

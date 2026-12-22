@@ -17,7 +17,7 @@ from pathlib import Path
 
 from lua_reader import LuaError, parse_saved_variables
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.4.0"
 DEFAULT_URL = "https://darknessofthefallen.com/api/dotfsync"
 SV_NAME = "DotFSync.lua"
 VARIABLE = "DotFSyncDB"
@@ -137,6 +137,8 @@ def collect(game_dir: Path) -> dict:
     """Junta los personajes de todas las cuentas en un solo envío."""
     characters: dict = {}
     marks: dict = {}
+    relayed: dict = {}  # de miembros sin programa, que se los pasaron al addon
+    relayed_marks: dict = {}
     addon = None
     for f in saved_variable_files(game_dir):
         db = read_file(f)
@@ -149,15 +151,25 @@ def collect(game_dir: Path) -> dict:
                 old = characters.get(key)
                 if not old or (char.get("capturado") or 0) >= (old.get("capturado") or 0):
                     characters[key] = char
-        for mark in db.get("marcas") if isinstance(db.get("marcas"), list) else []:
-            if isinstance(mark, dict) and mark.get("clave") and mark.get("id") and mark.get("t"):
-                marks[mark_key(mark)] = mark
+        for name, found in (("marcas", marks), ("marcasRecibidas", relayed_marks)):
+            for mark in db.get(name) if isinstance(db.get(name), list) else []:
+                if isinstance(mark, dict) and mark.get("clave") and mark.get("id") and mark.get("t"):
+                    found[mark_key(mark)] = mark
+        others = db.get("recibidos")
+        for key, char in others.items() if isinstance(others, dict) else []:
+            old = relayed.get(key)
+            if isinstance(char, dict) and (not old or (char.get("recibido") or 0) >= (old.get("recibido") or 0)):
+                relayed[key] = char
     payload = {"formato": 1, "addon": addon, "programa": APP_VERSION, "personajes": characters}
     # Las que la web ya contestó no se repiten: el juego no las olvida hasta el siguiente /reload.
-    answered = prune_answers(set(marks))
+    answered = prune_answers(set(marks) | set(relayed_marks))
     waiting = [m for k, m in marks.items() if k not in answered]
     if waiting:
         payload["marcas"] = waiting
+    passed = [m for k, m in relayed_marks.items() if k not in answered]
+    relayed = {k: c for k, c in relayed.items() if k not in characters}
+    if relayed or passed:
+        payload["recibidos"] = {"personajes": relayed, "marcas": passed}
     return payload
 
 

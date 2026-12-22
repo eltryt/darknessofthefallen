@@ -93,7 +93,10 @@ end
 
 local function Respuesta(m)
 	local r = DotFSyncRespuestas
-	return type(r) == "table" and r[m.clave .. "|" .. m.id .. "|" .. m.t] or nil
+	r = type(r) == "table" and r[m.clave .. "|" .. m.id .. "|" .. m.t]
+	if r then return r end
+	local p = DotFSyncDB.prestadas and DotFSyncDB.prestadas[m.clave]
+	return p and p.respuestas[m.id .. "|" .. m.t] or nil
 end
 
 -- Al entrar: lo que la web ya aceptó viene en la wishlist descargada, así que la marca sobra.
@@ -147,6 +150,20 @@ function ns.Marcar(id, e, p)
 		jefe = info and info.jefe.id or nil,
 		t = t,
 	})
+	ns.AlMarcar()
+end
+
+function ns.MarcasSinRespuesta(clave)
+	local l = {}
+	for _, m in ipairs(DotFSyncDB and DotFSyncDB.marcas or {}) do
+		if m.clave == clave and not Respuesta(m) then l[#l + 1] = m end
+	end
+	return l
+end
+function ns.UltimaMarca(clave)
+	local t = 0
+	for _, m in ipairs(ns.MarcasSinRespuesta(clave)) do t = math.max(t, m.t) end
+	return t
 end
 
 function ns.MarcasPendientes()
@@ -160,6 +177,14 @@ end
 -- Qué hace falta para que las marcas lleguen a la web.
 function ns.ComoSubir()
 	if DotFSyncPrograma then return "se sube a la web al hacer /reload con el programa DotFSync abierto." end
+	if ns.SoyEmisor() then
+		local clave = Yo()
+		local e = clave and DotFSyncDB.envios and DotFSyncDB.envios[clave]
+		if e and e.inicio >= ns.UltimaMarca(clave) then
+			return "se lo has pasado a " .. e.a .. "; sube a la web cuando haga /reload."
+		end
+		return "se pasa solo a un oficial de botín con el programa cuando coincidáis."
+	end
 	if DotFSyncWishlist then return "para subirlo, actualiza el programa DotFSync a la versión 1.2.0." end
 	return "para subirlo a la web necesitas el programa DotFSync con tu clave (Mi perfil › Inventario)."
 end

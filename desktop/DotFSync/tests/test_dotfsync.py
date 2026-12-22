@@ -103,7 +103,7 @@ class _Handler(BaseHTTPRequestHandler):
         keys = list(body["personajes"])
         marks = [
             {"clave": m["clave"], "id": m["id"], "t": m["t"], "r": "peticion", "texto": "Plazo ]=] cerrado"}
-            for m in body.get("marcas", [])
+            for m in body.get("marcas", []) + body.get("recibidos", {}).get("marcas", [])
         ]
         self.wfile.write(json.dumps({"ok": status == 200, "saved": keys, "older": [], "marcas": marks}).encode())
 
@@ -171,6 +171,35 @@ class UploadTest(unittest.TestCase):
         self.saved.write_text(SAMPLE, encoding="utf-8")
         core.send_now(self.cfg)
         self.assertEqual(core.load_answers(), {})
+
+    def test_forwards_what_other_addons_passed(self):
+        passed = """	["recibidos"] = {
+		["PvP-Mishuko Uchiha"] = {
+			["nombre"] = "Mishuko Uchiha",
+			["reino"] = "PvP",
+			["capturado"] = 1797600000,
+		},
+	},
+	["marcasRecibidas"] = {
+		{
+			["clave"] = "PvP-Mishuko Uchiha",
+			["personaje"] = "Mishuko Uchiha",
+			["id"] = 278615,
+			["e"] = "B",
+			["t"] = 1797600000,
+		}, -- [1]
+	},
+"""
+        text = SAMPLE.replace('	["personajes"] = {', passed + '	["personajes"] = {', 1)
+        self.saved.write_text(text, encoding="utf-8")
+        core.send_now(self.cfg)
+        sent = _Handler.calls[0][1]
+        self.assertEqual(list(sent["personajes"]), ["PvP-Tryt Urador"])
+        self.assertEqual(list(sent["recibidos"]["personajes"]), ["PvP-Mishuko Uchiha"])
+        self.assertEqual(sent["recibidos"]["marcas"][0]["id"], 278615)
+        self.assertIn("PvP-Mishuko Uchiha|278615|1797600000", core.load_answers())
+        core.send_now(self.cfg)
+        self.assertEqual(_Handler.calls[1][1]["recibidos"]["marcas"], [])
 
     def test_keeps_data_when_the_web_fails(self):
         _Handler.statuses[:] = [503]

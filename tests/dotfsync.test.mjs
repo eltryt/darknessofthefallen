@@ -8,6 +8,7 @@ import { cleanUpload } from '../src/dotfsync-api.mjs';
 import { applyMarks, cleanMarks } from '../src/wish-marks.mjs';
 import { buildLua, OUTPUT } from '../scripts/build-dotfsync-loot.mjs';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const ORIGIN = 'http://localhost:3000';
 const KEY = 'k'.repeat(48);
@@ -353,4 +354,104 @@ test('the boss loot inside the addon matches the raid catalogue', () => {
 		buildLua(raids),
 		'Ejecuta node scripts/build-dotfsync-loot.mjs y sube la versión del addon.',
 	);
+});
+
+test('a loot officer relays what members without the program passed to their addon', async () => {
+	const db = openDatabase(':memory:');
+	for (const [id, rank] of [
+		['adrios', 'loot_officer'],
+		['ana', 'member'],
+		['mishuko', 'member'],
+	])
+		db.prepare('INSERT INTO users VALUES(?,?,?,?)').run(id, id, rank, '2026-10-01');
+	for (const [id, user, name, surname] of [
+		['c1', 'adrios', 'Adrios', ''],
+		['c2', 'ana', 'Ana', ''],
+		['c3', 'mishuko', 'Mishuko', 'Uchiha'],
+	])
+		db.prepare(
+			'INSERT INTO characters(id,user_id,name,surname,class,role,created_at) VALUES(?,?,?,?,?,?,?)',
+		).run(id, user, name, surname, 'Brujo', 'DPS distancia', '2026-10-01');
+	const keys = { adrios: 'dotf_' + 'a'.repeat(40), ana: 'dotf_' + 'b'.repeat(40) };
+	for (const [user, key] of Object.entries(keys))
+		db.prepare(
+			'INSERT INTO dotfsync_keys(user_id,key_hash,created_at,last_used_at) VALUES(?,?,?,NULL)',
+		).run(user, createHash('sha256').update(key).digest('hex'), '2026-10-01');
+	const server = createServer(
+		createApp(
+			db,
+			{ APP_ORIGIN: ORIGIN, DOTFSYNC_KEY: KEY },
+			{ readAsset: async () => Buffer.from(JSON.stringify(catalog)) },
+		),
+	);
+	await new Promise((r) => server.listen(0, '127.0.0.1', r));
+	const url = `http://127.0.0.1:${server.address().port}/api/dotfsync`;
+	const send = async (key, body) =>
+		(
+			await fetch(url, {
+				method: 'POST',
+				headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+				body: JSON.stringify(body),
+			})
+		).json();
+	const char = (nombre, extra = {}) => ({
+		nombre,
+		reino: 'PvP',
+		nivel: 60,
+		capturado: NOW,
+		...extra,
+	});
+	const relay = (name) => ({
+		personajes: { a: char(name) },
+		recibidos: {
+			personajes: { m: char('Mishuko Uchiha'), x: char('Desconocido') },
+			marcas: [mark({ clave: 'PvP-Mishuko Uchiha', personaje: 'Mishuko Uchiha', e: 'B' })],
+		},
+	});
+	const stored = () =>
+		JSON.parse(
+			db.prepare("SELECT data FROM dotfsync_characters WHERE key='PvP-Mishuko Uchiha'").get().data,
+		);
+	try {
+		// Mishuko once used the program: their bags and gold are on the web.
+		await send(KEY, {
+			personajes: {
+				m: char('Mishuko Uchiha', {
+					capturado: NOW - 100,
+					oro: 500,
+					bolsas: [{ id: 6265, nombre: 'Fragmento de alma' }],
+					bolsasFecha: NOW - 100,
+				}),
+			},
+		});
+		// A plain member can't write for others.
+		const no = await send(keys.ana, relay('Ana'));
+		assert.deepEqual([no.saved, no.relayed, no.marcas], [['PvP-Ana'], [], []]);
+		assert.equal(db.prepare('SELECT COUNT(*) AS n FROM wishlists').get().n, 0);
+
+		const yes = await send(keys.adrios, relay('Adrios'));
+		assert.deepEqual([yes.saved, yes.relayed], [['PvP-Adrios'], ['PvP-Mishuko Uchiha']]);
+		assert.equal(yes.marcas[0].r, 'ok');
+		const wish = db.prepare('SELECT user_id,data FROM wishlists').get();
+		assert.deepEqual([wish.user_id, JSON.parse(wish.data).status], ['mishuko', 'BiS']);
+		// What they did not share stays as it was.
+		assert.deepEqual([stored().capturedAt, stored().copper, stored().bags.length], [NOW, 500, 1]);
+		// A broken relayed list never stops the officer's own upload.
+		const bad = await send(keys.adrios, {
+			personajes: { a: char('Adrios') },
+			recibidos: { personajes: { m: { nombre: 'x' } } },
+		});
+		assert.deepEqual([bad.ok, bad.relayed], [true, []]);
+
+		const list = async (key) =>
+			(
+				await (
+					await fetch(url + '/wishlist', { headers: { Authorization: `Bearer ${key}` } })
+				).json()
+			).text.split('\n')[0];
+		assert.match(await list(keys.adrios), /;pasa$/);
+		assert.match(await list(keys.ana), /;mia$/);
+	} finally {
+		server.close();
+	}
 });

@@ -1,0 +1,461 @@
+-- DotFSync · los addons se pasan los datos, para quien no tiene el programa de escritorio.
+--
+-- Quien no tiene el programa (emisor) manda su personaje y sus marcas a un oficial de botín
+-- que sí lo tiene (receptor) cuando coinciden conectados. El receptor los guarda, su programa
+-- los sube tras un /reload, y le devuelve al emisor su wishlist y lo que contestó la web.
+--
+-- Mensajes (prefijo DotFSync):
+--   HERMANDAD  Q                   «¿quién recibe?»
+--   HERMANDAD  H;<t>               «yo recibo; mi wishlist de la web es de t»
+--   HERMANDAD  S                   «te voy a mandar datos» (prueba que es de la hermandad)
+--   SUSURRO    D;<tx>;<i>;<n>;…    los datos del emisor, en trozos
+--   SUSURRO    R;<tx>;<i>;<n>;…    la respuesta del receptor, en trozos
+-- Quién manda cada mensaje lo dice el juego, no el mensaje: nadie puede hacerse pasar por otro.
+local _, ns = ...
+
+local PREFIJO = "DotFSync"
+local TROZO = 220 -- un mensaje admite 255 bytes
+local PAUSA = 1.2 -- segundos entre mensajes: el juego limita a uno por segundo
+local MAX_TROZOS = 150
+local SALUDO = 600 -- el receptor se anuncia cada 10 minutos
+local FRESCO = 60 -- solo se escribe a un receptor recién oído: a uno desconectado, el juego se queja en el chat
+local PREGUNTA = 300 -- y si no se oye a ninguno, se pregunta cada 5 minutos
+local ESPERA = 240 -- sin respuesta en este tiempo, se vuelve a intentar
+local CADUCA = 14 * 86400
+local MAX_RECIBIDOS = 40
+
+local Clave = ns.Clave
+local function Limpio(v) return (tostring(v or ""):gsub("[;~|%c]", " ")) end
+local function Fila(...)
+	local l = {}
+	for i = 1, select("#", ...) do l[i] = Limpio((select(i, ...))) end
+	return table.concat(l, ";")
+end
+local function Campos(linea)
+	local l = {}
+	for c in (linea .. ";"):gmatch("(.-);") do l[#l + 1] = c end
+	return l
+end
+
+-- ---------------------------------------------------------------------------------------
+-- Quién soy
+-- ---------------------------------------------------------------------------------------
+local function VersionPrograma()
+	local a, b = tostring(DotFSyncPrograma or ""):match("^(%d+)%.(%d+)")
+	return a and tonumber(a) * 100 + tonumber(b) or 0
+end
+-- Recibe quien tiene el programa y una clave que puede cambiar la wishlist de otros («pasa»).
+local function SoyReceptor()
+	local d = ns.Op("recibir") and VersionPrograma() >= 104 and ns.Datos()
+	return d and d.pasa and IsInGuild() and d or nil
+end
+local function SoyEmisor() return ns.Op("compartir") and not DotFSyncPrograma and IsInGuild() end
+ns.SoyReceptor, ns.SoyEmisor = SoyReceptor, SoyEmisor
+
+local function MiClave()
+	local nombre, reino = ns.Identidad()
+	if nombre and nombre ~= "" and reino and reino ~= "" then return reino .. "-" .. nombre, nombre, reino end
+end
+
+-- ---------------------------------------------------------------------------------------
+-- Cola de envío
+-- ---------------------------------------------------------------------------------------
+local cola, bombeando = {}, false
+local function Bloqueado()
+	local en = C_ChatInfo.InChatMessagingLockdown
+	return (en and en()) or (IsEncounterInProgress and IsEncounterInProgress())
+end
+local RESULTADO = Enum and Enum.SendAddonMessageResult or {}
+local REINTENTAR = {
+	[RESULTADO.AddonMessageThrottle or 3] = true,
+	[RESULTADO.ChannelThrottle or 8] = true,
+	[RESULTADO.AddOnMessageLockdown or 11] = true,
+}
+local function Bombear()
+	local m = cola[1]
+	if not m then
+		bombeando = false
+		return
+	end
+	local pausa = PAUSA
+	if Bloqueado() then
+		pausa = 15 -- en mitad de un jefe no se manda nada
+	else
+		local ok, r = pcall(C_ChatInfo.SendAddonMessage, PREFIJO, m.texto, m.canal, m.destino)
+		if ok and REINTENTAR[r] then
+			pausa = 5
+		else
+			table.remove(cola, 1)
+			-- Si el otro se ha desconectado, el resto de sus trozos sobra
+			if m.tx and (not ok or r == false or (type(r) == "number" and r ~= 0)) then
+				for i = #cola, 1, -1 do if cola[i].tx == m.tx then table.remove(cola, i) end end
+			end
+		end
+	end
+	C_Timer.After(pausa, Bombear)
+end
+local function Encolar(texto, canal, destino, tx)
+	cola[#cola + 1] = { texto = texto, canal = canal, destino = destino, tx = tx }
+	if not bombeando then
+		bombeando = true
+		C_Timer.After(0.1, Bombear)
+	end
+end
+
+-- Corta sin partir una letra con tilde (UTF-8)
+local function Trocear(texto)
+	local l, i = {}, 1
+	while i <= #texto do
+		local fin = math.min(#texto, i + TROZO - 1)
+		while fin < #texto and fin > i do
+			local b = texto:byte(fin + 1)
+			if b < 128 or b >= 192 then break end
+			fin = fin - 1
+		end
+		l[#l + 1] = texto:sub(i, fin)
+		i = fin + 1
+	end
+	return l
+end
+local function Mandar(tipo, texto, destino)
+	local l = Trocear(texto)
+	if #l == 0 or #l > MAX_TROZOS then return false end
+	local tx = tipo .. math.random(1, 99999)
+	for i, trozo in ipairs(l) do
+		Encolar(table.concat({ tipo, tx, i, #l, trozo }, ";"), "WHISPER", destino, tx)
+	end
+	return true
+end
+
+local partes = {}
+-- El texto entero cuando llega el último trozo.
+local function Juntar(quien, tipo, tx, i, n, trozo)
+	i, n = tonumber(i), tonumber(n)
+	if not i or not n or i < 1 or i > n or n > MAX_TROZOS then return nil end
+	local k = tipo .. quien
+	local p = partes[k]
+	if not p or p.tx ~= tx or p.n ~= n then
+		p = { tx = tx, n = n, van = 0 }
+		partes[k] = p
+	end
+	if not p[i] then
+		p[i] = trozo
+		p.van = p.van + 1
+	end
+	if p.van < n then return nil end
+	partes[k] = nil
+	return table.concat(p, "", 1, n)
+end
+
+-- ---------------------------------------------------------------------------------------
+-- Emisor
+-- ---------------------------------------------------------------------------------------
+local receptores = {} -- [clave del nombre] = { quien, t, web }
+local enviando -- { k, t, firma, inicio }
+local ultimaPregunta = -PREGUNTA
+
+local function Objetos(l, letra, lista)
+	for _, o in ipairs(lista or {}) do
+		l[#l + 1] = Fila(letra, o.id, o.cantidad or 1, o.calidad, o.ilvl, o.hueco, o.nombre)
+	end
+end
+-- El texto que se manda, y su firma (sin la hora, para no repetir lo mismo).
+local function Empaquetar()
+	local clave, nombre, reino = MiClave()
+	local c = clave and ns.Registro()
+	if not c or not c.capturado then return nil end
+	local l = {}
+	for _, p in ipairs(c.profesiones or {}) do l[#l + 1] = Fila("F", p.id, p.nombre, p.nivel, p.max) end
+	Objetos(l, "E", c.equipo)
+	if ns.Op("compartirTodo") then
+		if c.oro then l[#l + 1] = Fila("O", c.oro) end
+		if c.bolsasFecha then
+			l[#l + 1] = Fila("b", "")
+			Objetos(l, "B", c.bolsas)
+		end
+		if c.bancoFecha then
+			l[#l + 1] = Fila("k", c.bancoFecha)
+			Objetos(l, "K", c.banco)
+		end
+	end
+	for _, m in ipairs(ns.MarcasSinRespuesta(clave)) do
+		l[#l + 1] = Fila("M", m.id, m.e, m.p, m.jefe, m.t)
+	end
+	local cuerpo = table.concat(l, "~")
+	local suma = 5381
+	for i = 1, #cuerpo do suma = (suma * 33 + cuerpo:byte(i)) % 4294967296 end
+	local cabecera = Fila("P", nombre, reino, c.clase, c.claseNombre, c.raza, c.faccion, c.nivel, c.capturado)
+	return cabecera .. "~" .. cuerpo, #cuerpo .. ":" .. suma, clave
+end
+
+-- Manda a un receptor conectado si hay algo nuevo que contar o que saber.
+local function Considerar()
+	if not SoyEmisor() or Bloqueado() then return end
+	if enviando and GetTime() - enviando.t < ESPERA then return end
+	enviando = nil
+	local mejor, web = nil, 0
+	for k, r in pairs(receptores) do
+		web = math.max(web, r.web)
+		if GetTime() - r.t < FRESCO and (not mejor or r.web > receptores[mejor].web) then mejor = k end
+	end
+	local texto, firma, clave = Empaquetar()
+	if not texto then return end
+	DotFSyncDB.envios = DotFSyncDB.envios or {}
+	DotFSyncDB.prestadas = DotFSyncDB.prestadas or {}
+	local antes, prestada = DotFSyncDB.envios[clave], DotFSyncDB.prestadas[clave]
+	if mejor then web = receptores[mejor].web end
+	local sabida = antes and prestada and prestada.t >= web
+	local alDia = sabida and antes.firma == firma
+	-- Las bolsas cambian a cada rato: como mucho, un envío cada 10 minutos (las marcas no esperan)
+	local pronto = sabida and time() - antes.t < SALUDO and ns.UltimaMarca(clave) <= antes.inicio
+	if alDia or pronto then return end
+	if not mejor then
+		if GetTime() - ultimaPregunta > PREGUNTA then
+			ultimaPregunta = GetTime()
+			Encolar("Q", "GUILD")
+		end
+		return
+	end
+	Encolar("S", "GUILD")
+	if Mandar("D", texto, receptores[mejor].quien) then
+		-- La espera cuenta desde que salga el último trozo
+		enviando = { k = mejor, t = GetTime() + #cola * PAUSA, firma = firma, inicio = time() }
+	elseif ns.Op("compartirTodo") and not ns.avisadoGrande then
+		ns.avisadoGrande = true
+		ns.Avisar("tus bolsas y tu banco son demasiado grandes para pasarlos. Apaga «También bolsas, banco y oro» en Ajustes.")
+	end
+end
+
+-- La respuesta: tu wishlist de la web y lo que contestó a tus marcas.
+local function RecibirRespuesta(k, quien, texto)
+	if not receptores[k] or not SoyEmisor() then return end
+	local clave = MiClave()
+	texto = texto:gsub("~", "\n")
+	local t = tonumber(texto:match("^DWISH;1;[^;\n]*;(%d+);mia"))
+	if not clave or not t then return end
+	DotFSyncDB.prestadas = DotFSyncDB.prestadas or {}
+	local antes = DotFSyncDB.prestadas[clave]
+	local respuestas = antes and antes.respuestas or {}
+	for id, tm, r, motivo in texto:gmatch("\nS;(%d+);(%d+);(%a+);([^\n]*)") do
+		respuestas[id .. "|" .. tm] = { r = r, texto = motivo }
+	end
+	if antes and antes.t > t then texto, t = antes.texto, antes.t end
+	DotFSyncDB.prestadas[clave] = { t = t, texto = texto, respuestas = respuestas, bajada = time(), de = quien }
+	if enviando and enviando.k == k then
+		DotFSyncDB.envios[clave] = { firma = enviando.firma, inicio = enviando.inicio, t = time(), a = quien }
+		enviando = nil
+	end
+	ns.Refrescar()
+	ns.LimpiarMarcas()
+	ns.Pintar()
+end
+
+local programado
+function ns.AlMarcar()
+	if programado or not SoyEmisor() then return end
+	programado = true
+	C_Timer.After(20, function()
+		programado = false
+		Considerar()
+	end)
+end
+
+-- ---------------------------------------------------------------------------------------
+-- Receptor
+-- ---------------------------------------------------------------------------------------
+local deHermandad = {} -- quién ha hablado por el canal de hermandad en esta sesión
+local ultimoSaludo, saludoPendiente = -SALUDO, false
+
+local function Saludar()
+	saludoPendiente = false
+	local d = SoyReceptor()
+	if not d or Bloqueado() then return end
+	ultimoSaludo = GetTime()
+	Encolar("H;" .. (d.t or 0), "GUILD")
+end
+
+local function Desempaquetar(texto, quien)
+	local ahora = time()
+	local c, marcas
+	for linea in (texto .. "~"):gmatch("(.-)~") do
+		local f = Campos(linea)
+		local tipo = f[1]
+		if tipo == "P" and not c then
+			c = {
+				nombre = f[2], reino = f[3], clase = f[4], claseNombre = f[5], raza = f[6], faccion = f[7],
+				nivel = tonumber(f[8]), capturado = math.min(tonumber(f[9]) or 0, ahora),
+				profesiones = {}, equipo = {}, de = quien, recibido = ahora,
+			}
+			marcas = {}
+		elseif not c then
+			return nil
+		elseif tipo == "F" then
+			table.insert(c.profesiones, { id = tonumber(f[2]), nombre = f[3], nivel = tonumber(f[4]), max = tonumber(f[5]) })
+		elseif tipo == "O" then
+			c.oro = tonumber(f[2])
+		elseif tipo == "b" then
+			c.bolsas, c.bolsasFecha = {}, c.capturado
+		elseif tipo == "k" then
+			c.banco, c.bancoFecha = {}, tonumber(f[2])
+		elseif tipo == "E" or tipo == "B" or tipo == "K" then
+			local lista = tipo == "E" and c.equipo or tipo == "B" and c.bolsas or c.banco
+			local id = tonumber(f[2])
+			if type(lista) == "table" and id then
+				local icono = ns.Icono(id)
+				local hueco = tonumber(f[6])
+				table.insert(lista, {
+					id = id, cantidad = tonumber(f[3]) or 1, calidad = tonumber(f[4]), ilvl = tonumber(f[5]),
+					hueco = hueco, huecoNombre = hueco and ns.HUECOS[hueco], nombre = f[7],
+					icono = type(icono) == "number" and icono ~= 134400 and icono or nil,
+				})
+			end
+		elseif tipo == "M" then
+			local id, t = tonumber(f[2]), tonumber(f[6])
+			if id and t and (ns.ESTADOS[f[3]] or f[3] == "X") then
+				marcas[#marcas + 1] = {
+					id = id, e = f[3], p = tonumber(f[4]), jefe = f[5] ~= "" and f[5] or nil, t = math.min(t, ahora),
+				}
+			end
+		end
+	end
+	return c, marcas
+end
+
+-- Solo se acepta el personaje que habla (el nombre lo pone el juego).
+local function EsSuyo(nombre, quien)
+	local a, b = Clave(nombre), Clave(quien)
+	return a ~= "" and (a == b or (not b:find(" ") and a:match("^(%S+)") == b))
+end
+
+local function RecibirDatos(k, quien, texto)
+	local d = SoyReceptor()
+	if not d or not deHermandad[k] then return end
+	local c, marcas = Desempaquetar(texto, quien)
+	if not c or c.reino == "" or not EsSuyo(c.nombre, quien) then return end
+	local clave = c.reino .. "-" .. c.nombre
+	local db = DotFSyncDB
+	db.recibidos = db.recibidos or {}
+	local n = 0
+	for _ in pairs(db.recibidos) do n = n + 1 end
+	if not db.recibidos[clave] and n >= MAX_RECIBIDOS then return end
+	db.recibidos[clave] = c
+	-- Sus marcas de ahora sustituyen a las que mandó antes
+	local quedan = {}
+	for _, m in ipairs(db.marcasRecibidas or {}) do if m.clave ~= clave then quedan[#quedan + 1] = m end end
+	for _, m in ipairs(marcas) do
+		m.clave, m.personaje = clave, c.nombre
+		quedan[#quedan + 1] = m
+	end
+	db.marcasRecibidas = quedan
+
+	-- La respuesta: su parte de la wishlist y lo que la web dijo de sus marcas
+	local yo = Clave(c.nombre)
+	local corta = yo:match("^(%S+)") or yo
+	if not d.raiders[yo] and d.raiders[corta] then yo = corta end
+	local r = d.raiders[yo]
+	local l = { Fila("DWISH", 1, d.fecha, d.t, "mia") }
+	if r then l[#l + 1] = Fila("R", r.n, r.clase, "", "", r.entero) end
+	for _, w in ipairs(d.porJugador[yo] or {}) do
+		l[#l + 1] = Fila("W", w.id, r and r.n or c.nombre, w.e, w.p, w.tiene and 1 or 0, "", r and r.entero or c.nombre)
+	end
+	for _, m in ipairs(marcas) do
+		local s = type(DotFSyncRespuestas) == "table" and DotFSyncRespuestas[clave .. "|" .. m.id .. "|" .. m.t]
+		if s then l[#l + 1] = Fila("S", m.id, m.t, s.r, s.texto) end
+	end
+	Mandar("R", table.concat(l, "~"), quien)
+	ns.Pintar()
+end
+
+-- Lo recibido hace tiempo ya se subió: no se guarda para siempre.
+function ns.LimpiarRecibidos()
+	local db = DotFSyncDB
+	if not db then return end
+	for clave, c in pairs(db.recibidos or {}) do
+		if time() - (c.recibido or 0) > CADUCA then db.recibidos[clave] = nil end
+	end
+	local quedan = {}
+	for _, m in ipairs(db.marcasRecibidas or {}) do
+		if db.recibidos and db.recibidos[m.clave] then quedan[#quedan + 1] = m end
+	end
+	db.marcasRecibidas = quedan
+end
+
+-- ---------------------------------------------------------------------------------------
+-- Eventos
+-- ---------------------------------------------------------------------------------------
+local function AlOir(texto, canal, quien)
+	local k = Clave(quien)
+	local yo = ns.Identidad()
+	if k == "" or k == Clave(yo) then return end
+	if canal == "GUILD" then
+		deHermandad[k] = true
+		local web = texto:match("^H;(%d+)$")
+		if web then
+			receptores[k] = { quien = quien, t = GetTime(), web = tonumber(web) }
+			-- Cada uno espera un poco distinto, para no escribir todos a la vez al receptor
+			if SoyEmisor() then C_Timer.After(math.random(2, 25), Considerar) end
+		elseif texto == "Q" and SoyReceptor() and not saludoPendiente and GetTime() - ultimoSaludo > 45 then
+			saludoPendiente = true
+			C_Timer.After(math.random(1, 5), Saludar)
+		end
+	elseif canal == "WHISPER" then
+		local tipo, tx, i, n, trozo = texto:match("^([DR]);(%w+);(%d+);(%d+);(.*)$")
+		if not tipo then return end
+		if tipo == "D" and not (deHermandad[k] and SoyReceptor()) then return end
+		if tipo == "R" and not receptores[k] then return end
+		local entero = Juntar(k, tipo, tx, i, n, trozo)
+		if not entero then return end
+		if tipo == "D" then RecibirDatos(k, quien, entero) else RecibirRespuesta(k, quien, entero) end
+	end
+end
+
+local f = CreateFrame("Frame")
+f:SetScript("OnEvent", function(_, evento, prefijo, texto, canal, quien)
+	if evento == "PLAYER_LOGIN" then
+		C_ChatInfo.RegisterAddonMessagePrefix(PREFIJO)
+		-- La hermandad tarda un poco en estar lista al entrar
+		C_Timer.After(15, function()
+			if SoyReceptor() then Saludar() else Considerar() end
+		end)
+		C_Timer.NewTicker(60, function()
+			if SoyReceptor() then
+				if GetTime() - ultimoSaludo >= SALUDO then Saludar() end
+			else
+				Considerar()
+			end
+		end)
+		return
+	end
+	-- Durante un jefe el juego puede ocultar estos textos a los addons: un fallo aquí no molesta
+	pcall(function()
+		if prefijo == PREFIJO then AlOir(texto, canal, quien) end
+	end)
+end)
+if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix and C_ChatInfo.SendAddonMessage then
+	f:RegisterEvent("PLAYER_LOGIN")
+	f:RegisterEvent("CHAT_MSG_ADDON")
+end
+
+-- Para la pestaña «Sincronización»: líneas de texto.
+function ns.TextoCompartir(hace)
+	local l = {}
+	if SoyReceptor() then
+		local n, nombres = 0, {}
+		for _, c in pairs(DotFSyncDB.recibidos or {}) do
+			n = n + 1
+			nombres[#nombres + 1] = c.nombre .. " (" .. hace(c.recibido) .. ")"
+		end
+		table.sort(nombres)
+		l[#l + 1] = "Recibes los datos de quien no tiene el programa; se suben a la web al hacer /reload."
+		if n > 0 then
+			l[#l + 1] = "De " .. table.concat(nombres, ", ", 1, math.min(n, 6)) .. (n > 6 and (" y " .. n - 6 .. " más") or "") .. "."
+		else
+			l[#l + 1] = "Todavía no te ha llegado nada de nadie."
+		end
+	elseif SoyEmisor() then
+		local e = DotFSyncDB and DotFSyncDB.envios and DotFSyncDB.envios[MiClave() or ""]
+		l[#l + 1] = "No tienes el programa: tu equipo, tus profesiones y tus marcas se pasan solos a un oficial de botín conectado que lo tenga."
+		l[#l + 1] = e and ("Último envío: a %s, %s."):format(e.a, hace(e.t)) or "Todavía no has coincidido con ninguno."
+	end
+	return l
+end

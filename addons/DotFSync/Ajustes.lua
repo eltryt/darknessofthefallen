@@ -6,6 +6,7 @@ local DEFECTO = {
 	abrirJefe = true, raid_barrow = true, raid_hyjal = true, raid_onyxia = true,
 	abrirBotin = true,
 	altClic = true, tooltip = true, soloBanda = false,
+	compartir = true, compartirTodo = false, recibir = true,
 	bolsas = true, banco = true, oro = true, avisoBanco = true,
 }
 local ESCALAS = { 0.8, 0.9, 1, 1.1, 1.2 }
@@ -66,6 +67,10 @@ local IZQUIERDA = {
 	{ "raid_hyjal", "En Hyjal Summit", nil, "abrirJefe" },
 	{ "raid_onyxia", "En Onyxia", nil, "abrirJefe" },
 	{ "abrirBotin", "Al despojar", "Solo si cae algo que alguien pide." },
+	{ titulo = "PASAR DATOS ENTRE ADDONS" },
+	{ "compartir", "Pasar los míos a un oficial de botín", "Si no tienes el programa: equipo, profesiones y marcas." },
+	{ "compartirTodo", "También bolsas, banco y oro", nil, "compartir" },
+	{ "recibir", "Recibir los de la hermandad", "Si tienes el programa y eres oficial de botín." },
 	{ titulo = "TAMAÑO DE LA VENTANA" },
 }
 local DERECHA = {

@@ -165,6 +165,46 @@ export function saveUpload(db, chars, now = new Date(), userId = null) {
 	return { saved, older };
 }
 
+// What the addons of members without the desktop program passed to a loot officer's addon. Only
+// characters registered on the web are kept, and what they chose not to share (bags, bank, gold)
+// stays as it was. A bad entry never stops the officer's own upload.
+function saveRelayed(db, relayed, now) {
+	const list = relayed?.personajes;
+	if (!list || typeof list !== 'object' || !Object.keys(list).length) return [];
+	let chars;
+	try {
+		chars = cleanUpload(relayed);
+	} catch (error) {
+		if (!error.status) throw error;
+		return [];
+	}
+	const known = new Set(
+		db
+			.prepare('SELECT name,surname FROM characters WHERE archived_at IS NULL')
+			.all()
+			.flatMap((c) => (c.surname ? [fullName(c)] : [c.name.toLowerCase()])),
+	);
+	const withGold = new Set(
+		Object.values(list)
+			.filter((raw) => raw?.oro !== undefined)
+			.map((raw) => `${text(raw.reino, 48)}-${text(raw.nombre, 48)}`),
+	);
+	const saved = [];
+	for (const c of chars) {
+		const name = c.name.toLowerCase();
+		if (!known.has(name) && !known.has(name.split(' ')[0])) continue;
+		const row = db.prepare('SELECT data,user_id FROM dotfsync_characters WHERE key=?').get(c.key);
+		if (row) {
+			const before = JSON.parse(row.data);
+			if (!c.bagsAt) Object.assign(c, { bags: before.bags, bagsAt: before.bagsAt });
+			if (!c.bankAt) Object.assign(c, { bank: before.bank, bankAt: before.bankAt });
+			if (!withGold.has(c.key)) c.copper = before.copper;
+		}
+		saved.push(...saveUpload(db, [c], now, row?.user_id ?? null).saved);
+	}
+	return saved;
+}
+
 // The member's characters on the web, as «Nombre Apellido» like the game shows them.
 const fullName = (c) => [c.name, c.surname].filter(Boolean).join(' ').toLowerCase();
 const ownNames = (db, userId) =>
@@ -211,6 +251,7 @@ export async function wishlistExport(db, user, readCatalog, now = new Date()) {
 		attendance: attendance(db, user, new URL('http://localhost/')),
 		loot,
 		own,
+		relay: can(user, 'loot.manage'),
 		now,
 	});
 	return { text: out.text, wishes: out.wishes, raiders: out.raiders, missing: out.missing };
@@ -263,10 +304,18 @@ export async function dotfsyncTokenApi({
 		chars = chars.filter((c) => mine.has(c.name.toLowerCase()));
 	}
 	const { saved, older } = saveUpload(db, chars, new Date(), who.user?.id ?? null);
-	const marcas = marks.length
-		? applyMarks(db, marks, await readCatalog(), who.user?.id ?? null)
-		: [];
-	send(200, { ok: true, saved, older, others, marcas }, noStore);
+	const mayRelay = !who.user || can(who.user, 'loot.manage');
+	const relayed = mayRelay ? saveRelayed(db, payload.recibidos, new Date()) : [];
+	const relayedMarks = mayRelay ? cleanMarks(payload.recibidos?.marcas) : [];
+	const marcas = [];
+	if (marks.length || relayedMarks.length) {
+		const catalog = await readCatalog();
+		marcas.push(
+			...applyMarks(db, marks, catalog, who.user?.id ?? null),
+			...applyMarks(db, relayedMarks, catalog, null, who.user?.id ?? 'shared-key'),
+		);
+	}
+	send(200, { ok: true, saved, older, others, marcas, relayed }, noStore);
 	return true;
 }
 

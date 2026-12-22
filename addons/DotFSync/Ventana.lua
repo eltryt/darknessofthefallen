@@ -740,7 +740,8 @@ local function PintarJugador(d)
 		fila.c[2]:SetText(est.color .. est.texto .. "|r")
 		fila.c[3]:SetText("P" .. w.p)
 		local info = d and d.objetos[w.id]
-		fila.c[4]:SetText(info and info.jefe ~= "" and info.jefe or "—")
+		local botin = ns.DelBotin(w.id)
+		fila.c[4]:SetText(info and info.jefe ~= "" and info.jefe or botin and botin.jefe.nombre or "—")
 		fila.c[5]:SetText(w.tiene and "|cff8d8478Lo tiene|r" or "")
 		fila:SetAlpha(w.tiene and 0.45 or 1)
 		fila.id = w.id
@@ -798,14 +799,14 @@ local function TextoSync(d, motivo)
 	else
 		l[#l + 1] = "Este personaje todavía no está capturado: espera unos segundos."
 	end
-	l[#l + 1] = "El juego solo guarda al hacer |cffffd08a/reload|r o al salir; entonces el programa DotFSync lo sube a darknessofthefallen.com › Mi perfil › Inventario."
+	if not ns.SoyEmisor() then l[#l + 1] = "El juego solo guarda al hacer |cffffd08a/reload|r o al salir; entonces el programa DotFSync lo sube a darknessofthefallen.com › Mi perfil › Inventario." end
 	l[#l + 1] = " "
 	l[#l + 1] = ns.ORO .. "WISHLIST DE LA HERMANDAD|r"
 	if d then
 		local n = 0
 		for _ in pairs(d.porJugador) do n = n + 1 end
-		l[#l + 1] = ("%d deseos de %d jugadores. Datos de la web del %s; el programa la bajó %s."):format(d.nDeseos, n, d.fecha or "?", Hace(d.bajada))
-		l[#l + 1] = "El programa la vuelve a bajar cada 15 minutos; el juego la lee al hacer /reload."
+		l[#l + 1] = ("%d deseos de %d jugadores. Datos de la web del %s; %s %s."):format(d.nDeseos, n, d.fecha or "?", DotFSyncWishlist and "el programa la bajó" or "te la pasó otro addon", Hace(d.bajada))
+		if DotFSyncWishlist then l[#l + 1] = "El programa la vuelve a bajar cada 15 minutos; el juego la lee al hacer /reload." end
 	elseif motivo == "sin archivo" then
 		l[#l + 1] = "No hay wishlist en el addon todavía. Genera tu clave en la web (Mi perfil › Inventario), pégala en el programa DotFSync con «Clave…» y haz /reload."
 		l[#l + 1] = "Verás la tuya; la de todos, solo los rangos que la ven en la web (oficiales de botín, líderes de raid y más)."
@@ -815,6 +816,12 @@ local function TextoSync(d, motivo)
 	local pendientes = ns.MarcasPendientes()
 	if pendientes > 0 then
 		l[#l + 1] = ("|cffffd08a%d %s sin subir:|r %s"):format(pendientes, pendientes == 1 and "marca tuya" or "marcas tuyas", ns.ComoSubir())
+	end
+	local compartir = ns.TextoCompartir(Hace)
+	if #compartir > 0 then
+		l[#l + 1] = " "
+		l[#l + 1] = ns.ORO .. "ENTRE ADDONS|r"
+		for _, x in ipairs(compartir) do l[#l + 1] = x end
 	end
 	l[#l + 1] = " "
 	l[#l + 1] = ns.ORO .. "ATAJOS|r"

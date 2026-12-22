@@ -1,6 +1,6 @@
 // The text the loot officers paste in the game for the Darkness Wishlist addon (/dw importar).
 // One record per line, fields joined by «;» (addons/DarknessWishlist/Datos.lua reads it):
-//   DWISH;1;<readable date>;<unix time>;<«mia» when it only carries the reader's own wishes>
+//   DWISH;1;<readable date>;<unix time>;<«mia»: only the reader's own wishes; «pasa»: may relay other members' data>
 //   R;<character>;<WoW class token>;<attendance this month 0-100 or empty>;<loot this month>;<full name>
 //   W;<item id>;<character>;<B|M|m>;<priority 1-5>;<1 if obtained>;<notes>;<full name>
 //   I;<item id>;<item name>;<boss>
@@ -37,6 +37,7 @@ export function buildAddonExport({
 	attendance = null,
 	loot = [],
 	own = false,
+	relay = false,
 	now = new Date(),
 }) {
 	const items = new Map();
@@ -97,7 +98,7 @@ export function buildAddonExport({
 		minute: '2-digit',
 	});
 	const text = [
-		`DWISH;${ADDON_EXPORT_VERSION};${clean(readable, 40)};${Math.floor(now.getTime() / 1000)}${own ? ';mia' : ''}`,
+		`DWISH;${ADDON_EXPORT_VERSION};${clean(readable, 40)};${Math.floor(now.getTime() / 1000)}${own ? ';mia' : relay ? ';pasa' : ''}`,
 		...raiders.values(),
 		...lines,
 		...used.values(),

@@ -4,7 +4,7 @@
 -- de esta carpeta: entera con la clave de un rango que ve todas las wishlists (oficiales de
 -- botín, líderes de raid y más); con las demás claves, solo la tuya («mia»). El juego lo lee al entrar o con /reload: no hay que
 -- copiar ni pegar nada. Formato del texto (public/addon-export.js), una línea por registro:
---   DWISH;1;<fecha legible>;<marca de tiempo>[;mia]
+--   DWISH;1;<fecha legible>;<marca de tiempo>[;mia | ;pasa]
 --   R;<nombre>;<CLASE en inglés>;<asistencia del mes 0-100>;<objetos recibidos este mes>;<nombre y apellido>
 --   W;<id del objeto>;<nombre>;<B|M|m: BiS, Mejora mayor, Mejora menor>;<prioridad 1-5>;<1 si ya lo tiene>;<nota>;<nombre y apellido>
 --   I;<id del objeto>;<nombre del objeto>;<jefe>
@@ -46,6 +46,7 @@ local function Leer(texto)
 			d.fecha = c[3]
 			d.t = tonumber(c[4])
 			d.mia = c[5] == "mia"
+			d.pasa = c[5] == "pasa" -- su clave puede cambiar la wishlist de otros
 		elseif c[1] == "R" and c[2] and c[2] ~= "" then
 			local entero = (c[6] and c[6] ~= "") and c[6] or c[2]
 			cortos[c[2]] = (cortos[c[2]] or 0) + 1
@@ -85,6 +86,11 @@ function ns.Datos()
 	if datos or motivo then return datos, motivo end
 	local w = DotFSyncWishlist
 	if type(w) ~= "table" or type(w.texto) ~= "string" then
+		-- Sin el programa: la que le pasó el addon de un oficial (Compartir.lua)
+		local nombre, reino = ns.Identidad()
+		w = DotFSyncDB and DotFSyncDB.prestadas and DotFSyncDB.prestadas[(reino or "") .. "-" .. (nombre or "")]
+	end
+	if type(w) ~= "table" or type(w.texto) ~= "string" then
 		motivo = "sin archivo"
 		return nil, motivo
 	end
@@ -92,6 +98,8 @@ function ns.Datos()
 	if datos then datos.bajada = tonumber(w.bajada) end
 	return datos, motivo
 end
+
+function ns.Refrescar() datos, motivo = nil, nil end
 
 -- ---------------------------------------------------------------------------------------
 -- Quién quiere un objeto, en el orden de la web: lo que pide → prioridad → asistencia → menos botín

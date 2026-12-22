@@ -75,7 +75,7 @@ function findItem(catalog, mark) {
 	return found;
 }
 
-function applyMark(db, mark, catalog, userId) {
+function applyMark(db, mark, catalog, userId, relayedBy) {
 	const c = findCharacter(db, mark, userId);
 	if (!c) return ['error', 'Ese personaje no está dado de alta en la web.'];
 	const place = findItem(catalog, mark);
@@ -112,7 +112,7 @@ function applyMark(db, mark, catalog, userId) {
 					c.user_id,
 					JSON.stringify(after),
 				);
-			audit(db, c.user_id, action, id, { before, after, source: 'dotfsync' });
+			audit(db, c.user_id, action, id, { before, after, source: 'dotfsync', relayedBy });
 			recordWishChange(db, {
 				actorId: c.user_id,
 				entryId: id,
@@ -164,12 +164,13 @@ function applyMark(db, mark, catalog, userId) {
 }
 
 // Applies each mark on its own, so one that fails never stops the rest. userId limits them to
-// that member's characters; null is the guild's shared key.
-export function applyMarks(db, marks, catalog, userId) {
+// that member's characters; null is the guild's shared key, or marks another member's addon passed
+// to a loot officer's (relayedBy, kept in the audit log).
+export function applyMarks(db, marks, catalog, userId, relayedBy) {
 	return marks.map((mark) => {
 		let result;
 		try {
-			result = applyMark(db, mark, catalog, userId);
+			result = applyMark(db, mark, catalog, userId, relayedBy);
 		} catch (error) {
 			if (!error.status) throw error;
 			result = ['error', error.message];
