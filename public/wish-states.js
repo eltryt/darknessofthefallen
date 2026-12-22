@@ -8,6 +8,10 @@ export const wishMarks = [
 export const wishLabel = (status) =>
 	!status || status === 'Me interesa' ? 'Mejora menor' : status;
 export const isWanted = (status) => status !== 'Pasar';
+// Loot that breaks ties («Botín del mes»): not a voided award, nor an item its receiver had
+// passed on in RCLootCouncil (handed over to disenchant or keep). The history shows them all.
+export const countsAsLoot = (data) =>
+	data?.status !== 'Anulado' && !/^(auto\s*)?pass$/i.test(String(data?.rcResponse || '').trim());
 export const wishClass = (status) =>
 	'is-' +
 	wishLabel(status)

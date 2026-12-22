@@ -1,13 +1,13 @@
 // The text the loot officers paste in the game for the Darkness Wishlist addon (/dw importar).
 // One record per line, fields joined by «;» (addons/DarknessWishlist/Datos.lua reads it):
 //   DWISH;1;<readable date>;<unix time>;<«mia»: only the reader's own wishes; «pasa»: may relay other members' data>
-//   R;<character>;<WoW class token>;<attendance this month 0-100 or empty>;<loot this month>;<full name>
+//   R;<character>;<WoW class token>;<attendance this month 0-100 or empty>;<loot this month, without what they passed on>;<full name>
 //   W;<item id>;<character>;<B|M|m>;<priority 1-5>;<1 if obtained>;<notes>;<full name>
 //   I;<item id>;<item name>;<boss>
 // Rows only keep the item's name, so the id comes from the raid catalogue (or the row's own
 // itemId, for old BiS rows); items without one can't be matched in the game and are counted.
 import { itemKey } from './wowhead.js';
-import { wishLabel, isWanted } from './wish-states.js';
+import { wishLabel, isWanted, countsAsLoot } from './wish-states.js';
 
 export const ADDON_EXPORT_VERSION = 1;
 const classTokens = {
@@ -55,7 +55,7 @@ export function buildAddonExport({
 	);
 	const got = new Map();
 	for (const r of loot)
-		if (r.data?.status !== 'Anulado' && String(r.data?.date || '').startsWith(month))
+		if (countsAsLoot(r.data) && String(r.data?.date || '').startsWith(month))
 			got.set(r.data.recipientUserId, (got.get(r.data.recipientUserId) || 0) + 1);
 
 	const lines = [],

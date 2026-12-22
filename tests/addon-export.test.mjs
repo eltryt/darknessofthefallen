@@ -34,6 +34,8 @@ test('addon export: raiders, wishes and items in the line format the addon reads
 			{ data: { recipientUserId: 'u1', date: '2026-12-10', status: 'Entregado' } },
 			{ data: { recipientUserId: 'u1', date: '2026-12-11', status: 'Anulado' } },
 			{ data: { recipientUserId: 'u1', date: '2026-11-30', status: 'Entregado' } },
+			{ data: { recipientUserId: 'u1', date: '2026-12-12', rcResponse: 'Pass' } },
+			{ data: { recipientUserId: 'u2', date: '2026-12-12', rcResponse: 'Autopass' } },
 		],
 		wishes: [
 			wish('c1', 'Velmora', 'Phantomspeaker Mask', 'BiS', { notes: 'para; el\nset | ya' }),

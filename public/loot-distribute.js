@@ -1,6 +1,6 @@
 import { itemKey, wowheadItemUrl, loadTooltips } from './wowhead.js';
 import { loadRaidCatalog, itemIconUrl, bossPortrait } from './raid-catalog.js';
-import { wishLabel, wishClass, isWanted } from './wish-states.js';
+import { wishLabel, wishClass, isWanted, countsAsLoot } from './wish-states.js';
 import { classKey } from './roster-ui.js';
 
 // Quick loot distribution for loot officers: pick the call-up, then boss and item from
@@ -48,7 +48,7 @@ export async function mountLootDistribution(
 	);
 	const lootThisMonth = new Map();
 	for (const r of lootRows)
-		if (r.data.status !== 'Anulado' && String(r.data.date || '').startsWith(month))
+		if (countsAsLoot(r.data) && String(r.data.date || '').startsWith(month))
 			lootThisMonth.set(
 				r.data.recipientUserId,
 				(lootThisMonth.get(r.data.recipientUserId) || 0) + 1,
