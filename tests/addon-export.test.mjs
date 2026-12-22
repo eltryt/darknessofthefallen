@@ -96,3 +96,21 @@ test('addon export: a weapon wanted for both hands is one line with its hands in
 	]);
 	assert.deepEqual(line(['main_hand', 'BiS']), ['W;7;Velmora;B;2;0;;Velmora']);
 });
+
+test('addon export: each hand travels with its own note, and a long note arrives marked as cut', () => {
+	const weapons = {
+		raids: [
+			{ bosses: [{ name: 'J', items: [{ id: 7, name: 'Espada', type: 'Una mano · Espada' }] }] },
+		],
+	};
+	const text = (...wishes) => buildAddonExport({ catalog: weapons, roster, wishes }).text;
+	const both = text(
+		wish('c1', 'Velmora', 'Espada', 'Mejora mayor', { slot: 'off_hand', notes: 'la; segunda' }),
+		wish('c1', 'Velmora', 'Espada', 'BiS', { slot: 'main_hand', notes: 'la primera', priority: 1 }),
+	);
+	assert.match(both, /\nW;7;Velmora;B;1;0;Para las dos manos. la primera;Velmora\n/);
+	assert.match(both, /\nH;7;Velmora;P;B;1;0;la primera\nH;7;Velmora;S;M;2;0;la segunda\n/);
+	const one = text(wish('c1', 'Velmora', 'Espada', 'BiS', { notes: 'x'.repeat(300) }));
+	assert.doesNotMatch(one, /\nH;/);
+	assert.match(one, /;x{199}…;Velmora\n/);
+});

@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { audit, transaction } from './database-core.mjs';
 import { createWishRequest, recordWishChange, wishlistWindow } from './loot-rules.mjs';
 import { itemKey } from '../public/wowhead.js';
-import { mainWish, wishLabel } from '../public/wish-states.js';
+import { fitsBothHands, handOf, hasBothHands, mainWish, wishLabel } from '../public/wish-states.js';
 
 // Wishlist marks made in the game with the DotFSync addon («Mi wishlist»). They follow the
 // web's rules: only your own characters, and after the deadline adding or changing becomes a
-// request for the loot officers. A BiS is always priority 1 (guild rule of 21/12/2026).
+// request for the loot officers (a note alone is always saved, as on the web). A BiS is
+// always priority 1 (guild rule of 21/12/2026).
 const MAX_MARKS = 500;
 const states = { B: 'BiS', M: 'Mejora mayor', m: 'Mejora menor' };
 const oneLine = (value, max) =>
@@ -45,6 +46,10 @@ export function cleanMarks(list) {
 							? priority
 							: 3,
 				boss: oneLine(raw.jefe, 80),
+				// Which hand, for a weapon marked hand by hand (null: the game did not say).
+				hand: raw.mano === 'S' ? 'off_hand' : raw.mano === 'P' ? 'main_hand' : null,
+				// null: this mark says nothing about the note (older addons never do).
+				note: typeof raw.nota === 'string' ? oneLine(raw.nota, 200) : null,
 			};
 		})
 		.filter(Boolean);
@@ -81,15 +86,16 @@ function applyMark(db, mark, catalog, userId, relayedBy) {
 	const place = findItem(catalog, mark);
 	if (!place) return ['error', 'Ese objeto no está en las tablas de botín de la web.'];
 	const { raid, boss, item } = place;
-	// A weapon wanted for both hands has two rows and the game shows one (addon-export.js):
-	// the mark changes that same one.
-	const row = mainWish(
-		db
-			.prepare("SELECT * FROM wishlists WHERE user_id=? AND json_extract(data,'$.characterId')=?")
-			.all(c.user_id, c.id)
-			.map((r) => ({ ...r, data: JSON.parse(r.data) }))
-			.filter((r) => itemKey(r.data.item) === itemKey(item.name)),
-	);
+	const rows = db
+		.prepare("SELECT * FROM wishlists WHERE user_id=? AND json_extract(data,'$.characterId')=?")
+		.all(c.user_id, c.id)
+		.map((r) => ({ ...r, data: JSON.parse(r.data) }))
+		.filter((r) => itemKey(r.data.item) === itemKey(item.name));
+	// A weapon wanted for both hands has two rows. Addons before 1.6.0 do not say the hand:
+	// their mark changes the row they show (addon-export.js).
+	const hand = fitsBothHands(item, c.class) || hasBothHands(rows) ? mark.hand : null;
+	const off = hand && Number(hand === 'off_hand');
+	const row = mainWish(hand ? rows.filter((r) => handOf(r.data) === hand) : rows);
 	const before = row?.data ?? null;
 	if (mark.remove && !before) return ['ok', ''];
 	const same =
@@ -97,11 +103,15 @@ function applyMark(db, mark, catalog, userId, relayedBy) {
 		before &&
 		wishLabel(before.status) === mark.status &&
 		Number(before.priority) === mark.priority;
-	if (same) return ['ok', ''];
+	const newNote = !mark.remove && mark.note !== null && mark.note !== (before?.notes || '');
+	if (same && !newNote) return ['ok', ''];
 	// Something newer was saved on the web (or by an officer) after this mark was made.
 	const last = db
-		.prepare('SELECT MAX(created_at) AS at FROM wishlist_changes WHERE character_id=? AND item=?')
-		.get(c.id, before?.item || item.name);
+		.prepare(
+			`SELECT MAX(created_at) AS at FROM wishlist_changes
+			 WHERE character_id=? AND item=? AND (? IS NULL OR (slot='off_hand')=?)`,
+		)
+		.get(c.id, before?.item || item.name, off, off);
 	if (last?.at && Date.parse(last.at) > (mark.at + 60) * 1000)
 		return ['error', 'En la web hay un cambio más reciente de este objeto: se queda el de la web.'];
 
@@ -137,19 +147,23 @@ function applyMark(db, mark, catalog, userId, relayedBy) {
 		item: item.name,
 		raid: raid.name,
 		boss: boss.name,
-		slot: item.slot || '',
-		notes: '',
+		slot: hand || item.slot || '',
+		notes: mark.note ?? '',
 		...wanted,
 	};
+	const noted = newNote ? { notes: mark.note } : {};
 	if (wishlistWindow(db).state === 'closed') {
+		if (before && newNote) save({ ...before, ...noted }, 'wishlist.updated');
+		if (same) return ['ok', ''];
 		// The same mark sent again (its answer got lost) must not ask twice, not even when an
 		// officer already turned it down.
 		const asked = db
 			.prepare(
 				`SELECT 1 FROM wishlist_requests WHERE character_id=? AND created_at>=?
-				 AND (wishlist_id=? OR json_extract(payload,'$.item')=?)`,
+				 AND (wishlist_id=? OR (json_extract(payload,'$.item')=?
+				  AND (? IS NULL OR (json_extract(payload,'$.slot') IS 'off_hand')=?)))`,
 			)
-			.get(c.id, new Date(mark.at * 1000).toISOString(), row?.id ?? '', item.name);
+			.get(c.id, new Date(mark.at * 1000).toISOString(), row?.id ?? '', item.name, off, off);
 		if (!asked)
 			createWishRequest(
 				db,
@@ -163,7 +177,7 @@ function applyMark(db, mark, catalog, userId, relayedBy) {
 			);
 		return ['peticion', 'El plazo está cerrado: queda como petición para un oficial de botín.'];
 	}
-	if (before) save({ ...before, ...wanted }, 'wishlist.updated');
+	if (before) save({ ...before, ...wanted, ...noted }, 'wishlist.updated');
 	else save({ characterName: c.name, ...entry, obtained: false }, 'wishlist.created');
 	return ['ok', ''];
 }

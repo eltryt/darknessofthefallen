@@ -13,6 +13,7 @@ local ANCHO_PIDEN = 578 -- hueco de «quién lo pide» en una fila del botín
 local v -- la ventana
 local modo = "jefe" -- jefe | objeto | jugador | sync | ajustes
 local elegidoObjeto, elegidoJugador
+local elegidaMano -- P o S en un arma que se marca por manos; nil en lo demás
 local elegidoRaid, elegidoJefe, elegidoBotin -- pestaña «Por jefe»: raid, jefe e id del objeto
 local listaBotin -- ids que han caído (nil = todo lo pedido)
 local jefeBotin
@@ -168,17 +169,23 @@ end
 -- Crear la ventana
 -- ---------------------------------------------------------------------------------------
 -- Barra para marcar el objeto elegido, con las reglas de la web
+local ALTO_EDITOR, ALTO_MANOS = 130, 34
 local PRIORIDAD = 3 -- la de una mejora recién marcada, como en la web
 local function CrearEditor(f)
 	local e = CreateFrame("Frame", nil, f)
 	e:SetPoint("BOTTOMLEFT", X0, 12)
 	e:SetPoint("BOTTOMRIGHT", -12, 12)
-	e:SetHeight(98)
+	e:SetHeight(ALTO_EDITOR)
 	E.Fondo(e, "panel")
 	E.Marco(e)
 	e.titulo = Texto(e, 13, "suave", false, 510)
 	e.titulo:SetPoint("TOPLEFT", 12, -11)
-	e.estado = Texto(e, 12, "texto", false, 636)
+	-- Lo de abajo no se mueve; con las manos, el editor crece por arriba
+	local c = CreateFrame("Frame", nil, e)
+	c:SetPoint("BOTTOMLEFT")
+	c:SetPoint("BOTTOMRIGHT")
+	c:SetHeight(ALTO_EDITOR)
+	e.estado = Texto(c, 12, "texto", false, 636)
 	e.estado:SetPoint("BOTTOMLEFT", 12, 10)
 	-- De aquí al reparto: quién lo pide, con asistencia y botín, y el botón de anunciarlo
 	e.reparto = E.Boton(e, "Ver reparto", 106, 24)
@@ -192,35 +199,66 @@ local function CrearEditor(f)
 		ns.Pintar()
 	end)
 	local function Boton(texto, x, ancho, alPulsar)
-		local b = E.Boton(e, texto, ancho, 28)
+		local b = E.Boton(c, texto, ancho, 28)
 		b:SetPoint("TOPLEFT", x, -36)
 		b:Elegir(false)
 		b:SetScript("OnClick", function()
 			if not elegidoBotin then return end
-			alPulsar(ns.MiDeseo(elegidoBotin) or {})
+			e.GuardarNota()
+			alPulsar(ns.MiDeseo(elegidoBotin, elegidaMano) or {})
 			ns.Pintar()
 		end)
 		return b
 	end
 	local function Mejora(estado)
 		return function(w)
-			ns.Marcar(elegidoBotin, estado, (w.e == "M" or w.e == "m") and w.p or PRIORIDAD)
+			ns.Marcar(elegidoBotin, elegidaMano, estado, (w.e == "M" or w.e == "m") and w.p or PRIORIDAD)
 		end
 	end
 	e.marcas = {
-		B = Boton("BiS", 12, 64, function() ns.Marcar(elegidoBotin, "B") end),
+		B = Boton("BiS", 12, 64, function() ns.Marcar(elegidoBotin, elegidaMano, "B") end),
 		M = Boton("Mejora mayor", 75, 112, Mejora("M")),
 		m = Boton("Mejora menor", 186, 112, Mejora("m")),
 	}
 	-- Un patrón no es BiS ni mejora: se necesita o no. En la web queda como Mejora mayor, P1.
-	e.necesito = Boton("Lo necesito", 12, 120, function() ns.Marcar(elegidoBotin, "M", 1) end)
-	e.prioTxt = Texto(e, 13, "suave")
+	e.necesito = Boton("Lo necesito", 12, 120, function() ns.Marcar(elegidoBotin, elegidaMano, "M", 1) end)
+	e.prioTxt = Texto(c, 13, "suave")
 	e.prioTxt:SetPoint("TOPLEFT", 316, -43)
 	e.prios = {}
 	for p = 1, 5 do
-		e.prios[p] = Boton(tostring(p), 382 + (p - 1) * 29, 30, function(w) ns.Marcar(elegidoBotin, w.e, p) end)
+		e.prios[p] = Boton(tostring(p), 382 + (p - 1) * 29, 30, function(w) ns.Marcar(elegidoBotin, elegidaMano, w.e, p) end)
 	end
-	e.quitar = Boton("Quitar", 572, 76, function() ns.Marcar(elegidoBotin, "X") end)
+	e.quitar = Boton("Quitar", 572, 76, function() ns.Marcar(elegidoBotin, elegidaMano, "X") end)
+
+	-- Las armas de una mano se marcan mano por mano
+	e.manos = {}
+	for i, mano in ipairs({ "P", "S" }) do
+		local b = E.Boton(e, "", 310, 28)
+		b:SetPoint("TOPLEFT", 12 + (i - 1) * 316, -34)
+		b:SetScript("OnClick", function()
+			e.GuardarNota()
+			elegidaMano = mano
+			ns.Pintar()
+		end)
+		e.manos[mano] = b
+	end
+
+	-- La nota para los oficiales: se guarda sola con Intro, Esc, al elegir otro objeto o al cerrar
+	local n = E.Buscador(c, 636, "", function() end)
+	n:SetHeight(26)
+	n:SetMaxLetters(200)
+	n:SetPoint("TOPLEFT", 12, -70)
+	e.nota = n
+	-- true si había algo que guardar
+	function e.GuardarNota()
+		if not n.id or not n:IsEnabled() or n:GetText() == n.cargada then return false end
+		n.cargada = n:GetText()
+		return ns.Anotar(n.id, n.mano, n.cargada)
+	end
+	local function Guardar() if e.GuardarNota() then ns.Pintar() end end
+	n:HookScript("OnEditFocusLost", Guardar)
+	n:HookScript("OnHide", Guardar)
+	n.borrar:HookScript("OnClick", Guardar)
 	return e
 end
 
@@ -352,11 +390,11 @@ local function Crear()
 	end
 	f.derJefe = E.Lista(f, FILA_BOTIN, FilaBotin)
 	f.derJefe.sf:SetPoint("TOPLEFT", X0, -168)
-	f.derJefe.sf:SetPoint("BOTTOMRIGHT", -12, 120)
 	f.medir = Texto(f, 13) -- sin ancho: mide un texto antes de recortarlo
 	f.medir:SetPoint("TOPLEFT")
 	f.medir:SetAlpha(0)
 	f.editor = CrearEditor(f)
+	f.derJefe.sf:SetPoint("BOTTOMRIGHT", f.editor, "TOPRIGHT", 0, 10)
 	f.vacio = Texto(f, 14, "suave", false, ANCHO - X0 - 40)
 	f.vacio:SetWordWrap(true)
 	f.vacio:SetPoint("TOPLEFT", X0 + 12, -210)
@@ -477,8 +515,37 @@ local function PintarEditor(d, completo)
 	e:SetShown(id ~= nil)
 	if not id then return end
 	e.reparto:SetShown(completo and Pedido(d, id))
-	local w = ns.MiDeseo(id) or {}
+	local n = e.nota
+	local porMano = ns.PorMano(id)
+	if n.id ~= id then elegidaMano = porMano and ((ns.MiDeseo(id) or {}).mano or "P") or nil end
+	if n.id ~= id or n.mano ~= elegidaMano then
+		e.GuardarNota()
+		n:ClearFocus() -- antes de cambiar de dueño: al soltar el cursor también se guarda
+		n.id, n.mano, n.cargada = id, elegidaMano, nil
+	end
+	e:SetHeight(ALTO_EDITOR + (porMano and ALTO_MANOS or 0))
+	for mano, b in pairs(e.manos) do
+		b:SetShown(porMano)
+		if porMano then
+			local suya = ns.MiDeseo(id, mano)
+			b:SetText((mano == "P" and "Mano principal: " or "Mano secundaria: ")
+				.. (suya and suya.e and TextoMarca(suya) .. (suya.tiene and SUAVE .. " (la tienes)|r" or "") or SUAVE .. "sin marcar|r"))
+			b:Elegir(mano == elegidaMano)
+		end
+	end
+	local w = ns.MiDeseo(id, elegidaMano) or {}
 	local oficio, tiene = ns.Patron(id)
+	local nota = w.e and w.nota or ""
+	local cortada = ns.NotaCortada(nota)
+	n:SetEnabled(w.e ~= nil and not cortada)
+	n.borrar:SetEnabled(w.e ~= nil and not cortada)
+	n.pista:SetText(w.e and "Nota para los oficiales: por qué lo necesitas, qué te sustituye…" or "Marca el objeto para poder dejar una nota a los oficiales")
+	-- Mientras se escribe no se toca el texto
+	if n.cargada ~= nota and (n.cargada == nil or not n:HasFocus()) then
+		n.cargada = nota
+		n:SetText(nota)
+		n:SetCursorPosition(0)
+	end
 	e.titulo:SetText("Tu marca en " .. ns.Nombre(id) .. ", para " .. (nombre or "?"))
 	for est, b in pairs(e.marcas) do
 		b:SetShown(not oficio)
@@ -513,6 +580,7 @@ local function PintarEditor(d, completo)
 	else
 		texto = "No lo tienes marcado."
 	end
+	if cortada then texto = texto .. " La nota es larga: cámbiala en la web." end
 	e.estado:SetText(texto)
 end
 
@@ -520,6 +588,7 @@ local function ObjetoCoincide(o) return Coincide(o[2]) or Coincide((ns.InfoObjet
 
 local function PintarJefe(d)
 	local completo = d ~= nil and not d.mia
+	if v.editor.nota.id ~= elegidoBotin then v.editor.GuardarNota() end -- antes de pintar las marcas
 	if not elegidoRaid then
 		elegidoRaid = ns.BOTIN[1]
 		for _, raid in ipairs(ns.BOTIN) do if raid.id == Opciones().raid then elegidoRaid = raid end end
@@ -603,14 +672,26 @@ local function PintarJefe(d)
 		local w = ns.MiDeseo(id)
 		local marca = ""
 		if w and w.e then
-			marca = TextoMarca(w, oficio) .. (w.tiene and " " .. SUAVE .. "(lo tienes)|r" or "")
+			marca = TextoMarca(w, oficio) .. (w.dos and " ×2" or "") .. (w.tiene and " " .. SUAVE .. "(lo tienes)|r" or "")
 		end
 		if w and w.estado == "pendiente" then marca = (w.e and marca or SUAVE .. "Quitado|r") .. " |cffffd08a(sin subir)|r" end
 		if w and w.estado == "peticion" then marca = "|cffffd08aPetición enviada|r" end
 		if w and w.estado == "error" then marca = marca .. " |cffff8a8a(rechazado)|r" end
 		b.marca:SetText(marca)
 		b.sel:SetShown(id == elegidoBotin)
-		b:SetScript("OnEnter", TooltipObjeto)
+		b:SetScript("OnEnter", function(self)
+			TooltipObjeto(self)
+			if not completo then return end
+			local hay = false
+			for _, c in ipairs(ns.Candidatos(self.id)) do
+				if c.nota and not c.tiene and (c.dentro or not soloBanda) then
+					if not hay then GameTooltip:AddLine(" ") end
+					hay = true
+					GameTooltip:AddLine(ns.ColorClase(c.clase) .. c.n .. ":|r " .. c.nota, 1, 1, 1, true)
+				end
+			end
+			if hay then GameTooltip:Show() end
+		end)
 		b:SetScript("OnClick", function(self)
 			if IsModifiedClick("CHATLINK") then
 				ns.Enlazar(self.id)
@@ -999,6 +1080,11 @@ end
 -- ---------------------------------------------------------------------------------------
 local f = CreateFrame("Frame")
 f:SetScript("OnEvent", function(_, evento, ...)
+	if evento == "PLAYER_LOGOUT" then
+		-- También salta con /reload, antes de guardar: la nota a medio escribir no se pierde
+		if v then v.editor.GuardarNota() end
+		return
+	end
 	if evento == "ENCOUNTER_END" then
 		-- Jefe muerto: se abre con su botín (si está apagado en Ajustes, sale al abrirla a mano)
 		local enc, _, _, _, matado = ...
@@ -1042,6 +1128,7 @@ f:SetScript("OnEvent", function(_, evento, ...)
 	ns.Abrir(ids, objetivo)
 end)
 f:RegisterEvent("LOOT_OPENED")
+f:RegisterEvent("PLAYER_LOGOUT")
 pcall(f.RegisterEvent, f, "ENCOUNTER_END")
 f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 f:RegisterEvent("GROUP_ROSTER_UPDATE")

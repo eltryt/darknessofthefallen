@@ -3,11 +3,21 @@
 //   DWISH;1;<readable date>;<unix time>;<«mia»: only the reader's own wishes; «pasa»: may relay other members' data>
 //   R;<character>;<WoW class token>;<attendance this month 0-100 or empty>;<loot this month, without what they passed on>;<full name>
 //   W;<item id>;<character>;<B|M|m>;<priority 1-5>;<1 if obtained>;<notes>;<full name>
+//   H;<item id>;<full name>;<P|S: main or off hand>;<B|M|m>;<priority>;<1 if obtained>;<the raider's own note>
+//     (one per hand, only for one-handed weapons wanted for the off hand or for both)
 //   I;<item id>;<item name>;<boss>
 // Rows only keep the item's name, so the id comes from the raid catalogue (or the row's own
 // itemId, for old BiS rows); items without one can't be matched in the game and are counted.
 import { itemKey } from './wowhead.js';
-import { wishLabel, isWanted, countsAsLoot, mainWish, handsText } from './wish-states.js';
+import {
+	wishLabel,
+	isWanted,
+	countsAsLoot,
+	mainWish,
+	handsText,
+	handOf,
+	isOneHanded,
+} from './wish-states.js';
 
 export const ADDON_EXPORT_VERSION = 1;
 const classTokens = {
@@ -29,6 +39,14 @@ const clean = (value, max = 120) =>
 		.replace(/\s+/g, ' ')
 		.trim()
 		.slice(0, max);
+
+const prio = (d) => Math.min(5, Math.max(1, Number(d.priority) || 5));
+// The addon lets a raider edit a note only when it has it whole: a cut one ends in «…».
+const NOTE_MAX = 200;
+const cutNote = (value) => {
+	const whole = clean(value, 1000);
+	return whole.length > NOTE_MAX ? whole.slice(0, NOTE_MAX - 1) + '…' : whole;
+};
 
 export function buildAddonExport({
 	wishes = [],
@@ -59,6 +77,7 @@ export function buildAddonExport({
 			got.set(r.data.recipientUserId, (got.get(r.data.recipientUserId) || 0) + 1);
 
 	const lines = [],
+		handLines = [],
 		raiders = new Map(),
 		used = new Map(),
 		missing = new Set();
@@ -92,11 +111,21 @@ export function buildAddonExport({
 				`R;${name};${classTokens[c?.class] || ''};${pct == null ? '' : Math.round(pct)};${c ? got.get(c.user_id) || 0 : ''};${full}`,
 			);
 		}
-		const notes = [handsText(group, found), d.notes].filter(Boolean).join('. ');
-		const priority = Math.min(5, Math.max(1, Number(d.priority) || 5));
-		lines.push(
-			`W;${id};${name};${mark};${priority};${d.obtained ? 1 : 0};${clean(notes, 200)};${full}`,
-		);
+		const hands = clean(handsText(group, found)),
+			own = cutNote(d.notes);
+		const notes = [hands, own].filter(Boolean).join('. ');
+		lines.push(`W;${id};${name};${mark};${prio(d)};${d.obtained ? 1 : 0};${notes};${full}`);
+		if (isOneHanded(found) && group.some((w) => handOf(w.data) === 'off_hand'))
+			for (const [letter, hand] of [
+				['P', 'main_hand'],
+				['S', 'off_hand'],
+			]) {
+				const h = mainWish(group.filter((w) => handOf(w.data) === hand))?.data;
+				if (h)
+					handLines.push(
+						`H;${id};${full};${letter};${marks[wishLabel(h.status)]};${prio(h)};${h.obtained ? 1 : 0};${cutNote(h.notes)}`,
+					);
+			}
 		if (!used.has(id))
 			used.set(id, `I;${id};${clean(found?.name || d.item)};${clean(found?.boss || d.boss)}`);
 	}
@@ -111,6 +140,7 @@ export function buildAddonExport({
 		`DWISH;${ADDON_EXPORT_VERSION};${clean(readable, 40)};${Math.floor(now.getTime() / 1000)}${own ? ';mia' : relay ? ';pasa' : ''}`,
 		...raiders.values(),
 		...lines,
+		...handLines,
 		...used.values(),
 	].join('\n');
 	return {

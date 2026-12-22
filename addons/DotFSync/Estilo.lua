@@ -193,6 +193,7 @@ function E.Buscador(padre, ancho, pista, alCambiar)
 		x:SetShown(t ~= "")
 		alCambiar(t)
 	end)
+	e.pista, e.borrar = p, x
 	return e
 end
 

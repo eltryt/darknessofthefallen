@@ -7,6 +7,8 @@
 --   DWISH;1;<fecha legible>;<marca de tiempo>[;mia | ;pasa]
 --   R;<nombre>;<CLASE en inglés>;<asistencia del mes 0-100>;<objetos recibidos este mes>;<nombre y apellido>
 --   W;<id del objeto>;<nombre>;<B|M|m: BiS, Mejora mayor, Mejora menor>;<prioridad 1-5>;<1 si ya lo tiene>;<nota>;<nombre y apellido>
+--   H;<id del objeto>;<nombre y apellido>;<P|S: mano principal o secundaria>;<B|M|m>;<prioridad>;<1 si ya lo tiene>;<nota>
+--     (una por mano, solo en las armas de una mano pedidas para la secundaria o para las dos)
 --   I;<id del objeto>;<nombre del objeto>;<jefe>
 local _, ns = ...
 
@@ -44,7 +46,7 @@ end
 
 local function Leer(texto)
 	texto = (texto or ""):gsub("\r", "")
-	local d = { raiders = {}, deseos = {}, objetos = {}, porJugador = {}, nDeseos = 0 }
+	local d = { raiders = {}, deseos = {}, objetos = {}, porJugador = {}, manos = {}, nDeseos = 0 }
 	local cabecera = false
 	local cortos = {} -- cuántos comparten el nombre sin apellido
 	for linea in texto:gmatch("[^\n]+") do
@@ -72,6 +74,15 @@ local function Leer(texto)
 				d.porJugador[k] = d.porJugador[k] or {}
 				table.insert(d.porJugador[k], w)
 				d.nDeseos = d.nDeseos + 1
+			end
+		elseif c[1] == "H" then
+			local id = tonumber(c[2])
+			if id and c[3] and (c[4] == "P" or c[4] == "S") and ns.ESTADOS[c[5]] then
+				local k = Clave(c[3])
+				d.manos[k] = d.manos[k] or {}
+				d.manos[k][id] = d.manos[k][id] or {}
+				d.manos[k][id][c[4]] = { e = c[5], p = tonumber(c[6]) or 5, tiene = c[7] == "1",
+					nota = (c[8] and c[8] ~= "") and c[8] or nil }
 			end
 		elseif c[1] == "I" then
 			local id = tonumber(c[2])

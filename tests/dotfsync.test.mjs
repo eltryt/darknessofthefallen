@@ -347,6 +347,76 @@ test('marks from the game after the deadline become one request', () => {
 	assert.deepEqual(wishes(), []);
 });
 
+test('notes from the game: saved, kept, cleared and never blocked by the deadline', () => {
+	const { db, send, wishes } = marksDb();
+	send({ nota: '  Me sustituye\nel verde  ' });
+	assert.equal(wishes()[0].notes, 'Me sustituye el verde');
+	// Older addons say nothing about the note: it stays.
+	send({ e: 'B' });
+	assert.deepEqual([wishes()[0].status, wishes()[0].notes], ['BiS', 'Me sustituye el verde']);
+	send({ e: 'B', nota: '' });
+	assert.equal(wishes()[0].notes, '');
+	send({ e: 'B', nota: 'x'.repeat(300) });
+	assert.equal(wishes()[0].notes.length, 200);
+	db.prepare(
+		"INSERT INTO wishlist_windows(id,opened_at,closes_at,opened_by) VALUES('v','2026-12-01','2026-12-02','tryt')",
+	).run();
+	const requests = () => db.prepare('SELECT * FROM wishlist_requests').all();
+	assert.equal(send({ e: 'B', nota: 'Tarde' }).r, 'ok');
+	assert.equal(requests().length, 0);
+	assert.equal(send({ e: 'm', nota: 'Más tarde' }).r, 'peticion');
+	assert.deepEqual([wishes()[0].status, wishes()[0].notes], ['BiS', 'Más tarde']);
+	assert.equal(requests().length, 1);
+});
+
+test('one-handed weapons are marked hand by hand from the game', () => {
+	const { db, wishes } = marksDb();
+	const weapon = { id: 7, name: 'Espada', slot: 'main_hand', type: 'Una mano · Espada' };
+	const weapons = { raids: [{ name: 'R', bosses: [{ id: 'j', name: 'J', items: [weapon] }] }] };
+	const send = (...extra) =>
+		applyMarks(
+			db,
+			cleanMarks(extra.map((x) => mark({ id: 7, jefe: 'j', ...x }))),
+			weapons,
+			'tryt',
+		).map((a) => a.r);
+	const bySlot = () =>
+		Object.fromEntries(wishes().map((w) => [w.slot, [w.status, w.priority, w.notes]]));
+	// A warlock has one hand for weapons: the hand is ignored.
+	send({ mano: 'S' });
+	assert.deepEqual(Object.keys(bySlot()), ['main_hand']);
+	send({ mano: 'S', e: 'X' });
+	db.prepare('DELETE FROM wishlist_changes').run();
+	db.prepare("UPDATE characters SET class='Guerrero'").run();
+	// Both hands in one upload, one of them marked a while ago.
+	assert.deepEqual(
+		send({ mano: 'P', e: 'B', nota: 'Primero' }, { mano: 'S', p: 4, nota: 'Luego', t: NOW - 600 }),
+		['ok', 'ok'],
+	);
+	const both = { main_hand: ['BiS', 1, 'Primero'], off_hand: ['Mejora mayor', 4, 'Luego'] };
+	assert.deepEqual(bySlot(), both);
+	send({ mano: 'S', e: 'X' });
+	assert.deepEqual(Object.keys(bySlot()), ['main_hand']);
+	// After the deadline, one request per hand.
+	db.prepare('DELETE FROM wishlists').run();
+	db.prepare(
+		"INSERT INTO wishlist_windows(id,opened_at,closes_at,opened_by) VALUES('v','2026-12-01','2026-12-02','tryt')",
+	).run();
+	const twice = [
+		{ mano: 'P', e: 'B' },
+		{ mano: 'S', e: 'B' },
+	];
+	assert.deepEqual(send(...twice), ['peticion', 'peticion']);
+	assert.deepEqual(send(...twice), ['peticion', 'peticion']);
+	assert.deepEqual(
+		db
+			.prepare("SELECT json_extract(payload,'$.slot') AS s FROM wishlist_requests ORDER BY s")
+			.all()
+			.map((r) => r.s),
+		['main_hand', 'off_hand'],
+	);
+});
+
 test('the boss loot inside the addon matches the raid catalogue', () => {
 	const raids = JSON.parse(readFileSync(new URL('../public/catalog/raids.json', import.meta.url)));
 	assert.equal(

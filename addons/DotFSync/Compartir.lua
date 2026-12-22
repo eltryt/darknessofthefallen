@@ -179,7 +179,7 @@ local function Empaquetar()
 		end
 	end
 	for _, m in ipairs(ns.MarcasSinRespuesta(clave)) do
-		l[#l + 1] = Fila("M", m.id, m.e, m.p, m.jefe, m.t)
+		l[#l + 1] = Fila("M", m.id, m.e, m.p, m.jefe, m.t, m.nota and "n" .. m.nota, m.mano) -- la «n»: también una nota borrada cuenta
 	end
 	local cuerpo = table.concat(l, "~")
 	local suma = 5381
@@ -314,6 +314,8 @@ local function Desempaquetar(texto, quien)
 			if id and t and (ns.ESTADOS[f[3]] or f[3] == "X") then
 				marcas[#marcas + 1] = {
 					id = id, e = f[3], p = tonumber(f[4]), jefe = f[5] ~= "" and f[5] or nil, t = math.min(t, ahora),
+					nota = f[7] and f[7]:match("^n(.*)$") or nil,
+					mano = (f[8] == "P" or f[8] == "S") and f[8] or nil,
 				}
 			end
 		end
@@ -356,7 +358,12 @@ local function RecibirDatos(k, quien, texto)
 	local l = { Fila("DWISH", 1, d.fecha, d.t, "mia") }
 	if r then l[#l + 1] = Fila("R", r.n, r.clase, "", "", r.entero) end
 	for _, w in ipairs(d.porJugador[yo] or {}) do
-		l[#l + 1] = Fila("W", w.id, r and r.n or c.nombre, w.e, w.p, w.tiene and 1 or 0, "", r and r.entero or c.nombre)
+		l[#l + 1] = Fila("W", w.id, r and r.n or c.nombre, w.e, w.p, w.tiene and 1 or 0, w.nota, r and r.entero or c.nombre)
+	end
+	for id, manos in pairs(d.manos[yo] or {}) do
+		for mano, w in pairs(manos) do
+			l[#l + 1] = Fila("H", id, r and r.entero or c.nombre, mano, w.e, w.p, w.tiene and 1 or 0, w.nota)
+		end
 	end
 	for _, m in ipairs(marcas) do
 		local s = type(DotFSyncRespuestas) == "table" and DotFSyncRespuestas[clave .. "|" .. m.id .. "|" .. m.t]

@@ -11,13 +11,13 @@
 --       bolsas = { {id, nombre, cantidad, calidad, ilvl, enlace} }, bolsasFecha,
 --       banco = { ... }, bancoFecha (nil hasta abrir el banco una vez) },
 --   },
---   marcas = { {clave, personaje, id, e, p, jefe, t} }, -- wishlist marcada en el juego (Marcas.lua)
+--   marcas = { {clave, personaje, id, e, p, jefe, nota, mano, t} }, -- wishlist marcada en el juego (Marcas.lua)
 --   recibidos = { como personajes }, marcasRecibidas = { como marcas }, -- de otros miembros (Compartir.lua)
 --   envios, prestadas -- lo que este jugador pasó a otro y lo que le contestó, si no tiene el programa
 -- }
 
 local ADDON, ns = ...
-local VERSION = "1.5.1"
+local VERSION = "1.6.0"
 ns.VERSION = VERSION
 local PREFIX = "|cffc9a25aDotFSync|r: "
 local DELAY = 2 -- segundos: los eventos de un mismo momento se agrupan en una sola captura
