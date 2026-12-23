@@ -212,6 +212,24 @@ class UploadTest(unittest.TestCase):
 "<10:33:13> RCLootCouncilLootDB = roto { [",
 },
 },
+["profiles"] = {
+["Default"] = {
+["responses"] = {
+["default"] = {
+{
+["text"] = "Antiguo",
+},
+nil,
+nil,
+{
+["text"] = "Offspec",
+},
+},
+},
+},
+},
+["profileKeys"] = {
+},
 }
 RCLootCouncilLootDB = {
 ["factionrealm"] = {
@@ -226,6 +244,26 @@ RCLootCouncilLootDB = {
 ["lootWon"] = "|cnIQ4:|Hitem:279031::::::::60|h[Máscara]|h|r",
 ["isAwardReason"] = false,
 ["note"] = "Es mi bis",
+["responseID"] = 1,
+["votes"] = 2,
+["typeCode"] = "default",
+["sessionResponses"] = {
+["Mishuko Uchiha"] = {
+["ilvl"] = 60,
+},
+["Aka Bigboss"] = {
+["response"] = 1,
+["votes"] = 1,
+["note"] = "también",
+},
+["Pop Khaos"] = {
+["response"] = 3,
+["note"] = false,
+},
+["Sorik Ko"] = {
+["response"] = 4,
+},
+},
 },
 {
 ["id"] = "1797546312-1",
@@ -250,8 +288,14 @@ RCLootCouncilLootDB = {
         self.assertEqual(awards[1], {
             "id": "1797546434-3", "jugador": "Mishuko Uchiha", "objeto": "Máscara", "respuesta": "Bis",
             "banda": "Onyxia's Lair-40 Player", "jefe": "Onyxia", "nota": "Es mi bis",
-            "reparte": "Tryt Urador", "motivo": False,
+            "reparte": "Tryt Urador", "motivo": False, "votos": 2,
+            "respuestas": [
+                {"jugador": "Aka Bigboss", "respuesta": "Bis", "votos": 1, "nota": "también"},
+                {"jugador": "Pop Khaos", "respuesta": "Minor Upgrade", "votos": 0, "nota": ""},
+                {"jugador": "Sorik Ko", "respuesta": "Offspec", "votos": 0, "nota": ""},
+            ],
         })
+        self.assertEqual((awards[0]["votos"], awards[0]["respuestas"]), (None, []))
 
     def test_keeps_data_when_the_web_fails(self):
         _Handler.statuses[:] = [503]

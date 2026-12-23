@@ -621,6 +621,38 @@ test('the RCLootCouncil history uploads by itself, once, and only for loot ranks
 			unknown: ['Ana Otra'],
 		});
 		assert.deepEqual(obtained(), [true, false]);
+		// Votes and everyone's answers complete an award that was already on the web, once.
+		const stored = () =>
+			JSON.parse(db.prepare("SELECT data FROM loot WHERE data LIKE '%Serathil%'").get().data);
+		assert.equal('rcVotes' in stored(), false);
+		const voted = history.map((e, i) =>
+			i
+				? e
+				: {
+						...e,
+						votos: 2,
+						respuestas: [
+							{ jugador: 'Aka Bigboss-PvP', respuesta: 'Major upgrade', votos: 1, nota: 'x' },
+							{ jugador: 'Pop Khaos', respuesta: 'Tirada', votos: 'no' },
+							{ respuesta: 'Bis' },
+						],
+					},
+		);
+		assert.deepEqual((await send(keys.adrios, voted)).body.repeated, 3);
+		assert.equal(stored().rcVotes, 2);
+		assert.deepEqual(stored().rcAnswers, [
+			{
+				name: 'Aka Bigboss',
+				requestType: 'Mejora mayor',
+				response: 'Major upgrade',
+				votes: 1,
+				note: 'x',
+			},
+			{ name: 'Pop Khaos', requestType: '', response: 'Tirada', votes: 0, note: '' },
+		]);
+		await send(keys.adrios, [{ ...voted[0], votos: 5, respuestas: [] }]);
+		assert.equal(stored().rcVotes, 2);
+		assert.equal(stored().rcAnswers.length, 2);
 		// An officer corrects the web: the next upload of the same history respects it.
 		const row = db.prepare("SELECT id,data FROM loot WHERE data LIKE '%Serathil%'").get();
 		db.prepare('DELETE FROM loot WHERE id=?').run(row.id);

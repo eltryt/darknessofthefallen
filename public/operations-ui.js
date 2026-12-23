@@ -495,7 +495,8 @@ export async function operationTab(tab, el, ctx) {
 									Se apunta en el historial y se marca como conseguido en la wishlist de cada uno.
 									Lo que ya estaba no se repite: puedes pegar el historial entero. Con el programa
 									DotFSync abierto (1.5.0 o posterior) se sube solo al hacer <code>/reload</code>,
-									sin exportar nada.
+									sin exportar nada. Para ver también lo que marcó cada uno, quien reparte tiene que
+									activar «Send Session Responses» en <code>/rc config</code> (programa 1.6.0).
 								</p>
 							</div>
 							<ol class="rc-steps">

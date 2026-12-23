@@ -15,14 +15,16 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from lua_reader import LuaError, parse_saved_variables
+from lua_reader import LuaError, loads_start, parse_saved_variables
 
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 DEFAULT_URL = "https://darknessofthefallen.com/api/dotfsync"
 SV_NAME = "DotFSync.lua"
 RC_NAME = "RCLootCouncil.lua"
 RC_VARIABLE = "RCLootCouncilLootDB"
 RC_MAX = 1500  # como mucho, las últimas entregas
+RC_ANSWERS_MAX = 300  # las respuestas de todos, solo de las últimas: ocupan mucho
+RC_BUTTONS = {1: "Mainspec/Need", 2: "Offspec/Greed", 3: "Minor Upgrade"}  # los de fábrica
 VARIABLE = "DotFSyncDB"
 GAME_CANDIDATES = [
     r"C:\Program Files (x86)\World of Warcraft\_forever_",
@@ -183,6 +185,52 @@ def collect(game_dir: Path) -> dict:
 
 
 # --- entregas del RCLootCouncil ---------------------------------------------------------------
+def _number(value) -> int | None:
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _rc_buttons(config: str, entries: list[dict]) -> dict:
+    """Qué dice cada botón de respuesta: {(tipo, número): texto}. De los demás el historial solo guarda
+    el número; el texto sale de los ajustes del addon y, por delante, de las propias entregas."""
+    names: dict = {}
+    start = config.find('\n["profiles"] = ')
+    if start >= 0:
+        try:
+            profiles = _utf8(loads_start(config[start + len('\n["profiles"] = '):]))
+        except LuaError:
+            profiles = {}  # sin los ajustes quedan las entregas y los botones de fábrica
+        for profile in profiles.values() if isinstance(profiles, dict) else []:
+            types = profile.get("responses") if isinstance(profile, dict) else None
+            for kind, buttons in types.items() if isinstance(types, dict) else []:
+                if isinstance(buttons, list):
+                    buttons = {str(i + 1): b for i, b in enumerate(buttons)}
+                for number, button in buttons.items() if isinstance(buttons, dict) else []:
+                    if number.isdigit() and isinstance(button, dict) and button.get("text"):
+                        names[(str(kind), int(number))] = str(button["text"])
+    for e in sorted(entries, key=lambda e: str(e.get("id"))):
+        number = _number(e.get("responseID"))
+        if number and e.get("isAwardReason") is not True and e.get("response"):
+            names[(str(e.get("typeCode") or "default"), number)] = str(e["response"])
+    return names
+
+
+def _rc_answers(entry: dict, buttons: dict) -> list[dict]:
+    """Lo que marcó cada uno, si quien reparte tiene activado «Send Session Responses»."""
+    answers = entry.get("sessionResponses")
+    kind = str(entry.get("typeCode") or "default")
+    out = []
+    for player, a in answers.items() if isinstance(answers, dict) else []:
+        number = _number(a.get("response")) if isinstance(a, dict) else None
+        if not number:  # el ganador va sin respuesta: ya está en la entrega
+            continue
+        text = buttons.get((kind, number)) or buttons.get(("default", number)) or RC_BUTTONS.get(number)
+        out.append({
+            "jugador": str(player), "respuesta": text or f"Respuesta {number}",
+            "votos": _number(a.get("votes")) or 0, "nota": str(a.get("note") or ""),
+        })
+    return out
+
+
 def read_awards(path: Path) -> list[dict]:
     """Las entregas del historial. Delante va el registro de errores del addon, enorme: se salta."""
     data = path.read_bytes().decode("latin-1")
@@ -191,7 +239,7 @@ def read_awards(path: Path) -> list[dict]:
         return []
     db = _utf8(parse_saved_variables(data[start + 1:])).get(RC_VARIABLE)
     realms = db.get("factionrealm") if isinstance(db, dict) else None
-    out = []
+    out, found = [], []
     for players in realms.values() if isinstance(realms, dict) else []:
         for player, entries in players.items() if isinstance(players, dict) else []:
             if isinstance(entries, dict):  # una lista con huecos se lee como tabla
@@ -203,12 +251,17 @@ def read_awards(path: Path) -> list[dict]:
                 name = link[link.find("[") + 1:link.rfind("]")] if "[" in link and "]" in link else ""
                 if not name:
                     continue
+                found.append(e)
                 out.append({
                     "id": str(e["id"]), "jugador": str(player), "objeto": name,
                     "respuesta": str(e.get("response") or ""), "banda": str(e.get("instance") or ""),
                     "jefe": str(e.get("boss") or ""), "nota": str(e.get("note") or ""),
                     "reparte": str(e.get("owner") or ""), "motivo": e.get("isAwardReason") is True,
+                    "votos": _number(e.get("votes")),
                 })
+    buttons = _rc_buttons(data[:max(start, 0)], found)
+    for award, e in zip(out, found):
+        award["respuestas"] = _rc_answers(e, buttons)
     return out
 
 
@@ -217,7 +270,10 @@ def collect_awards(game_dir: Path) -> list[dict]:
     for f in rc_files(game_dir):
         for award in read_awards(f):
             found[award["id"]] = award
-    return sorted(found.values(), key=lambda a: a["id"])[-RC_MAX:]
+    awards = sorted(found.values(), key=lambda a: a["id"])[-RC_MAX:]
+    for award in awards[:-RC_ANSWERS_MAX]:
+        award["respuestas"] = []
+    return awards
 
 
 def send_awards(cfg: dict, game_dir: Path) -> dict | None:

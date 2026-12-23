@@ -456,6 +456,9 @@ test('the RCLootCouncil export becomes loot history and marks the wishlist obtai
 		assert.equal(loot.length, 1);
 		assert.equal(loot[0].data.item, 'Corrupted Helm of the Warden');
 		assert.equal(loot[0].data.requestType, 'BiS');
+		assert.equal(loot[0].data.rcVotes, 0);
+		// Votes are for whoever manages the loot, not for every member.
+		assert.equal('rcVotes' in (await f.request('/api/loot', 'raider')).body[0].data, false);
 		assert.equal(loot[0].data.raidTitle, 'Guarida de Onyxia');
 		assert.equal(loot[0].data.date, new Date(1797546434 * 1000).toISOString());
 		const [mine] = (await f.request('/api/wishlists', 'raider')).body;

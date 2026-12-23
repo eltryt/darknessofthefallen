@@ -152,6 +152,17 @@ export function cleanAwards(payload) {
 			note: text(e.nota, 300),
 			owner: text(e.reparte, 60),
 			isAwardReason: String(e.motivo === true),
+			votes: Number.isInteger(e.votos) ? String(e.votos) : '',
+			// What everyone else asked for (program 1.6.0): empty unless who hands out sends it.
+			answers: (Array.isArray(e.respuestas) ? e.respuestas : [])
+				.slice(0, 40)
+				.filter((a) => a && typeof a === 'object' && text(a.jugador, 60))
+				.map((a) => ({
+					name: text(a.jugador, 60),
+					response: text(a.respuesta, 80),
+					votes: int(a.votos, 0, 40) ?? 0,
+					note: text(a.nota, 300),
+				})),
 		}));
 }
 

@@ -16979,6 +16979,42 @@ a.gd-card:hover .gd-card-body {
 	background: rgba(255, 120, 100, 0.12);
 	color: #ff9b8f;
 }
+.lh .lh-row > .lh-answers {
+	grid-column: 2 / -1;
+	margin: -6px 0 0;
+	padding: 0;
+	min-width: 0;
+	font-size: 0.88em;
+}
+.lh-answers summary {
+	width: fit-content;
+	color: var(--muted, #b9ad97);
+	cursor: pointer;
+}
+.lh-answers summary:hover {
+	color: #fff;
+}
+.lh-night .lh-answers ul {
+	padding: 4px 0 6px;
+}
+.lh-answers li {
+	display: grid;
+	grid-template-columns: 11em 9.5em 4.5em minmax(0, 1fr);
+	gap: 4px 12px;
+	align-items: center;
+	padding: 3px 0;
+}
+.lh-answers li.is-winner .lh-who {
+	font-weight: 700;
+}
+.lh-answers li small,
+.lh-votes,
+.lh-answers li i {
+	color: var(--muted, #b9ad97);
+}
+.lh-answers li i {
+	overflow-wrap: anywhere;
+}
 .lh-row.is-void .wb-name,
 .lh-row.is-void .lh-who {
 	opacity: 0.55;
@@ -17067,9 +17103,15 @@ a.gd-card:hover .gd-card-body {
 	.lh-row {
 		grid-template-columns: auto minmax(0, 1fr) 2.2em;
 	}
-	.lh-row .lh-who,
-	.lh-row .lh-mark {
+	.lh-row > .lh-who,
+	.lh-row > .lh-mark {
 		grid-column: 2;
+	}
+	.lh-answers li {
+		grid-template-columns: minmax(0, 1fr) auto auto;
+	}
+	.lh-answers li i {
+		grid-column: 1 / -1;
 	}
 }
 /* Icon sizes as classes: the site's CSP forbids inline style attributes. */

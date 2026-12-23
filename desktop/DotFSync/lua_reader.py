@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["LuaError", "parse_saved_variables", "loads"]
+__all__ = ["LuaError", "parse_saved_variables", "loads", "loads_start"]
 
 
 class LuaError(ValueError):
@@ -208,6 +208,11 @@ def loads(text: str):
     if p.peek():
         raise p.error("sobra texto después del valor")
     return value
+
+
+def loads_start(text: str):
+    """Lee el valor Lua con el que empieza el texto; lo que venga detrás no se mira."""
+    return _Parser(text).value()
 
 
 def parse_saved_variables(text: str) -> dict:

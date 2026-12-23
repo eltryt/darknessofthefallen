@@ -408,10 +408,11 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 		);
 	};
 	const known = new Set(),
+		stored = new Map(),
 		byHand = [];
-	for (const row of db.prepare('SELECT data FROM loot').all()) {
+	for (const row of db.prepare('SELECT id,data FROM loot').all()) {
 		const d = JSON.parse(row.data);
-		if (d.rcId) known.add(d.rcId);
+		if (d.rcId) (known.add(d.rcId), stored.set(d.rcId, { id: row.id, data: d }));
 		else byHand.push(d);
 	}
 	if (automatic)
@@ -419,6 +420,21 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 			const rcId = JSON.parse(row.changes)?.before?.rcId;
 			if (rcId) known.add(rcId);
 		}
+	// Votes of the winner, and what the others asked for. Never who voted for whom.
+	const voteData = (line) => ({
+		...(/^\d{1,2}$/.test(line.votes ?? '') ? { rcVotes: Number(line.votes) } : {}),
+		...(line.answers?.length
+			? {
+					rcAnswers: line.answers.map((a) => ({
+						name: a.name.replace(/-[^-\s]+$/, ''),
+						requestType: rcResponses[norm(a.response)] || '',
+						response: a.response,
+						votes: a.votes,
+						note: a.note,
+					})),
+				}
+			: {}),
+	});
 	const result = { imported: 0, repeated: 0, skipped: 0, marked: 0, unknown: [] };
 	transaction(db, () => {
 		for (const line of lines) {
@@ -436,6 +452,13 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 			const rcId = line.id || `${line.player}|${line.date}|${line.time}|${item}`;
 			if (known.has(rcId)) {
 				if (!automatic) markIt();
+				// An award uploaded before votes were kept gets them now; nothing stored changes.
+				const old = stored.get(rcId),
+					extra = Object.entries(voteData(line)).filter(([key]) => old && !(key in old.data));
+				if (extra.length) {
+					Object.assign(old.data, Object.fromEntries(extra));
+					db.prepare('UPDATE loot SET data=? WHERE id=?').run(JSON.stringify(old.data), old.id);
+				}
 				result.repeated++;
 				continue;
 			}
@@ -477,6 +500,7 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 				candidates: [{ id: character.id, name: recipientName }],
 				council: [],
 				status: 'Asignado',
+				...voteData(line),
 			};
 			const id = randomUUID();
 			db.prepare('INSERT INTO loot(id,data,created_at) VALUES(?,?,?)').run(

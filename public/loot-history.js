@@ -82,6 +82,49 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 					</div>
 				</details>`
 			: '';
+	const votes = (n) => `${n} ${n === 1 ? 'voto' : 'votos'}`;
+	// Who asked for it in the council vote, winner first and then by votes.
+	const opened = new Set();
+	const answers = (r) => {
+		const d = r.data,
+			others = d.rcAnswers || [];
+		if (!others.length) return '';
+		const list = [
+			{
+				name: d.recipientName,
+				requestType: d.requestType,
+				response: d.rcResponse,
+				votes: d.rcVotes || 0,
+				note: String(d.notes || '').replace(/^Nota del jugador: /, ''),
+				winner: true,
+			},
+			...[...others].sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name, 'es')),
+		];
+		return /* HTML */ `<details
+			class="lh-answers"
+			data-answers="${esc(r.id)}"
+			${opened.has(r.id) ? 'open' : ''}
+		>
+			<summary>Lo pidieron ${list.length}</summary>
+			<ul>
+				${list
+					.map(
+						(a) =>
+							/* HTML */ `<li class="${a.winner ? 'is-winner' : ''}">
+								<span
+									class="lh-who"
+									data-class="${esc((a.winner ? winnerClass(d) : classOf.get(fold(a.name.split(' ')[0]))) || '')}"
+									>${esc(a.name.split(' ')[0])}${a.winner ? ' <small>se lo llevó</small>' : ''}</span
+								>
+								${a.requestType ? mark(a.requestType) : `<span class="lh-mark is-none">${esc(a.response || 'Sin pedir')}</span>`}
+								<span class="lh-votes">${votes(a.votes)}</span>
+								${a.note ? `<i>“${esc(a.note)}”</i>` : ''}
+							</li>`,
+					)
+					.join('')}
+			</ul>
+		</details>`;
+	};
 	const line = (r) => {
 		const d = r.data,
 			note = String(d.notes || '').replace(/^Nota del jugador: /, '');
@@ -91,11 +134,13 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 			${icon(d.item, 32)}
 			<span class="lh-item">
 				<span class="wb-name">${itemLink(d.item, ids, esc)}</span>
-				<small>${esc(d.boss)}${note ? ` · <i>“${esc(note)}”</i>` : ''}</small>
+				<small
+					>${esc(d.boss)}${note ? ` · <i>“${esc(note)}”</i>` : ''}${d.rcVotes ? ` · ${votes(d.rcVotes)}` : ''}</small
+				>
 			</span>
 			<span class="lh-who" data-class="${esc(winnerClass(d))}">${esc(firstName(d))}</span>
 			${d.status === 'Anulado' ? '<span class="lh-mark is-void">Anulado</span>' : mark(d.requestType)}
-			${menu(r)}
+			${menu(r)} ${answers(r)}
 		</li>`;
 	};
 
@@ -206,6 +251,11 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 			}
 		</div>`;
 		loadTooltips();
+		host
+			.querySelectorAll('[data-answers]')
+			.forEach(
+				(el) => (el.ontoggle = () => opened[el.open ? 'add' : 'delete'](el.dataset.answers)),
+			);
 		host
 			.querySelectorAll('[data-view]')
 			.forEach((b) => (b.onclick = () => ((state.view = b.dataset.view), render())));
