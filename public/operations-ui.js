@@ -234,7 +234,8 @@ export async function operationTab(tab, el, ctx) {
 			<p>
 				Un registro por miembro y raid. Las reservas y las tardanzas quedan diferenciadas. Para
 				recibir botín en las raids de 20 y 40 hace falta un 75 % de asistencia al mes; una ausencia
-				justificada (vacaciones, trabajo, avisada con antelación) no cuenta.
+				justificada (vacaciones, trabajo, avisada con antelación) no cuenta, y el banquillo
+				(Reserva) tampoco.
 			</p>
 			<section class="section att-pick">
 				<h3>Pasar lista</h3>
@@ -326,7 +327,8 @@ export async function operationTab(tab, el, ctx) {
 			el.querySelector('#attendance-summary').innerHTML = /* HTML */ `<p class="notice">
 					${a.metrics.raids} registros · ${a.metrics.attended} asistencias · ${a.metrics.absent}
 					ausencias${a.metrics.excused ? ` (${a.metrics.excused} justificadas)` : ''} ·
-					${a.metrics.reserve} reservas · ${a.metrics.late} tardanzas · ${a.metrics.percentage}%
+					${a.metrics.reserve} reservas · ${a.metrics.late} tardanzas ·
+					${a.metrics.percentage === null ? 'sin porcentaje' : a.metrics.percentage + '%'}
 				</p>
 				${
 					monthRows.length
@@ -340,7 +342,7 @@ export async function operationTab(tab, el, ctx) {
 								],
 								monthRows.map(
 									(m) =>
-										`<tr><td>${esc(m.name)}</td><td>${m.raids}</td><td>${m.excused}</td><td>${m.percentage}%</td><td>${m.eligible === null ? '—' : m.eligible ? 'Cumple' : '<span class="error">No llega</span>'}</td></tr>`,
+										`<tr><td>${esc(m.name)}</td><td>${m.raids}</td><td>${m.excused}</td><td>${m.percentage === null ? '—' : m.percentage + '%'}</td><td>${m.eligible === null ? '—' : m.eligible ? 'Cumple' : '<span class="error">No llega</span>'}</td></tr>`,
 								),
 							)}</details>`
 						: ''

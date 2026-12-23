@@ -257,7 +257,7 @@ export function createProfileView(context) {
 							aria-hidden="true"
 						></span>
 						<dt>Asistencia</dt>
-						<dd>${metrics.percentage}%</dd>
+						<dd>${metrics.percentage === null ? '—' : metrics.percentage + '%'}</dd>
 						<small
 							>${metrics.raids ? metrics.raids + ' registros' : 'Sin registros'}${thisMonth ? ` · este mes ${thisMonth.percentage}% (mínimo ${metrics.minimum}%)` : ''}</small
 						>

@@ -62,7 +62,9 @@ export async function mountProfileHome(
 		: [];
 	const bis = mine.filter((w) => w.data.status === 'BiS').length;
 	const month = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' }).slice(0, 7);
-	const thisMonth = (attendance.metrics.monthly || []).find((m) => m.month === month);
+	const thisMonth = (attendance.metrics.monthly || []).find(
+		(m) => m.month === month && m.percentage !== null,
+	);
 	const minimum = attendance.metrics.minimum;
 	const earned = achievements ? achievements.achievements.filter((a) => a.tier).length : null;
 

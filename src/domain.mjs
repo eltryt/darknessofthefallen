@@ -202,7 +202,8 @@ export function publicCharacter(c) {
 	return { name: [c.name, c.surname].filter(Boolean).join(' '), class: c.class, role: c.role };
 }
 // Loot rule (Normas de raid, 22/11/2026): at least 75 % attendance per month in 20 and
-// 40 raids. Absences an officer marks as excused (holidays, work, notice) do not count.
+// 40 raids. Absences an officer marks as excused (holidays, work, notice) do not count,
+// and neither does the bench: whoever sat there was available.
 export const ATTENDANCE_MINIMUM = 75;
 const monthKey = new Intl.DateTimeFormat('en-CA', {
 	timeZone: 'Europe/Madrid',
@@ -219,8 +220,11 @@ function tally(rows) {
 		if (r.status === 'Reserva') result.reserve++;
 		if (r.status === 'Llegó tarde') result.late++;
 	}
-	const counted = result.raids - result.excused;
-	result.percentage = counted ? Math.round(((result.attended + result.late) / counted) * 100) : 0;
+	result.counted = result.raids - result.excused - result.reserve;
+	// Nothing to measure is no figure, not a 0 %.
+	result.percentage = result.counted
+		? Math.round(((result.attended + result.late) / result.counted) * 100)
+		: null;
 	return result;
 }
 export function attendanceMetrics(rows) {
@@ -238,16 +242,15 @@ export function attendanceMetrics(rows) {
 	const monthly = [...groups.values()]
 		.map(({ rows: list, ...rest }) => {
 			const t = tally(list);
-			const counted = t.raids - t.excused;
-			return { ...rest, ...t, eligible: counted ? t.percentage >= ATTENDANCE_MINIMUM : null };
+			return { ...rest, ...t, eligible: t.counted ? t.percentage >= ATTENDANCE_MINIMUM : null };
 		})
 		.sort((a, b) => b.month.localeCompare(a.month) || a.name.localeCompare(b.name, 'es'));
 	return {
 		...tally(rows),
 		minimum: ATTENDANCE_MINIMUM,
 		monthly,
-		formula: '(Asistió + Llegó tarde) / (registros − ausencias justificadas)',
+		formula: '(Asistió + Llegó tarde) / (registros − ausencias justificadas − banquillo)',
 		policy:
-			'Para recibir botín en las raids de 20 y 40 hace falta al menos un 75 % de asistencia al mes. Las ausencias justificadas no cuentan.',
+			'Para recibir botín en las raids de 20 y 40 hace falta al menos un 75 % de asistencia al mes. Las ausencias justificadas y el banquillo no cuentan.',
 	};
 }

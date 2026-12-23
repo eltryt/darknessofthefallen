@@ -396,6 +396,18 @@ test('monthly attendance splits by Madrid month and falls below 75 % with one un
 	assert.equal(nov.eligible, false);
 	// A month with only excused absences has nothing to measure.
 	assert.equal(oct.eligible, null);
+	assert.equal(oct.percentage, null);
+	// The bench does not lower it: one raid, one night on the bench, one unexcused miss.
+	const bench = attendanceMetrics([
+		row('Asistió', '2026-12-13T22:00:00Z'),
+		row('Reserva', '2026-12-16T22:00:00Z'),
+		row('Ausente', '2026-12-17T22:00:00Z'),
+		row('Reserva', '2027-01-12T22:00:00Z'),
+	]);
+	const [jan, dec] = bench.monthly;
+	assert.deepEqual([dec.raids, dec.reserve, dec.percentage, dec.eligible], [3, 1, 50, false]);
+	assert.deepEqual([jan.percentage, jan.eligible], [null, null]);
+	assert.equal(bench.percentage, 50);
 	assert.match(m.policy, /75 %/);
 });
 
