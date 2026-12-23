@@ -1077,3 +1077,5 @@ Publicado: `7628b5a`; backend `38652910420`, Pages `38652910475` y validación `
 
 - 21 dic 2026: el panel deja reabrir una convocatoria terminada del bot desde «Modificar convocatoria» (botón «Guardar y reabrir en Discord» con una fecha futura). Reabierta así «Raid de 10 · Barrow Deeps» para el martes 16 feb 2027, 22:00-00:00, con sus 6 inscritos.
 - 22 dic 2026: la wishlist deja marcar un arma de una mano para la mano principal y la secundaria por separado, también la misma repetida (Guerrero, Pícaro, Cazador, Chamán): una fila por mano, con `slot` main_hand/off_hand. Cada copia recibida marca una mano; el addon y el reparto la muestran una vez, con las manos en la nota. Commit edc207d.
+
+- 23 dic 2026: al enviar una alineación, el bot la publica en el canal (o hilo) de su convocatoria y, al reenviarla, edita el mismo mensaje. Módulo `src/lineup-post.mjs`, tabla `raid_lineup_posts` (migración 039). No publica raids terminadas ni borra el mensaje si se cancela la raid. Commit e7c6296, backend 51311642551. Sin comprobar aún con un envío real.
