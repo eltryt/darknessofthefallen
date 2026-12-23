@@ -281,7 +281,7 @@ export function emojiOf(icon, emojis) {
 	return { name: icon };
 }
 const emojiText = (e) => (!e ? '' : e.id ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : e.name);
-const plain = (value) => String(value ?? '').replace(/([\\*_~`|>#[\]()@:])/g, '\\$1');
+export const plain = (value) => String(value ?? '').replace(/([\\*_~`|>#[\]()@:])/g, '\\$1');
 
 // Group runs in a forum channel: one post per call-up, its replies are the chat, and the
 // forum tags «Abierta», «Llena» and «Cerrada» say how it stands.

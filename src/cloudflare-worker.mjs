@@ -48,10 +48,12 @@ import dotfsyncSchema from '../migrations/035_dotfsync.sql';
 import barrowBossMovesSchema from '../migrations/036_barrow_boss_moves.sql';
 import raidModelsSchema from '../migrations/037_raid_models.sql';
 import dotfsyncKeysSchema from '../migrations/038_dotfsync_keys.sql';
+import lineupPostsSchema from '../migrations/039_lineup_posts.sql';
 import { botReady, deliverBotRenders, nextBotRenderAt } from './raid-bot.mjs';
 import { departuresReady, nextDeparturesAt, syncDiscordDepartures } from './discord-departures.mjs';
 import { deliverRouletteDMs, nextRouletteDMAt } from './roulette.mjs';
 import { deliverPush, nextPushAt, pushReady } from './push-notifications.mjs';
+import { deliverLineupPosts, nextLineupPostAt } from './lineup-post.mjs';
 import { deliverCallups, dmReady, nextCallupAt } from './raid-lineup.mjs';
 import { applyPlannerCallups, nextPlannerCallupAt } from './planner-callup.mjs';
 import { syncRaidEvents } from './raid-sync.mjs';
@@ -108,6 +110,7 @@ export class Guild extends DurableObject {
 			barrowBossMovesSchema,
 			raidModelsSchema,
 			dotfsyncKeysSchema,
+			lineupPostsSchema,
 		);
 		repairGMRedirectFailures(this.db);
 		this.usage = { since: Date.now(), alarms: 0, total: 0, keys: new Map() };
@@ -264,6 +267,8 @@ export class Guild extends DurableObject {
 			// A press in Discord or an edit on the website reaches the message in a second.
 			const due = nextBotRenderAt(this.db);
 			if (due !== null) await this.arm(Math.max(Date.now() + 1000, due));
+			const post = nextLineupPostAt(this.db);
+			if (post !== null) await this.arm(Math.max(Date.now() + 1000, post));
 		}
 		if (raidHelperReady(this.env) || botReady(this.env)) {
 			const sync = this.db.prepare('SELECT next_at FROM raid_sync WHERE id=1').get(),
@@ -315,6 +320,7 @@ export class Guild extends DurableObject {
 			}
 			if (botReady(this.env)) {
 				check('raid-bot', nextBotRenderAt(this.db));
+				check('lineup-posts', nextLineupPostAt(this.db));
 				check('planner-callups', nextPlannerCallupAt(this.db));
 			}
 			if (raidHelperReady(this.env) || botReady(this.env)) {
@@ -357,6 +363,7 @@ export class Guild extends DurableObject {
 			// After the sync has published new call-ups and before their messages are drawn.
 			['planner-callups', () => applyPlannerCallups(this.db, this.env)],
 			['raid-bot', () => deliverBotRenders(this.db, { ...this.env, APP_ORIGIN: origin || '' })],
+			['lineup-posts', () => deliverLineupPosts(this.db, this.env)],
 			['raid-incidents', () => captureRaidIncidents(this.db, this.env)],
 			['gm', () => deliverGM(this.db, this.env)],
 			[

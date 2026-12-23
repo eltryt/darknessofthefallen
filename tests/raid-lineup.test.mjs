@@ -5,6 +5,7 @@ import { openDatabase } from '../src/db.mjs';
 import { createApp } from '../src/app.mjs';
 import { issueSession } from '../src/auth.mjs';
 import { deliverCallups, callupMessage } from '../src/raid-lineup.mjs';
+import { deliverLineupPosts, nextLineupPostAt } from '../src/lineup-post.mjs';
 
 const bot = { DISCORD_DM_ENABLED: 'true', DISCORD_BOT_TOKEN: 'x'.repeat(60) };
 const signup = (id, userId, name, roleName) => ({
@@ -375,6 +376,125 @@ test('raiders without a sign-up get one private reminder, never twice in a day',
 		const refused = await f.request('/api/events/e1/reminders', 'rl');
 		assert.equal(refused.status, 502);
 		assert.match(refused.body.error, /Server Members Intent/);
+	} finally {
+		await f.close();
+	}
+});
+
+// Fake Discord for the channel post: answers by method, keeps every call.
+function fakeChannel(answers = {}) {
+	const calls = [];
+	return {
+		calls,
+		transport: async (url, options) => {
+			calls.push({ method: options.method, url, body: JSON.parse(options.body) });
+			const next = answers[options.method]?.shift() || {
+				status: 200,
+				data: { id: '9'.repeat(18) },
+			};
+			if (next.before) await next.before();
+			if (next.throw) throw new Error('network');
+			return { ok: next.status < 300, status: next.status, json: async () => next.data || {} };
+		},
+	};
+}
+const postEnv = { ...bot, DISCORD_GUILD_ID: '1'.repeat(18) };
+async function postFixture() {
+	const f = await fixture(postEnv);
+	f.db.prepare("UPDATE raid_events SET channel_id=? WHERE id='e1'").run('5'.repeat(18));
+	let revision = 0;
+	f.sendLineup = async (slots) => {
+		const saved = await f.request('/api/events/e1/lineup', 'rl', 'PUT', { revision, slots });
+		revision = saved.body.lineup.revision;
+		return f.request('/api/events/e1/lineup/send', 'rl', 'POST', { revision });
+	};
+	f.post = () => f.db.prepare("SELECT * FROM raid_lineup_posts WHERE event_id='e1'").get();
+	return f;
+}
+const first = [
+	{ signupId: 's1', slot: 'group:1' },
+	{ signupId: 's2', slot: 'group:2' },
+	{ signupId: 's3', slot: 'bench' },
+];
+
+test('a sent lineup is posted in the call-up channel and later sends edit it', async () => {
+	const f = await postFixture();
+	try {
+		f.db.prepare("UPDATE raid_events SET title='Hyjal *20*' WHERE id='e1'").run();
+		assert.equal(nextLineupPostAt(f.db), null);
+		const sent = await f.sendLineup(first);
+		assert.equal(sent.body.posted, true);
+		assert.equal(sent.body.view.post.status, 'pending');
+		const d = fakeChannel();
+		assert.equal(await deliverLineupPosts(f.db, f.env, d.transport), 1);
+		assert.equal(d.calls[0].method, 'POST');
+		assert.ok(d.calls[0].url.endsWith(`/channels/${'5'.repeat(18)}/messages`));
+		const { content, allowed_mentions } = d.calls[0].body;
+		assert.match(content, /Hyjal \\\*20\\\*/);
+		assert.match(content, /\*\*Grupo 1:\*\* Uno\n\*\*Grupo 2:\*\* Dos\n\n\*\*Banquillo:\*\* Tres$/);
+		assert.deepEqual(allowed_mentions, { parse: [] });
+		// Saving a draft changes nothing in Discord; sending it edits the same message.
+		assert.equal(await deliverLineupPosts(f.db, f.env, d.transport), 0);
+		await f.sendLineup([{ signupId: 's3', slot: 'group:1' }]);
+		assert.equal(await deliverLineupPosts(f.db, f.env, d.transport), 1);
+		assert.equal(d.calls.length, 2);
+		assert.equal(d.calls[1].method, 'PATCH');
+		assert.ok(d.calls[1].url.endsWith('/messages/' + '9'.repeat(18)));
+		assert.match(d.calls[1].body.content, /\*\*Grupo 1:\*\* Tres$/);
+		assert.equal(nextLineupPostAt(f.db), null);
+	} finally {
+		await f.close();
+	}
+});
+
+test('a lineup post deleted by hand is posted again and errors are retried or shown', async () => {
+	const f = await postFixture();
+	try {
+		await f.sendLineup(first);
+		const lost = fakeChannel({ POST: [{ throw: true }] });
+		assert.equal(await deliverLineupPosts(f.db, f.env, lost.transport), 0);
+		assert.equal(f.post().status, 'pending');
+		assert.ok(f.post().next_at > Date.now());
+		f.db.prepare('UPDATE raid_lineup_posts SET next_at=0').run();
+		assert.equal(await deliverLineupPosts(f.db, f.env, lost.transport), 1);
+		assert.equal(lost.calls[0].body.nonce, lost.calls[1].body.nonce);
+		await f.sendLineup(first);
+		const gone = fakeChannel({ PATCH: [{ status: 404 }] });
+		assert.equal(await deliverLineupPosts(f.db, f.env, gone.transport), 1);
+		assert.deepEqual(
+			gone.calls.map((c) => c.method),
+			['PATCH', 'POST'],
+		);
+		await f.sendLineup(first);
+		await deliverLineupPosts(f.db, f.env, fakeChannel({ PATCH: [{ status: 403 }] }).transport);
+		const view = await f.request('/api/events/e1/lineup', 'rl');
+		assert.equal(view.body.post.status, 'failed');
+		assert.match(view.body.post.error, /permiso/);
+	} finally {
+		await f.close();
+	}
+});
+
+test('a lineup sent while Discord answers stays pending; finished raids are not posted', async () => {
+	const f = await postFixture();
+	try {
+		await f.sendLineup(first);
+		const d = fakeChannel({
+			POST: [
+				{
+					status: 200,
+					data: { id: '9'.repeat(18) },
+					before: () => f.sendLineup([{ signupId: 's3', slot: 'group:1' }]),
+				},
+			],
+		});
+		await deliverLineupPosts(f.db, f.env, d.transport);
+		assert.equal(f.post().status, 'pending');
+		await deliverLineupPosts(f.db, f.env, d.transport);
+		assert.equal(d.calls[1].method, 'PATCH');
+		assert.equal(f.post().status, 'sent');
+		f.db.prepare("UPDATE raid_events SET starts_at='2026-01-01T22:00:00Z' WHERE id='e1'").run();
+		assert.equal((await f.sendLineup(first)).body.posted, false);
 	} finally {
 		await f.close();
 	}

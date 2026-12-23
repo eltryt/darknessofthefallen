@@ -96,6 +96,12 @@ const dmLabels = {
 const slotName = (slot) =>
 	slot === 'bench' ? 'Banquillo' : slot === 'removed' ? 'Retirado' : `Grupo ${slot.split(':')[1]}`;
 
+// The sent lineup as posted by the bot next to the raid's call-up.
+const postLabels = {
+	pending: 'Alineación: publicándose en Discord',
+	sent: 'Alineación publicada en Discord',
+	failed: 'Alineación sin publicar en Discord',
+};
 // Drag-and-drop lineup built from the Raid-Helper sign-ups of one event.
 export async function mountLineup(target, eventId, { api, esc, toast, data }, onClose) {
 	let view,
@@ -207,6 +213,7 @@ export async function mountLineup(target, eventId, { api, esc, toast, data }, on
 					<span class="lineup-bot ${view.dm.ready ? 'is-ready' : ''}"
 						>${view.dm.ready ? 'Bot de Discord activo' : 'Bot de Discord sin configurar'}</span
 					>
+					${view.post ? `<span class="lineup-bot ${view.post.status === 'sent' ? 'is-ready' : ''}" title="${esc(view.post.error)}">${esc(postLabels[view.post.status])}</span>` : ''}
 				</div>
 			</header>
 			<div class="lineup-toolbar">
@@ -498,7 +505,7 @@ export async function mountLineup(target, eventId, { api, esc, toast, data }, on
 				if (
 					!confirm(
 						view.dm.ready
-							? `¿Enviar la convocatoria? Se avisará por mensaje privado de Discord a ${players} jugadores (solo a quienes cambien de puesto si ya se envió).`
+							? `¿Enviar la convocatoria? Se avisará por mensaje privado de Discord a ${players} jugadores (solo a quienes cambien de puesto si ya se envió) y la alineación se publicará en el canal de la convocatoria.`
 							: `¿Enviar la convocatoria a ${players} jugadores? El bot de Discord no está configurado: se verá en sus perfiles, pero no recibirán mensaje privado.`,
 					)
 				)
@@ -507,7 +514,7 @@ export async function mountLineup(target, eventId, { api, esc, toast, data }, on
 				const result = await api(url + '/send', 'POST', { revision: view.lineup.revision });
 				await load(result.view);
 				toast(
-					`Convocatoria enviada · ${result.dmReady ? result.notified + ' avisos por privado' : result.notified + ' jugadores, sin mensaje privado (bot sin configurar)'}${result.unchanged ? ` · ${result.unchanged} sin cambios` : ''}${result.removed ? ` · ${result.removed} retirados` : ''}`,
+					`Convocatoria enviada · ${result.dmReady ? result.notified + ' avisos por privado' : result.notified + ' jugadores, sin mensaje privado (bot sin configurar)'}${result.unchanged ? ` · ${result.unchanged} sin cambios` : ''}${result.removed ? ` · ${result.removed} retirados` : ''}${result.posted ? ' · se publica en el canal de la convocatoria' : ''}`,
 				);
 			}),
 		);

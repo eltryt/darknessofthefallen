@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { audit, transaction } from './database-core.mjs';
 import { HttpError } from './domain.mjs';
+import { lineupPost, queueLineupPost } from './lineup-post.mjs';
 import { canManageEvent, eventRaw, signupStatus } from './raid-events.mjs';
 
 const now = () => new Date().toISOString();
@@ -133,6 +134,7 @@ export function lineupView(db, row, user, env) {
 				.map((a) => [a.user_id, a.status]),
 		),
 		dm: { ready: dmReady(env) },
+		post: lineupPost(db, row.id),
 		started: Date.parse(row.starts_at) <= Date.now(),
 		bosses: bossAssignments(db, row.id),
 	};
@@ -343,8 +345,9 @@ export async function raidLineupApi({ db, user, path, method, body, send, env, r
 			db.prepare(
 				"UPDATE raid_lineups SET status='Enviada',sent_revision=revision,sent_at=?,sent_by=? WHERE event_id=?",
 			).run(now(), user.id, row.id);
-			audit(db, user.id, 'raid.lineup.sent', row.id, { ...counts, dm: ready });
-			return counts;
+			const posted = queueLineupPost(db, row, env);
+			audit(db, user.id, 'raid.lineup.sent', row.id, { ...counts, dm: ready, posted });
+			return { ...counts, posted };
 		});
 		send(200, { ...result, dmReady: ready, view: lineupView(db, row, user, env) });
 		return true;
