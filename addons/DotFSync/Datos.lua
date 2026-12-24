@@ -9,6 +9,8 @@
 --   W;<id del objeto>;<nombre>;<B|M|m: BiS, Mejora mayor, Mejora menor>;<prioridad 1-5>;<1 si ya lo tiene>;<nota>;<nombre y apellido>
 --   H;<id del objeto>;<nombre y apellido>;<P|S: mano principal o secundaria>;<B|M|m>;<prioridad>;<1 si ya lo tiene>;<nota>
 --     (una por mano, solo en las armas de una mano pedidas para la secundaria o para las dos)
+--   L;<nombre y apellido>;<id del objeto o 0>;<B|M|m|O: offspec|vacío: no consta>;<marca de tiempo>;<nombre del objeto>;<jefe>
+--     (una por objeto recibido, el último primero)
 --   I;<id del objeto>;<nombre del objeto>;<jefe>
 local _, ns = ...
 
@@ -46,7 +48,7 @@ end
 
 local function Leer(texto)
 	texto = (texto or ""):gsub("\r", "")
-	local d = { raiders = {}, deseos = {}, objetos = {}, porJugador = {}, manos = {}, nDeseos = 0 }
+	local d = { raiders = {}, deseos = {}, objetos = {}, porJugador = {}, manos = {}, recibidos = {}, nDeseos = 0 }
 	local cabecera = false
 	local cortos = {} -- cuántos comparten el nombre sin apellido
 	for linea in texto:gmatch("[^\n]+") do
@@ -84,6 +86,11 @@ local function Leer(texto)
 				d.manos[k][id][c[4]] = { e = c[5], p = tonumber(c[6]) or 5, tiene = c[7] == "1",
 					nota = (c[8] and c[8] ~= "") and c[8] or nil }
 			end
+		elseif c[1] == "L" and c[2] and c[2] ~= "" then
+			local k, id = Clave(c[2]), tonumber(c[3])
+			d.recibidos[k] = d.recibidos[k] or {}
+			table.insert(d.recibidos[k], { id = id and id > 0 and id or nil, e = c[4] or "", t = tonumber(c[5]) or 0,
+				nombre = c[6] or "", jefe = c[7] or "" })
 		elseif c[1] == "I" then
 			local id = tonumber(c[2])
 			if id then d.objetos[id] = { nombre = c[3], jefe = c[4] } end
@@ -194,6 +201,35 @@ function ns.DeseosDe(clave)
 		return a.id < b.id
 	end)
 	return l
+end
+
+-- Lo que se ha llevado un personaje y cuántos de cada tipo («O»: offspec o sin tipo).
+function ns.Recibidos(clave)
+	local d = ns.Datos()
+	local l = d and d.recibidos[clave] or {}
+	local n = { B = 0, M = 0, m = 0, O = 0, total = #l, mes = 0 }
+	local mes = date("!%Y-%m", d and d.t or time())
+	for _, o in ipairs(l) do
+		local e = ns.ESTADOS[o.e] and o.e or "O"
+		n[e] = n[e] + 1
+		if date("!%Y-%m", o.t) == mes then n.mes = n.mes + 1 end
+	end
+	return l, n
+end
+
+-- La tabla de reparto: todos los de la wishlist y los que han recibido algo.
+function ns.Reparto()
+	local d = ns.Datos()
+	local banda, primeras = ns.EnBanda()
+	local enGrupo = next(banda) ~= nil
+	local l = {}
+	for clave, r in pairs(d and d.raiders or {}) do
+		local _, n = ns.Recibidos(clave)
+		n.n, n.clave, n.clase, n.asist = r.n, clave, r.clase, r.asist
+		n.dentro = not enGrupo or Dentro(banda, primeras, clave)
+		l[#l + 1] = n
+	end
+	return l, enGrupo
 end
 
 function ns.ColorClase(clase)

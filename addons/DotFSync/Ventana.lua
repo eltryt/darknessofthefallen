@@ -11,8 +11,10 @@ local X0 = 12 + IZQ + 16 -- donde empieza la derecha
 local FILA_IZQ, FILA_DER, FILA_BOTIN = 48, 36, 52
 local ANCHO_PIDEN = 578 -- hueco de «quién lo pide» en una fila del botín
 local v -- la ventana
-local modo = "jefe" -- jefe | objeto | jugador | sync | ajustes
+local modo = "jefe" -- jefe | objeto | jugador | reparto | sync | ajustes
 local elegidoObjeto, elegidoJugador
+local verRecibido = false -- «Por jugador»: lo que se ha llevado en vez de su wishlist
+local ordenReparto, ordenAlReves = "B", false -- columna que ordena la tabla «Reparto»
 local elegidaMano -- P o S en un arma que se marca por manos; nil en lo demás
 local elegidoRaid, elegidoJefe, elegidoBotin -- pestaña «Por jefe»: raid, jefe e id del objeto
 local listaBotin -- ids que han caído (nil = todo lo pedido)
@@ -30,6 +32,18 @@ local function Pastilla(r, g, b, ancho)
 end
 local PASTILLA = { B = Pastilla(255, 181, 74), M = Pastilla(183, 166, 255), m = Pastilla(127, 192, 255) }
 local VERDE, AMBAR, ROJA = Pastilla(143, 224, 164, 8), Pastilla(255, 208, 138, 8), Pastilla(255, 138, 138, 8)
+-- Con qué se lo llevó. «O» en los recuentos: offspec, o que el RCLootCouncil no dice qué marcó
+local LLEVO = { B = PASTILLA.B .. ns.ESTADOS.B.color .. "BiS|r", M = PASTILLA.M .. ns.ESTADOS.M.color .. "Mejora mayor|r",
+	m = PASTILLA.m .. ns.ESTADOS.m.color .. "Mejora menor|r", O = SUAVE .. "Offspec|r" }
+local function TextoLlevado(n)
+	if n.total == 0 then return "Todavía no se ha llevado nada" end
+	local p = {}
+	if n.B > 0 then p[#p + 1] = ns.ESTADOS.B.color .. n.B .. " BiS|r" end
+	if n.M > 0 then p[#p + 1] = ns.ESTADOS.M.color .. n.M .. " mayor|r" end
+	if n.m > 0 then p[#p + 1] = ns.ESTADOS.m.color .. n.m .. " menor|r" end
+	if n.O > 0 then p[#p + 1] = n.O .. (n.O == 1 and " otro" or " otros") end
+	return "Se ha llevado " .. n.total .. ": " .. table.concat(p, ", ")
+end
 local CORTO = { B = "BiS", M = "Mayor", m = "Menor" }
 
 local function Recuento(id)
@@ -151,6 +165,35 @@ end
 -- Columnas de la derecha: { título, ancho }
 local COL_OBJETO = { { "Jugador", 170 }, { "Pide", 112 }, { "Prioridad", 72 }, { "Asistencia", 78 }, { "Botín del mes", 92 }, { "En la banda", 76 } }
 local COL_JUGADOR = { { "Objeto", 208 }, { "Pide", 104 }, { "Prioridad", 62 }, { "Jefe", 136 }, { "", 58 } }
+
+local COL_RECIBIDO = { { "Objeto", 236 }, { "Se lo llevó como", 118 }, { "Jefe", 136 }, { "Fecha", 76 } }
+-- La tabla de toda la raid: { título, ancho, campo por el que ordena }
+local COL_REPARTO = { { "Jugador", 200, "n" }, { "BiS", 70, "B" }, { "Mejora mayor", 104, "M" }, { "Mejora menor", 104, "m" },
+	{ "Otros", 70, "O" }, { "Total", 70, "total" }, { "Este mes", 80, "mes" }, { "Asistencia", 90, "asist" } }
+
+-- Cabeceras que se pulsan para ordenar; otra vez, al revés
+local function CabecerasReparto(padre)
+	local l = {}
+	local x = 12 + 44
+	for _, c in ipairs(COL_REPARTO) do
+		local b = CreateFrame("Button", nil, padre)
+		b:SetSize(c[2] + 8, 24)
+		b:SetPoint("TOPLEFT", x - 4, -144)
+		E.Luz(b)
+		b.titulo, b.campo = c[1], c[3]
+		b.letra = Texto(b, 12, "suave", false, c[2])
+		b.letra:SetPoint("LEFT", 4, 0)
+		b:SetScript("OnClick", function(self)
+			ordenAlReves = ordenReparto == self.campo and not ordenAlReves
+			ordenReparto = self.campo
+			v.tabla:Ir(0)
+			ns.Pintar()
+		end)
+		l[#l + 1] = b
+		x = x + c[2] + 8
+	end
+	return l
+end
 
 local function Cabeceras(padre, columnas, conIcono)
 	local l = {}
@@ -316,7 +359,7 @@ local function Crear()
 
 	f.pestanas = {}
 	local x = 12
-	for i, p in ipairs({ { "Por jefe", "jefe" }, { "Por objeto", "objeto" }, { "Por jugador", "jugador" }, { "Sincronización", "sync" }, { "Ajustes", "ajustes" } }) do
+	for i, p in ipairs({ { "Por jefe", "jefe" }, { "Por objeto", "objeto" }, { "Por jugador", "jugador" }, { "Reparto", "reparto" }, { "Sincronización", "sync" }, { "Ajustes", "ajustes" } }) do
 		local b = E.Pestana(f, p[1])
 		b:SetPoint("TOPLEFT", x, -53)
 		b.clave = p[2]
@@ -388,6 +431,23 @@ local function Crear()
 		l.sf:SetPoint("TOPLEFT", X0, -194)
 		l.sf:SetPoint("BOTTOMRIGHT", -12, 74)
 	end
+	f.cabRecibido = Cabeceras(f, COL_RECIBIDO, true)
+	f.derRecibido = E.Lista(f, FILA_DER, FilaDer(COL_RECIBIDO, true))
+	f.derRecibido.sf:SetPoint("TOPLEFT", X0, -194)
+	f.derRecibido.sf:SetPoint("BOTTOMRIGHT", -12, 74)
+	f.botonRecibido = E.Boton(f, "Recibido", 104, 28)
+	f.botonRecibido:SetPoint("TOPRIGHT", -12, -102)
+	f.botonRecibido:SetScript("OnClick", function() verRecibido = true ns.Pintar() end)
+	f.botonWishlist = E.Boton(f, "Wishlist", 104, 28)
+	f.botonWishlist:SetPoint("RIGHT", f.botonRecibido, "LEFT", 1, 0)
+	f.botonWishlist:SetScript("OnClick", function() verRecibido = false ns.Pintar() end)
+	f.cabReparto = CabecerasReparto(f)
+	f.tabla = E.Lista(f, FILA_DER, FilaDer(COL_REPARTO, true))
+	f.tabla.sf:SetPoint("TOPLEFT", 12, -170)
+	f.tabla.sf:SetPoint("BOTTOMRIGHT", -12, 12)
+	f.ayudaReparto = Texto(f, 12, "suave", false, 480)
+	f.ayudaReparto:SetPoint("TOPLEFT", X0, -112)
+	f.ayudaReparto:SetText("Clic en una columna: ordenar. Clic en un jugador: qué se ha llevado.")
 	f.derJefe = E.Lista(f, FILA_BOTIN, FilaBotin)
 	f.derJefe.sf:SetPoint("TOPLEFT", X0, -168)
 	f.medir = Texto(f, 13) -- sin ancho: mide un texto antes de recortarlo
@@ -464,6 +524,11 @@ local function JugadoresVisibles(d)
 	for clave, deseos in pairs(d.porJugador) do
 		local r = d.raiders[clave] or { n = deseos[1].n }
 		if Coincide(r.n) then l[#l + 1] = { clave = clave, r = r, deseos = deseos } end
+	end
+	-- Y quien ha recibido algo sin tener wishlist
+	for clave in pairs(d.recibidos) do
+		local r = d.raiders[clave]
+		if r and not d.porJugador[clave] and Coincide(r.n) then l[#l + 1] = { clave = clave, r = r, deseos = {} } end
 	end
 	table.sort(l, function(a, b) return a.r.n < b.r.n end)
 	return l
@@ -784,12 +849,14 @@ local function PintarObjeto(d)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:AddLine(c.n)
 			if self.nota then GameTooltip:AddLine(self.nota, 1, 1, 1, true) end
+			local _, n = ns.Recibidos(self.clave)
+			GameTooltip:AddLine(TextoLlevado(n), 1, 1, 1, true)
 			GameTooltip:AddLine("Clic: su wishlist entera", 0.62, 0.57, 0.5)
 			GameTooltip:Show()
 		end)
 		fila:SetScript("OnClick", function(self)
 			elegidoJugador = self.clave
-			modo = "jugador"
+			modo, verRecibido = "jugador", false
 			ns.Pintar()
 		end)
 	end
@@ -814,6 +881,103 @@ local function PintarObjeto(d)
 	v.todo:SetShown(listaBotin ~= nil)
 end
 
+local function IconoClase(t, clase)
+	local coords = clase and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[clase]
+	if coords then
+		t:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
+		t:SetTexCoord(unpack(coords))
+	else
+		t:SetTexture(134400)
+		t:SetTexCoord(0, 1, 0, 1)
+	end
+end
+local function TextoAsistencia(asist)
+	return asist and ((asist >= 85 and "|cff9ff3b3" or "|cffffb54a") .. asist .. " %|r") or SUAVE .. "—|r"
+end
+
+-- Lo que se ha llevado el jugador elegido, lo último primero
+local function PintarRecibido(lista)
+	for i, o in ipairs(lista) do
+		local fila = v.derRecibido:Fila(i)
+		fila.icono:Show()
+		fila.icono:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		fila.icono:SetTexture(o.id and ns.Icono(o.id) or 134400)
+		fila.fondo:SetShown(i % 2 == 0)
+		fila.c[1]:SetText(o.id and ns.Nombre(o.id) or o.nombre)
+		fila.c[2]:SetText(LLEVO[o.e] or SUAVE .. "No consta|r")
+		fila.c[3]:SetText(o.jefe ~= "" and o.jefe or "—")
+		fila.c[4]:SetText(o.t > 0 and date("%d/%m/%y", o.t) or "—")
+		fila.id = o.id
+		fila:SetScript("OnEnter", TooltipObjeto)
+		fila:SetScript("OnClick", function(self)
+			if self.id and IsModifiedClick("CHATLINK") then ns.Enlazar(self.id) end
+		end)
+	end
+	v.derRecibido:Fin(#lista)
+end
+
+-- Toda la raid de un vistazo: cuánto se ha llevado cada uno y con qué
+local function PintarReparto()
+	local lista = {}
+	for _, j in ipairs((ns.Reparto())) do
+		if Coincide(j.n) and (not soloBanda or j.dentro) then lista[#lista + 1] = j end
+	end
+	local campo = ordenReparto
+	local menorPrimero = (campo == "n") ~= ordenAlReves
+	table.sort(lista, function(a, b)
+		local x, y = a[campo] or -1, b[campo] or -1
+		if x ~= y then
+			if menorPrimero then return x < y end
+			return x > y
+		end
+		for _, k in ipairs({ "B", "M", "m", "total" }) do
+			if a[k] ~= b[k] then return a[k] > b[k] end
+		end
+		return a.n < b.n
+	end)
+	for _, b in ipairs(v.cabReparto) do
+		local si = b.campo == campo
+		b.letra:SetText(b.titulo .. (si and (menorPrimero and " ↑" or " ↓") or ""))
+		b.letra:SetTextColor(unpack(E.COLOR[si and "oro" or "suave"]))
+	end
+	for i, j in ipairs(lista) do
+		local fila = v.tabla:Fila(i)
+		fila.clave = j.clave
+		fila.icono:Show()
+		IconoClase(fila.icono, j.clase)
+		fila.fondo:SetShown(i % 2 == 0)
+		local function Numero(n, color) return (n > 0 and (color or "|cffe9e6df") or SUAVE) .. n .. "|r" end
+		fila.c[1]:SetText(ns.ColorClase(j.clase) .. j.n .. "|r")
+		fila.c[2]:SetText(Numero(j.B, ns.ESTADOS.B.color))
+		fila.c[3]:SetText(Numero(j.M, ns.ESTADOS.M.color))
+		fila.c[4]:SetText(Numero(j.m, ns.ESTADOS.m.color))
+		fila.c[5]:SetText(Numero(j.O))
+		fila.c[6]:SetText(Numero(j.total))
+		fila.c[7]:SetText(Numero(j.mes))
+		fila.c[8]:SetText(TextoAsistencia(j.asist))
+		fila:SetScript("OnEnter", function(self)
+			local l = ns.Recibidos(self.clave)
+			if #l == 0 then return end
+			GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+			GameTooltip:AddLine(j.n)
+			for k = 1, math.min(#l, 12) do
+				local o = l[k]
+				GameTooltip:AddLine((LLEVO[o.e] or SUAVE .. "No consta|r") .. "  " .. (o.id and ns.Nombre(o.id) or o.nombre), 1, 1, 1)
+			end
+			if #l > 12 then GameTooltip:AddLine("Y " .. #l - 12 .. " más", 0.66, 0.69, 0.74) end
+			GameTooltip:Show()
+		end)
+		fila:SetScript("OnClick", function(self)
+			elegidoJugador, verRecibido, modo = self.clave, true, "jugador"
+			LimpiarBusqueda()
+			v.derRecibido:Ir(0)
+			ns.Pintar()
+		end)
+	end
+	v.tabla:Fin(#lista)
+	v.vacio:SetText(#lista > 0 and "" or filtro ~= "" and ("Nada coincide con «" .. filtro .. "».") or "Nadie de la banda está en la wishlist.")
+end
+
 local function PintarJugador(d)
 	local lista = JugadoresVisibles(d)
 	local esta = false
@@ -829,19 +993,12 @@ local function PintarJugador(d)
 		b.id = nil
 		b.clave = j.clave
 		local clase = j.r.clase
-		local coords = clase and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[clase]
-		if coords then
-			b.icono:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
-			b.icono:SetTexCoord(unpack(coords))
-		else
-			b.icono:SetTexture(134400)
-			b.icono:SetTexCoord(0, 1, 0, 1)
-		end
+		IconoClase(b.icono, clase)
 		b.nombre:SetText(ns.ColorClase(clase) .. j.r.n .. "|r")
 		b.lado:SetText("")
 		local n = { B = 0, M = 0, m = 0 }
 		for _, w in ipairs(j.deseos) do if not w.tiene then n[w.e] = n[w.e] + 1 end end
-		b.sub:SetText(TextoRecuento(n))
+		b.sub:SetText(#j.deseos > 0 and TextoRecuento(n) or SUAVE .. "Sin wishlist|r")
 		b.sel:SetShown(j.clave == elegidoJugador)
 		b:SetScript("OnClick", function(self)
 			elegidoJugador = self.clave
@@ -853,20 +1010,18 @@ local function PintarJugador(d)
 
 	local r = d and elegidoJugador and d.raiders[elegidoJugador]
 	local deseos = elegidoJugador and ns.DeseosDe(elegidoJugador) or {}
+	local recibido, llevado = ns.Recibidos(elegidoJugador)
+	v.botonWishlist:SetText("Wishlist (" .. #deseos .. ")")
+	v.botonRecibido:SetText("Recibido (" .. #recibido .. ")")
+	v.botonWishlist:Elegir(not verRecibido)
+	v.botonRecibido:Elegir(verRecibido)
+	PintarRecibido(recibido)
 	if elegidoJugador then
 		local clase = r and r.clase
-		local coords = clase and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[clase]
-		if coords then
-			v.icono:SetTexture("Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes")
-			v.icono:SetTexCoord(unpack(coords))
-		else
-			v.icono:SetTexture(nil)
-		end
+		IconoClase(v.icono, clase)
 		v.nombre:SetText(ns.ColorClase(clase) .. ((r and r.n) or (deseos[1] and deseos[1].n) or "") .. "|r")
-		local partes = { #deseos .. " objetos en la wishlist" }
-		if r and r.asist then partes[#partes + 1] = "asistencia del mes " .. r.asist .. " %" end
-		if r and r.botin then partes[#partes + 1] = r.botin .. " objetos recibidos este mes" end
-		v.detalle:SetText(table.concat(partes, ", "))
+		v.detalle:SetText((r and r.asist and "Asistencia del mes " .. r.asist .. " %. " or "") .. TextoLlevado(llevado)
+			.. (llevado.total > 0 and ". Este mes: " .. llevado.mes or "") .. ".")
 	end
 	for i, w in ipairs(deseos) do
 		local fila = v.derJugador:Fila(i)
@@ -909,9 +1064,12 @@ local function PintarJugador(d)
 		end)
 	end
 	v.derJugador:Fin(#deseos)
-	v.vacio:SetText(d and #lista == 0 and ("Nada coincide con «" .. filtro .. "».") or "")
+	v.vacio:SetText(d and #lista == 0 and ("Nada coincide con «" .. filtro .. "».")
+		or verRecibido and #recibido == 0 and "Todavía no se ha llevado nada."
+		or not verRecibido and #deseos == 0 and "No tiene nada en la wishlist." or "")
 	v.pie:SetWidth(630)
-	v.pie:SetText("Clic en un objeto: " .. (d and d.mia and "cambiarlo" or "quién más lo pide") .. ". Mayús + clic: enlazarlo en el chat.")
+	v.pie:SetText(verRecibido and "Todo lo que se ha llevado, según el historial de botín de la web. Mayús + clic: enlazarlo en el chat."
+		or "Clic en un objeto: " .. (d and d.mia and "cambiarlo" or "quién más lo pide") .. ". Mayús + clic: enlazarlo en el chat.")
 	v.anunciar:Hide()
 	v.todo:Hide()
 end
@@ -974,7 +1132,7 @@ function ns.Pintar()
 	local d, motivo = ns.Datos()
 	-- El botín y tus marcas se ven siempre; quién pide cada cosa, solo con la wishlist entera
 	local completo = d ~= nil and not d.mia
-	if (modo == "objeto" and not completo) or (modo == "jugador" and not d) then modo = "jefe" end
+	if ((modo == "objeto" or modo == "reparto") and not completo) or (modo == "jugador" and not d) then modo = "jefe" end
 	for _, b in ipairs(v.pestanas) do
 		b:Elegir(b.clave == modo)
 		b:SetEnabled(b.clave == "sync" or b.clave == "ajustes" or b.clave == "jefe" or completo or (b.clave == "jugador" and d ~= nil))
@@ -983,21 +1141,33 @@ function ns.Pintar()
 	local enAjustes = modo == "ajustes"
 	local enObjeto = modo == "objeto"
 	local enJefe = modo == "jefe"
+	local enReparto = modo == "reparto"
+	local enJugador = modo == "jugador"
 	v.titulo:SetText(enSync and "Qué se sube y qué se baja" or enAjustes and "Qué hace el addon y qué no"
-		or enObjeto and listaBotin and ("Reparto" .. (jefeBotin and (" de " .. jefeBotin) or "")) or enJefe and "Botín por jefe" or "Wishlist")
+		or enObjeto and listaBotin and ("Reparto" .. (jefeBotin and (" de " .. jefeBotin) or "")) or enJefe and "Botín por jefe" or enReparto and "Qué se ha llevado cada uno" or "Wishlist")
 	v.fecha:SetText(d and (VERDE .. "Wishlist de la web del " .. (d.fecha or "?")) or AMBAR .. "Sin wishlist: mira Sincronización")
-	for _, x in ipairs({ v.izq.sf, v.buscar, v.icono, v.nombre, v.detalle, v.vacio }) do x:SetShown(not enSync and not enAjustes) end
-	v.chk:SetShown(enObjeto or (enJefe and completo))
+	for _, x in ipairs({ v.buscar, v.vacio }) do x:SetShown(not enSync and not enAjustes) end
+	for _, x in ipairs({ v.izq.sf, v.icono, v.nombre, v.detalle }) do x:SetShown(not enSync and not enAjustes and not enReparto) end
+	v.nombre:SetWidth(enJugador and 370 or 416)
+	v.detalle:SetWidth(enJugador and 590 or 416)
+	v.chk:SetShown(enObjeto or enReparto or (enJefe and completo))
+	v.chk:SetPoint("TOPRIGHT", -12, enReparto and -109 or -120)
 	v.buscar:SetPoint("TOPLEFT", 12, enJefe and -142 or -104)
 	v.izq.sf:SetPoint("TOPLEFT", 12, enJefe and -182 or -144)
-	v.barra:SetShown(enObjeto or modo == "jugador")
+	v.barra:SetShown(enObjeto or enJugador)
 	Mostrar(v.raids, enJefe)
 	v.derJefe.sf:SetShown(enJefe)
 	v.editor:SetShown(enJefe)
 	v.derObjeto.sf:SetShown(enObjeto)
-	v.derJugador.sf:SetShown(modo == "jugador")
+	v.derJugador.sf:SetShown(enJugador and not verRecibido)
+	v.derRecibido.sf:SetShown(enJugador and verRecibido)
+	Mostrar({ v.botonWishlist, v.botonRecibido }, enJugador)
+	v.tabla.sf:SetShown(enReparto)
+	v.ayudaReparto:SetShown(enReparto)
+	Mostrar(v.cabReparto, enReparto)
 	Mostrar(v.cabObjeto, enObjeto)
-	Mostrar(v.cabJugador, modo == "jugador")
+	Mostrar(v.cabJugador, enJugador and not verRecibido)
+	Mostrar(v.cabRecibido, enJugador and verRecibido)
 	v.sync:SetShown(enSync)
 	v.ajustes:SetShown(enAjustes)
 	v.icono:SetTexCoord(0, 1, 0, 1)
@@ -1015,6 +1185,8 @@ function ns.Pintar()
 			PintarJefe(d)
 		elseif enObjeto then
 			PintarObjeto(d)
+		elseif enReparto then
+			PintarReparto()
 		else
 			PintarJugador(d)
 		end

@@ -114,3 +114,37 @@ test('addon export: each hand travels with its own note, and a long note arrives
 	assert.doesNotMatch(one, /\nH;/);
 	assert.match(one, /;x{199}…;Velmora\n/);
 });
+
+test('addon export: what each character received, newest first, without voids or passes', () => {
+	const got = (item, date, extra = {}) => ({
+		data: { recipientCharacterId: 'c2', recipientUserId: 'u2', item, date, ...extra },
+	});
+	const { text, raiders } = buildAddonExport({
+		catalog,
+		roster,
+		now: new Date('2026-12-18T20:00:00Z'),
+		wishes: [wish('c1', 'Velmora', 'Phantomspeaker Mask', 'BiS')],
+		loot: [
+			got('Objeto; viejo', '2026-11-30T22:00:00.000Z', {
+				requestType: 'Offspec',
+				boss: 'Ragnaros',
+			}),
+			got('phantomspeaker mask', '2026-12-16T22:00:00.000Z', { requestType: 'BiS' }),
+			got('Anillo', '2026-12-10T22:00:00.000Z', { requestType: '' }),
+			got('Capa', '2026-12-16T22:00:00.000Z', { status: 'Anulado' }),
+			got('Botas', '2026-12-16T22:00:00.000Z', { rcResponse: 'Autopass' }),
+			got('Casco', '2026-12-16T22:00:00.000Z', { recipientCharacterId: 'archivado' }),
+		],
+	});
+	assert.deepEqual(
+		text.split('\n').filter((l) => l.startsWith('L;')),
+		[
+			'L;Nyssa Lunargenta;278450;B;1797458400;Phantomspeaker Mask;Kathris the Haunted',
+			'L;Nyssa Lunargenta;0;;1796940000;Anillo;',
+			'L;Nyssa Lunargenta;0;O;1796076000;Objeto viejo;Ragnaros',
+		],
+	);
+	// She has no wishlist, but the table needs her; the count of raiders is still of wishlists.
+	assert.match(text, /\nR;Nyssa;MAGE;;3;Nyssa Lunargenta\n/);
+	assert.equal(raiders, 1);
+});

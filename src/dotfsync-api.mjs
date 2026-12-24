@@ -277,7 +277,11 @@ export async function wishlistExport(db, user, readCatalog, now = new Date()) {
 			'SELECT c.id,c.user_id,c.name,c.surname,c.class FROM characters c WHERE c.archived_at IS NULL',
 		)
 		.all();
-	const loot = db.prepare('SELECT * FROM loot ORDER BY created_at DESC LIMIT 500').all().map(parse);
+	const loot = db
+		.prepare('SELECT * FROM loot ORDER BY created_at DESC LIMIT 3000')
+		.all()
+		.map(parse)
+		.filter((row) => !own || row.data.recipientUserId === user.id);
 	const catalog = await readCatalog().catch(() => ({ raids: [] }));
 	const out = buildAddonExport({
 		wishes: list,

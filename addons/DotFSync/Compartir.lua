@@ -365,6 +365,9 @@ local function RecibirDatos(k, quien, texto)
 			l[#l + 1] = Fila("H", id, r and r.entero or c.nombre, mano, w.e, w.p, w.tiene and 1 or 0, w.nota)
 		end
 	end
+	for _, o in ipairs(d.recibidos[yo] or {}) do
+		l[#l + 1] = Fila("L", r and r.entero or c.nombre, o.id or 0, o.e, o.t, o.nombre, o.jefe)
+	end
 	for _, m in ipairs(marcas) do
 		local s = type(DotFSyncRespuestas) == "table" and DotFSyncRespuestas[clave .. "|" .. m.id .. "|" .. m.t]
 		if s then l[#l + 1] = Fila("S", m.id, m.t, s.r, s.texto) end

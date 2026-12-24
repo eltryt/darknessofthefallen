@@ -216,12 +216,34 @@ test('personal keys: own characters only, wishlist for the ranks that read it', 
 			'tryt',
 			JSON.stringify({ characterId: 'c1', item: 'X', itemId: 5, priority: 1, status: 'BiS' }),
 		);
+		// Nor what the others received.
+		for (const [id, name] of [
+			['tryt', 'Espada'],
+			['ana', 'Capa'],
+		]) {
+			const { id: character } = db.prepare('SELECT id FROM characters WHERE user_id=?').get(id);
+			db.prepare("INSERT INTO loot(id,data,created_at) VALUES(?,?,'')").run(
+				id,
+				JSON.stringify({
+					item: name,
+					recipientUserId: id,
+					recipientCharacterId: character,
+					date: '2026-12-16T22:00:00.000Z',
+				}),
+			);
+		}
+		const received = (t) => t.match(/^L;.*$/gm)?.map((l) => l.split(';')[5]);
+		assert.deepEqual(received((await (await wishlist(tryt)).json()).text).sort(), [
+			'Capa',
+			'Espada',
+		]);
 		const own = await wishlist(await keyFor('ana'));
 		assert.equal(own.status, 200);
 		const mine = await own.json();
 		assert.equal(mine.wishes, 1);
 		assert.match(mine.text, /^DWISH;1;[^\n]+;mia\n/);
 		assert.doesNotMatch(mine.text, /Tryt/);
+		assert.deepEqual(received(mine.text), ['Capa']);
 		assert.equal((await wishlist(await keyFor('adrios'))).status, 200);
 		assert.equal((await wishlist('x'.repeat(40))).status, 401);
 

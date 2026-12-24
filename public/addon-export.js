@@ -5,6 +5,8 @@
 //   W;<item id>;<character>;<B|M|m>;<priority 1-5>;<1 if obtained>;<notes>;<full name>
 //   H;<item id>;<full name>;<P|S: main or off hand>;<B|M|m>;<priority>;<1 if obtained>;<the raider's own note>
 //     (one per hand, only for one-handed weapons wanted for the off hand or for both)
+//   L;<full name>;<item id or 0>;<B|M|m|O: offspec|empty: not said>;<unix time>;<item name>;<boss>
+//     (one per item received, newest first; the ones that don't count as loot are left out)
 //   I;<item id>;<item name>;<boss>
 // Rows only keep the item's name, so the id comes from the raid catalogue (or the row's own
 // itemId, for old BiS rows); items without one can't be matched in the game and are counted.
@@ -32,6 +34,7 @@ const classTokens = {
 	Druida: 'DRUID',
 };
 const marks = { BiS: 'B', 'Mejora mayor': 'M', 'Mejora menor': 'm' };
+const lootMarks = { ...marks, Offspec: 'O' };
 // «;» splits fields, new lines split records and «|» starts an escape code in the game.
 const clean = (value, max = 120) =>
 	String(value ?? '')
@@ -78,9 +81,20 @@ export function buildAddonExport({
 
 	const lines = [],
 		handLines = [],
+		lootLines = [],
 		raiders = new Map(),
 		used = new Map(),
 		missing = new Set();
+	// Two characters can share the first name: the surname tells them apart in the game.
+	const fullName = (c) => clean([c.name, c.surname].filter(Boolean).join(' '), 60);
+	const addRaider = (full, name, c) => {
+		if (raiders.has(full)) return;
+		const pct = c ? monthly.get(c.user_id) : undefined;
+		raiders.set(
+			full,
+			`R;${name};${classTokens[c?.class] || ''};${pct == null ? '' : Math.round(pct)};${c ? got.get(c.user_id) || 0 : ''};${full}`,
+		);
+	};
 	// The addon knows one wish per character and item: a weapon wanted for both hands goes as
 	// one line, with the hands in its note.
 	const groups = new Map();
@@ -102,15 +116,8 @@ export function buildAddonExport({
 		}
 		const c = chars.get(d.characterId);
 		const name = clean(c?.name || d.characterName, 40);
-		// Two characters can share the first name: the surname tells them apart in the game.
-		const full = clean([c?.name || d.characterName, c?.surname].filter(Boolean).join(' '), 60);
-		if (!raiders.has(full)) {
-			const pct = c ? monthly.get(c.user_id) : undefined;
-			raiders.set(
-				full,
-				`R;${name};${classTokens[c?.class] || ''};${pct == null ? '' : Math.round(pct)};${c ? got.get(c.user_id) || 0 : ''};${full}`,
-			);
-		}
+		const full = c ? fullName(c) : clean(d.characterName, 60);
+		addRaider(full, name, c);
 		const hands = clean(handsText(group, found)),
 			own = cutNote(d.notes);
 		const notes = [hands, own].filter(Boolean).join('. ');
@@ -129,6 +136,18 @@ export function buildAddonExport({
 		if (!used.has(id))
 			used.set(id, `I;${id};${clean(found?.name || d.item)};${clean(found?.boss || d.boss)}`);
 	}
+	const wishers = raiders.size;
+	for (const { data: d } of [...loot].sort((a, b) =>
+		String(b.data?.date || '').localeCompare(String(a.data?.date || '')),
+	)) {
+		const c = chars.get(d?.recipientCharacterId);
+		if (!c || !countsAsLoot(d)) continue;
+		const found = items.get(itemKey(d.item));
+		addRaider(fullName(c), clean(c.name, 40), c);
+		lootLines.push(
+			`L;${fullName(c)};${Number(found?.id) || 0};${lootMarks[d.requestType] || ''};${Math.floor(Date.parse(d.date) / 1000) || 0};${clean(found?.name || d.item)};${clean(d.boss || found?.boss)}`,
+		);
+	}
 	const readable = now.toLocaleString('es-ES', {
 		timeZone: 'Europe/Madrid',
 		day: 'numeric',
@@ -141,12 +160,13 @@ export function buildAddonExport({
 		...raiders.values(),
 		...lines,
 		...handLines,
+		...lootLines,
 		...used.values(),
 	].join('\n');
 	return {
 		text,
 		wishes: lines.length,
-		raiders: raiders.size,
+		raiders: wishers,
 		items: used.size,
 		missing: [...missing],
 	};
