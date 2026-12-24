@@ -26,6 +26,26 @@ const sources = {
 	roster: 'Esta raid no tiene inscritos: aparece el roster entero con su personaje principal.',
 };
 
+// Raids whose roll call can be taken: the guild's official ones that are already over.
+// Voluntary and extraordinary groups, cancelled raids and the «Lista de Raiders» sign-up
+// (not a raid) are left out. Raids made by hand have no call-up: they count as official
+// and as over two hours after they start.
+export function rollCallRaids(raids, events, now = Date.now()) {
+	const callups = new Map();
+	for (const e of events) {
+		callups.set(e.id, e);
+		if (e.externalId) callups.set(e.externalId, e);
+	}
+	return raids.filter((r) => {
+		if (/lista de raiders/i.test(r.title)) return false;
+		const e = callups.get(r.id) || callups.get(r.external_id);
+		if (e ? e.category !== 'Oficial' || e.state === 'Cancelada' : r.source !== 'manual')
+			return false;
+		const end = Date.parse(e?.ends_at) || Date.parse(r.starts_at) + 2 * 3600000;
+		return end <= now;
+	});
+}
+
 export async function mountAttendanceSheet(target, raidId, { api, esc, toast }, onSaved) {
 	const url = `/api/raids/${encodeURIComponent(raidId)}`;
 	let sheet = await api(`${url}/attendance-sheet`);

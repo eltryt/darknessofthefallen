@@ -1,3 +1,5 @@
+import { rollCallRaids } from './attendance-sheet.js';
+
 // Panel navigation by area and its home: what is waiting for the officers, each with a
 // button that opens the right section. Only areas and sections the rank may use appear.
 export const panelAreas = [
@@ -125,21 +127,8 @@ export async function mountPanelHome(el, { api, esc, me, data }, open) {
 	if (raids && attendance) {
 		const withRecords = new Set(attendance.rows.map((r) => r.raid_id));
 		const now = Date.now();
-		// Only the guild's own raids need a roll call: voluntary groups (dungeons, LBRS/UBRS…)
-		// and bot raids with no callup behind them are left out; raids made by hand count.
-		const kinds = new Map();
-		for (const e of events?.events || []) {
-			kinds.set(e.id, e.category);
-			if (e.externalId) kinds.set(e.externalId, e.category);
-		}
-		const official = (r) =>
-			r.source === 'manual' || ['Oficial', 'Extraordinaria'].includes(kinds.get(r.external_id));
-		const missing = raids.filter(
-			(r) =>
-				Date.parse(r.starts_at) < now &&
-				Date.parse(r.starts_at) > now - 14 * DAY &&
-				official(r) &&
-				!withRecords.has(r.id),
+		const missing = rollCallRaids(raids, events?.events || [], now).filter(
+			(r) => Date.parse(r.starts_at) > now - 14 * DAY && !withRecords.has(r.id),
 		);
 		cards.push({
 			n: missing.length,

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDatabase } from '../src/db.mjs';
 import { attendanceSheet } from '../src/attendance-sheet.mjs';
+import { rollCallRaids } from '../public/attendance-sheet.js';
 
 const signup = (id, userId, name, roleName) => ({
 	id,
@@ -107,4 +108,49 @@ test('emptying a raid archives its marks instead of deleting them', async () => 
 	);
 	assert.ok(attendanceSheet(db, 'r1').rows.every((r) => r.status === null));
 	assert.throws(() => resetAttendance(db, 'nope', { id: 'm3' }), /no encontrada/);
+});
+
+test('the roll call only offers official raids that are over', () => {
+	const now = Date.parse('2026-12-24T12:00:00Z');
+	const past = '2026-12-22T22:00:00Z',
+		end = '2026-12-23T00:00:00Z';
+	const event = (id, category, extra = {}) => ({
+		id,
+		category,
+		state: 'Finalizada',
+		ends_at: end,
+		...extra,
+	});
+	const raid = (id, extra = {}) => ({
+		id,
+		title: id,
+		starts_at: past,
+		source: 'raid-helper',
+		...extra,
+	});
+	const events = [
+		event('oficial', 'Oficial'),
+		event('evento', 'Oficial', { externalId: 'ext' }),
+		event('en-curso', 'Oficial', { ends_at: '2026-12-24T12:30:00Z' }),
+		event('extra', 'Extraordinaria'),
+		event('mazmorra', 'Voluntaria'),
+		event('cancelada', 'Oficial', { state: 'Cancelada' }),
+		event('lista', 'Oficial'),
+	];
+	const raids = [
+		raid('oficial'),
+		raid('otra', { external_id: 'ext' }),
+		raid('en-curso', { starts_at: '2026-12-24T10:30:00Z' }),
+		raid('extra'),
+		raid('mazmorra'),
+		raid('cancelada'),
+		raid('lista', { title: 'Lista de Raiders' }),
+		raid('sin-convocatoria'),
+		raid('a-mano', { source: 'manual' }),
+		raid('a-mano-hoy', { source: 'manual', starts_at: '2026-12-24T11:00:00Z' }),
+	];
+	assert.deepEqual(
+		rollCallRaids(raids, events, now).map((r) => r.id),
+		['oficial', 'otra', 'a-mano'],
+	);
 });

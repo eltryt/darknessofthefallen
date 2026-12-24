@@ -3,7 +3,7 @@ import { loadItemNames, itemLink, loadTooltips } from './wowhead.js';
 import { wishLabel } from './wish-states.js';
 import { tutorialButton } from './tutorials.js';
 import { rosterCards, characterLink } from './roster-ui.js';
-import { mountAttendanceSheet } from './attendance-sheet.js';
+import { mountAttendanceSheet, rollCallRaids } from './attendance-sheet.js';
 import { mountWishlistAdmin } from './wishlist-rules-ui.js';
 import { mountWishlistBoard } from './wishlist-board.js';
 import { mountLootDistribution } from './loot-distribute.js';
@@ -229,7 +229,12 @@ export async function operationTab(tab, el, ctx) {
 		return true;
 	}
 	if (tab === 'attendance') {
-		const [raids, roster] = await Promise.all([api('/api/raids'), api('/api/roster')]);
+		const [raids, roster, { events }] = await Promise.all([
+			api('/api/raids'),
+			api('/api/roster'),
+			api('/api/events'),
+		]);
+		const rollCall = rollCallRaids(raids, events);
 		el.innerHTML = /* HTML */ `<h2>Asistencia</h2>
 			<p>
 				Un registro por miembro y raid. Las reservas y las tardanzas quedan diferenciadas. Para
@@ -240,15 +245,18 @@ export async function operationTab(tab, el, ctx) {
 			<section class="section att-pick">
 				<h3>Pasar lista</h3>
 				${
-					raids.length
+					rollCall.length
 						? /* HTML */ `<label
 									>Raid<select id="attendance-raid">
 										<option value="">Elige una raid…</option>
-										${raids.map((r) => option(r.id, r.title + ' · ' + dateLabel(r.starts_at))).join('')}
+										${rollCall.map((r) => option(r.id, r.title + ' · ' + dateLabel(r.starts_at))).join('')}
 									</select></label
 								>
 								<div id="attendance-sheet"></div>`
-						: empty('Todavía no hay raids', 'Crea la convocatoria y aparecerá aquí.')
+						: empty(
+								'Todavía no hay raids acabadas',
+								'Las raids oficiales aparecen aquí cuando terminan.',
+							)
 				}
 			</section>
 			<h3 class="att-history-title">Historial de asistencia</h3>
@@ -451,15 +459,10 @@ export async function operationTab(tab, el, ctx) {
 			const recorded = new Set(
 				(await api('/api/attendance').catch(() => ({ rows: [] }))).rows.map((r) => r.raid_id),
 			);
-			const due = raids
-				.filter(
-					(r) =>
-						Date.parse(r.starts_at) < Date.now() &&
-						Date.parse(r.starts_at) > Date.now() - 14 * 86400000 &&
-						!recorded.has(r.id),
-				)
+			const due = rollCall
+				.filter((r) => Date.parse(r.starts_at) > Date.now() - 14 * 86400000 && !recorded.has(r.id))
 				.sort((a, b) => Date.parse(b.starts_at) - Date.parse(a.starts_at))[0];
-			const pick = raids.find((r) => r.id === asked) || due;
+			const pick = rollCall.find((r) => r.id === asked) || due;
 			if (pick) {
 				raidSelect.value = pick.id;
 				raidSelect.dispatchEvent(new Event('change'));
