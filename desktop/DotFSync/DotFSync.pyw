@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, font as tkfont, simpledialog
 
+import actualizar
 import sync_core as core
 
 BG, PANEL, CARD, LINE = "#0c0e15", "#151821", "#11141c", "#303440"
@@ -23,6 +24,7 @@ CLASS_COLORS = {
 }
 WEB_PAGE = "https://darknessofthefallen.com/perfil#inventario"
 WATCH_EVERY_MS = 3000
+UPDATE_EVERY_MS = 6 * 60 * 60 * 1000  # si hay programa nuevo: al abrir y cada 6 horas
 WISHLIST_EVERY_MS = 15 * 60 * 1000  # la wishlist se baja al abrir, al enviar y cada 15 min
 
 
@@ -51,6 +53,9 @@ class App:
         self.last_error = ""
         self.seen = None
         self.stable = None
+        self.exe = actualizar.exe_path()
+        self.update: dict | None = None  # la versión nueva publicada
+        self.updating = False
 
         if not core.normalize_game_dir(self.cfg.get("carpeta", "")):
             found = core.find_game_dir()
@@ -76,6 +81,9 @@ class App:
         root.after(WATCH_EVERY_MS, self.watch)
         root.after(200, self.pump)
         root.after(1500, self.wishlist_loop)
+        if self.exe:
+            root.after(3000, self.clean_old)
+            root.after(2500, self.update_loop)
 
     # --- interfaz -----------------------------------------------------------------------
     def label(self, parent, text, **kw):
@@ -90,14 +98,27 @@ class App:
         body = self.body = tk.Frame(self.root, bg=BG, padx=22, pady=18)
         body.pack(fill="both", expand=True)
 
-        head = tk.Frame(body, bg=BG)
+        head = self.head = tk.Frame(body, bg=BG)
         head.pack(fill="x")
         left = tk.Frame(head, bg=BG)
         left.pack(side="left", fill="x", expand=True)
-        self.label(left, "DotFSync", font=self.f_title).pack(fill="x")
+        name = tk.Frame(left, bg=BG)
+        name.pack(fill="x")
+        self.label(name, "DotFSync", font=self.f_title).pack(side="left")
+        self.label(name, core.APP_VERSION, fg=MUTED, font=self.f_small).pack(side="left", padx=(8, 0), pady=(8, 0))
         self.label(left, "Tus personajes de WoW Forever en darknessofthefallen.com", fg=MUTED).pack(fill="x")
         self.chip = tk.Label(head, text="", font=self.f_bold, padx=12, pady=4)
         self.chip.pack(side="right")
+
+        self.update_bar = tk.Frame(body, bg="#241f17", padx=12, pady=8, highlightthickness=1,
+                                   highlightbackground=GOLD)
+        self.update_note = self.label(self.update_bar, "", wraplength=380)
+        self.update_note.pack(side="left", fill="x", expand=True)
+        self.update_button = tk.Button(
+            self.update_bar, text="Actualizar", command=self.install_update, bg=GOLD, fg=GOLD_INK,
+            activebackground="#dcb874", activeforeground=GOLD_INK, relief="flat", font=self.f_bold,
+            cursor="hand2", padx=14, pady=4)
+        self.update_button.pack(side="right", padx=(10, 0))
 
         self.section("Carpeta del juego")
         row = tk.Frame(body, bg=BG)
@@ -298,6 +319,74 @@ class App:
         self.fetch_wishlist()
         self.send()
 
+    # --- actualización del programa -------------------------------------------------------
+    def clean_old(self, tries=10):
+        if not actualizar.clean(self.exe) and tries:
+            self.root.after(3000, lambda: self.clean_old(tries - 1))
+
+    def update_loop(self):
+        if not self.update:
+            threading.Thread(
+                target=lambda: self.events.put(("version", actualizar.check(core.APP_VERSION))), daemon=True).start()
+        self.root.after(UPDATE_EVERY_MS, self.update_loop)
+
+    def show_update(self, text, button="Actualizar", enabled=True):
+        self.update_note.configure(text=text)
+        self.update_button.configure(text=button, state="normal" if enabled else "disabled")
+        if not self.update_bar.winfo_manager():
+            self.update_bar.pack(fill="x", pady=(14, 0), after=self.head)
+
+    def install_update(self):
+        if self.updating or not self.update:
+            return
+        self.updating = True
+        info, exe = self.update, self.exe
+        self.update_note.configure(fg=INK)
+        self.show_update(f"Bajando la {info['version']}…", "0 %", enabled=False)
+
+        def work():
+            try:
+                # Si entretanto salió otra, la última
+                self.update = actualizar.check(core.APP_VERSION) or info
+                new = actualizar.download(
+                    self.update, exe, core.APP_VERSION, lambda done: self.events.put(("bajando", done)))
+                self.events.put(("bajada", new))
+            except Exception as e:  # noqa: BLE001 - se enseña en la ventana
+                self.events.put(("no actualizado", e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def finish_update(self, new):
+        if self.busy:  # que acabe el envío antes de cerrar
+            self.root.after(500, lambda: self.finish_update(new))
+            return
+        try:
+            actualizar.swap(new, self.exe)
+        except actualizar.UpdateError as e:
+            self.events.put(("no actualizado", e))
+            return
+        try:
+            actualizar.relaunch(self.exe)
+        except OSError:
+            self.show_update("Actualizado. Cierra el programa y vuelve a abrirlo.", "Hecho", enabled=False)
+            return
+        self.root.destroy()
+
+    def on_update(self, kind, data):
+        if kind == "version":
+            if data and not self.updating:
+                self.update = data
+                self.show_update(f"Hay una versión nueva de DotFSync: la {data['version']}.")
+        elif kind == "bajando":
+            self.update_button.configure(text=f"{min(100, data * 100 // self.update['bytes'])} %")
+        elif kind == "bajada":
+            self.show_update("Cambiando el programa: se vuelve a abrir solo.", "100 %", enabled=False)
+            self.root.after(100, lambda: self.finish_update(data))
+        else:
+            self.updating = False
+            self.update_note.configure(fg=ERR)
+            self.show_update(str(data), "Reintentar")
+
     # --- botín del RCLootCouncil ----------------------------------------------------------
     def loot_text(self):
         """Solo lo ve quien puede subir el botín: a los demás la web no se lo pide."""
@@ -369,6 +458,9 @@ class App:
         try:
             while True:
                 kind, data = self.events.get_nowait()
+                if kind in ("version", "bajando", "bajada", "no actualizado"):
+                    self.on_update(kind, data)
+                    continue
                 if kind == "wishlist":
                     self.state["wishlist_estado"] = data["estado"]
                     if data["estado"] == "ok":

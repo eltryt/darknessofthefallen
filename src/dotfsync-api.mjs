@@ -341,6 +341,7 @@ export async function dotfsyncTokenApi({
 	if (awards) {
 		const result = importAwards(db, who.user?.id ?? 'shared-key', cleanAwards(payload), {
 			automatic: true,
+			catalog: await readCatalog().catch(() => ({ raids: [] })),
 		});
 		send(200, { ok: true, ...result }, noStore);
 		return true;

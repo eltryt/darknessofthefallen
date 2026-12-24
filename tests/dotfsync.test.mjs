@@ -4,7 +4,8 @@ import { createServer } from 'node:http';
 import { openDatabase } from '../src/db.mjs';
 import { createApp } from '../src/app.mjs';
 import { issueSession } from '../src/auth.mjs';
-import { cleanUpload } from '../src/dotfsync-api.mjs';
+import { cleanAwards, cleanUpload } from '../src/dotfsync-api.mjs';
+import { importAwards } from '../src/loot-rules.mjs';
 import { applyMarks, cleanMarks } from '../src/wish-marks.mjs';
 import { buildLua, OUTPUT } from '../scripts/build-dotfsync-loot.mjs';
 import { readFileSync } from 'node:fs';
@@ -694,6 +695,76 @@ test('the RCLootCouncil history uploads by itself, once, and only for loot ranks
 	} finally {
 		server.close();
 	}
+});
+
+test('an award in another game language lands on the catalogue item and its wishlist, once', () => {
+	const db = openDatabase(':memory:');
+	db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('ana', 'ana', 'member', '2026-10-01');
+	db.prepare(
+		'INSERT INTO characters(id,user_id,name,surname,class,role,created_at) VALUES(?,?,?,?,?,?,?)',
+	).run('c-ana', 'ana', 'Ana', 'Luz', 'Brujo', 'DPS distancia', '2026-10-01');
+	for (const item of ["Nordrassil's Ward", 'Beastbreaker'])
+		db.prepare('INSERT INTO wishlists(id,user_id,data) VALUES(?,?,?)').run(
+			item,
+			'ana',
+			JSON.stringify({ characterId: 'c-ana', item, status: 'BiS' }),
+		);
+	const catalog = {
+		raids: [
+			{
+				bosses: [
+					{
+						items: [
+							{ id: 279518, name: "Nordrassil's Ward" },
+							{ id: 278222, name: 'Beastbreaker' },
+						],
+					},
+				],
+			},
+		],
+	};
+	const entrega = (id, objeto, idObjeto, respuesta = 'Bis') => ({
+		id,
+		jugador: 'Ana Luz-PvP',
+		objeto,
+		idObjeto,
+		respuesta,
+	});
+	const send = (...entregas) =>
+		importAwards(db, 'ana', cleanAwards({ entregas }), { automatic: true, catalog });
+	const obtained = () =>
+		db
+			.prepare('SELECT data FROM wishlists ORDER BY id')
+			.all()
+			.map((r) => !!JSON.parse(r.data).obtained);
+	const items = () =>
+		db
+			.prepare('SELECT data FROM loot ORDER BY rowid')
+			.all()
+			.map((r) => JSON.parse(r.data).item);
+	// The program before 1.7.0 sent no id: the name stays as it came and nothing is marked.
+	assert.equal(send(entrega('1797546434-1', 'Resguardo de Nordrassil')).marked, 0);
+	assert.deepEqual([items(), obtained()], [['Resguardo de Nordrassil'], [false, false]]);
+	// With the id, the stored award is put right and marked; a new one, from the start.
+	const both = [
+		entrega('1797546434-1', 'Resguardo de Nordrassil', 279518),
+		entrega('1797546500-2', 'Rompebestias', 278222),
+	];
+	const second = send(...both);
+	assert.deepEqual([second.imported, second.repeated, second.marked], [1, 1, 2]);
+	assert.deepEqual(
+		[items(), obtained()],
+		[
+			["Nordrassil's Ward", 'Beastbreaker'],
+			[true, true],
+		],
+	);
+	// Only once: what an officer unmarks later stays unmarked.
+	db.prepare("UPDATE wishlists SET data=json_set(data,'$.obtained',json('false'))").run();
+	assert.equal(send(...both).marked, 0);
+	assert.deepEqual(obtained(), [false, false]);
+	// What was passed on marks nothing.
+	assert.equal(send(entrega('1797546600-3', 'Rompebestias', 278222, 'Pass')).marked, 0);
 });
 
 test('the addon never calls the old game functions that some clients do not have', () => {

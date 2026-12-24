@@ -1,0 +1,61 @@
+# Genera DotFSync.exe y lo publica en Releases cuando cambia APP_VERSION (desktop/DotFSync/sync_core.py).
+# Los programas ya instalados miran releases/latest/download/version.json y ofrecen «Actualizar».
+# El .exe se hace aquí, desde el código del repo: no lleva claves ni datos de nadie.
+name: Publish the DotFSync program
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/DotFSync/**', '.github/workflows/programa.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: programa-dotfsync
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop/DotFSync
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tests
+        run: python -m unittest discover -s tests
+      - name: Read the version
+        id: version
+        run: |
+          version=$(python -c "import sync_core; print(sync_core.APP_VERSION)" | tr -d '\r')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "programa-v$version" >/dev/null 2>&1; then
+            echo "La versión $version ya está publicada: sube APP_VERSION para publicar otra."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build
+        if: steps.version.outputs.skip != 'true'
+        run: |
+          python -m pip install --quiet pyinstaller==6.22.3
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name DotFSync DotFSync.pyw
+      - name: Publish
+        if: steps.version.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, pathlib
+          exe = pathlib.Path("dist/DotFSync.exe").read_bytes()
+          pathlib.Path("dist/version.json").write_text(json.dumps({
+              "version": os.environ["VERSION"], "sha256": hashlib.sha256(exe).hexdigest(), "bytes": len(exe),
+          }))
+          PY
+          cat dist/version.json
+          gh release create "programa-v$VERSION" dist/DotFSync.exe dist/version.json --latest \
+            --target "$GITHUB_SHA" --title "Programa DotFSync $VERSION" \
+            --notes "Guarda DotFSync.exe en la carpeta donde ya lo tienes (junto a config.json) y ábrelo. Desde la 1.8.0 se actualiza solo."

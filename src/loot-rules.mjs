@@ -395,7 +395,18 @@ export function excuseAttendance(db, user, id, v) {
 // web is skipped, by its RC id or because an officer registered it by hand. With `automatic`
 // (DotFSync sends the whole history every time) what an officer deleted stays deleted, only new
 // awards touch the wishlists, and the full name must match: the history can hold other groups.
-export function importAwards(db, actorId, lines, { automatic = false } = {}) {
+// The name of an item comes in the game language of whoever hands out, and the web (wishlists,
+// icons, links) knows items by the name in the catalogue: the item's id gives it.
+export function importAwards(
+	db,
+	actorId,
+	lines,
+	{ automatic = false, catalog = { raids: [] } } = {},
+) {
+	const catalogNames = new Map();
+	for (const raid of catalog.raids || [])
+		for (const boss of raid.bosses || [])
+			for (const item of boss.items || []) catalogNames.set(Number(item.id), item.name);
 	const characters = db
 		.prepare('SELECT id,user_id,name,surname FROM characters WHERE archived_at IS NULL')
 		.all();
@@ -421,8 +432,8 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 			if (rcId) known.add(rcId);
 		}
 	// The item's id, the votes of the winner, and what the others asked for. Never who voted for whom.
-	const extraData = (line) => ({
-		...(line.itemId > 0 ? { itemId: line.itemId } : {}),
+	const extraData = (line, itemId) => ({
+		...(itemId > 0 ? { itemId } : {}),
 		...(/^\d{1,2}$/.test(line.votes ?? '') ? { rcVotes: Number(line.votes) } : {}),
 		...(line.answers?.length
 			? {
@@ -439,7 +450,9 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 	const result = { imported: 0, repeated: 0, skipped: 0, marked: 0, unknown: [] };
 	transaction(db, () => {
 		for (const line of lines) {
-			const item = (line.item.match(/\[([^\]]+)\]/) || [])[1] || line.item;
+			const written = (line.item.match(/\[([^\]]+)\]/) || [])[1] || line.item;
+			const itemId = Number(line.itemId || line.itemID) || 0;
+			const item = catalogNames.get(itemId) || written;
 			if (!line.player || !item || /^true$/i.test(line.isAwardReason)) {
 				result.skipped++;
 				continue;
@@ -450,16 +463,21 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 				continue;
 			}
 			const markIt = () => (result.marked += markWishObtained(db, actorId, character.id, item));
-			const rcId = line.id || `${line.player}|${line.date}|${line.time}|${item}`;
+			const rcId = line.id || `${line.player}|${line.date}|${line.time}|${written}`;
 			if (known.has(rcId)) {
-				if (!automatic) markIt();
 				// An award uploaded before votes or ids were kept gets them now; nothing stored changes.
 				const old = stored.get(rcId),
-					extra = Object.entries(extraData(line)).filter(([key]) => old && !(key in old.data));
-				if (extra.length) {
-					Object.assign(old.data, Object.fromEntries(extra));
+					extra = Object.entries(extraData(line, itemId)).filter(
+						([key]) => old && !(key in old.data),
+					);
+				// Stored in another language: its item was never marked in the wishlist, so now it is.
+				const translated =
+					old && catalogNames.has(itemId) && norm(old.data.item) !== norm(item) ? { item } : null;
+				if (extra.length || translated) {
+					Object.assign(old.data, Object.fromEntries(extra), translated);
 					db.prepare('UPDATE loot SET data=? WHERE id=?').run(JSON.stringify(old.data), old.id);
 				}
+				if (!automatic || (translated && countsAsLoot(old.data))) markIt();
 				result.repeated++;
 				continue;
 			}
@@ -471,7 +489,7 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 			const twin = byHand.findIndex(
 				(d) =>
 					d.recipientCharacterId === character.id &&
-					norm(d.item) === norm(item) &&
+					[norm(item), norm(written)].includes(norm(d.item)) &&
 					Math.abs(Date.parse(d.date) - Date.parse(date)) < 12 * 3600e3,
 			);
 			if (twin >= 0) {
@@ -501,7 +519,7 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 				candidates: [{ id: character.id, name: recipientName }],
 				council: [],
 				status: 'Asignado',
-				...extraData(line),
+				...extraData(line, itemId),
 			};
 			const id = randomUUID();
 			db.prepare('INSERT INTO loot(id,data,created_at) VALUES(?,?,?)').run(
@@ -528,6 +546,7 @@ export async function lootRulesApi({
 	requirePermission,
 	env = {},
 	transport = fetch,
+	readCatalog = async () => ({ raids: [] }),
 }) {
 	const log = (action, target, before, after) =>
 		audit(db, user.id, action, target, { before, after });
@@ -541,7 +560,9 @@ export async function lootRulesApi({
 		if (typeof v.text !== 'string' || v.text.length > 2_000_000)
 			throw new HttpError(400, 'Pega el texto exportado del RCLootCouncil.');
 		const lines = parseRcExport(v.text);
-		const result = importAwards(db, user.id, lines);
+		const result = importAwards(db, user.id, lines, {
+			catalog: await readCatalog().catch(() => ({ raids: [] })),
+		});
 		send(200, result);
 		return true;
 	}

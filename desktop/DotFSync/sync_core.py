@@ -18,7 +18,7 @@ from pathlib import Path
 
 from lua_reader import LuaError, loads_start, parse_saved_variables
 
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.8.0"  # al subirla, GitHub publica el programa nuevo
 DEFAULT_URL = "https://darknessofthefallen.com/api/dotfsync"
 SV_NAME = "DotFSync.lua"
 RC_NAME = "RCLootCouncil.lua"

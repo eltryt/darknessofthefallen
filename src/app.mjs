@@ -460,6 +460,8 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 				});
 				return res.end(method === 'HEAD' ? '' : content);
 			}
+			const readCatalog = async () =>
+				JSON.parse(Buffer.from(await readAsset('catalog/raids.json')).toString('utf8'));
 			// Token-authenticated, so it runs before cookie sessions and the browser-origin check.
 			if (await backupApi({ db, req, path, method, env, send, throttle })) return;
 			if (await raidsFeedApi({ db, req, path, method, env, send, throttle })) return;
@@ -473,8 +475,7 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 					send,
 					throttle,
 					readBody: (max) => largeBody(req, max),
-					readCatalog: async () =>
-						JSON.parse(Buffer.from(await readAsset('catalog/raids.json')).toString('utf8')),
+					readCatalog,
 				})
 			)
 				return;
@@ -669,6 +670,7 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 					requirePermission,
 					env,
 					transport: discordFetch,
+					readCatalog,
 				})
 			)
 				return;
