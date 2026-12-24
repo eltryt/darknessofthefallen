@@ -61,12 +61,15 @@ export function buildAddonExport({
 	relay = false,
 	now = new Date(),
 }) {
-	const items = new Map();
+	const items = new Map(),
+		itemsById = new Map();
 	for (const raid of catalog.raids || [])
 		for (const boss of raid.bosses || [])
 			for (const item of boss.items || [])
-				if (!items.has(itemKey(item.name)))
+				if (!items.has(itemKey(item.name))) {
 					items.set(itemKey(item.name), { ...item, boss: boss.name });
+					itemsById.set(Number(item.id), items.get(itemKey(item.name)));
+				}
 	const chars = new Map(roster.map((c) => [c.id, c]));
 	const month = now.toISOString().slice(0, 7);
 	const monthly = new Map(
@@ -142,10 +145,10 @@ export function buildAddonExport({
 	)) {
 		const c = chars.get(d?.recipientCharacterId);
 		if (!c || !countsAsLoot(d)) continue;
-		const found = items.get(itemKey(d.item));
+		const found = items.get(itemKey(d.item)) || itemsById.get(Number(d.itemId));
 		addRaider(fullName(c), clean(c.name, 40), c);
 		lootLines.push(
-			`L;${fullName(c)};${Number(found?.id) || 0};${lootMarks[d.requestType] || ''};${Math.floor(Date.parse(d.date) / 1000) || 0};${clean(found?.name || d.item)};${clean(d.boss || found?.boss)}`,
+			`L;${fullName(c)};${Number(found?.id || d.itemId) || 0};${lootMarks[d.requestType] || ''};${Math.floor(Date.parse(d.date) / 1000) || 0};${clean(found?.name || d.item)};${clean(d.boss || found?.boss)}`,
 		);
 	}
 	const readable = now.toLocaleString('es-ES', {

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import sys
 import time
 import urllib.error
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from lua_reader import LuaError, loads_start, parse_saved_variables
 
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.7.0"
 DEFAULT_URL = "https://darknessofthefallen.com/api/dotfsync"
 SV_NAME = "DotFSync.lua"
 RC_NAME = "RCLootCouncil.lua"
@@ -251,9 +252,11 @@ def read_awards(path: Path) -> list[dict]:
                 name = link[link.find("[") + 1:link.rfind("]")] if "[" in link and "]" in link else ""
                 if not name:
                     continue
+                item_id = re.search(r"Hitem:(\d+)", link)  # el nombre va en el idioma de quien reparte
                 found.append(e)
                 out.append({
                     "id": str(e["id"]), "jugador": str(player), "objeto": name,
+                    "idObjeto": int(item_id[1]) if item_id else None,
                     "respuesta": str(e.get("response") or ""), "banda": str(e.get("instance") or ""),
                     "jefe": str(e.get("boss") or ""), "nota": str(e.get("note") or ""),
                     "reparte": str(e.get("owner") or ""), "motivo": e.get("isAwardReason") is True,

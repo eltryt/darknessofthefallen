@@ -146,6 +146,8 @@ export function cleanAwards(payload) {
 			id: e.id,
 			player: text(e.jugador, 60),
 			item: text(e.objeto, 120),
+			// The name comes in the language of whoever hands out; the id doesn't (program 1.7.0).
+			itemId: int(e.idObjeto, 1, 10_000_000) ?? 0,
 			response: text(e.respuesta, 80),
 			instance: text(e.banda, 80),
 			boss: text(e.jefe, 80),

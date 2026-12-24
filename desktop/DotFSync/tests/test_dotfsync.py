@@ -286,7 +286,7 @@ RCLootCouncilLootDB = {
         awards = _Handler.calls[-1][1]["entregas"]
         self.assertEqual([a["motivo"] for a in awards], [True, False])
         self.assertEqual(awards[1], {
-            "id": "1797546434-3", "jugador": "Mishuko Uchiha", "objeto": "Máscara", "respuesta": "Bis",
+            "id": "1797546434-3", "jugador": "Mishuko Uchiha", "objeto": "Máscara", "idObjeto": 279031, "respuesta": "Bis",
             "banda": "Onyxia's Lair-40 Player", "jefe": "Onyxia", "nota": "Es mi bis",
             "reparte": "Tryt Urador", "motivo": False, "votos": 2,
             "respuestas": [

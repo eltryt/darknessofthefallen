@@ -131,6 +131,8 @@ test('addon export: what each character received, newest first, without voids or
 			}),
 			got('phantomspeaker mask', '2026-12-16T22:00:00.000Z', { requestType: 'BiS' }),
 			got('Anillo', '2026-12-10T22:00:00.000Z', { requestType: '' }),
+			got('Máscara', '2026-12-09T22:00:00.000Z', { itemId: 278450, boss: 'Jefe' }),
+			got('Mochila', '2026-12-08T22:00:00.000Z', { itemId: 55 }),
 			got('Capa', '2026-12-16T22:00:00.000Z', { status: 'Anulado' }),
 			got('Botas', '2026-12-16T22:00:00.000Z', { rcResponse: 'Autopass' }),
 			got('Casco', '2026-12-16T22:00:00.000Z', { recipientCharacterId: 'archivado' }),
@@ -141,10 +143,12 @@ test('addon export: what each character received, newest first, without voids or
 		[
 			'L;Nyssa Lunargenta;278450;B;1797458400;Phantomspeaker Mask;Kathris the Haunted',
 			'L;Nyssa Lunargenta;0;;1796940000;Anillo;',
+			'L;Nyssa Lunargenta;278450;;1796853600;Phantomspeaker Mask;Jefe',
+			'L;Nyssa Lunargenta;55;;1796767200;Mochila;',
 			'L;Nyssa Lunargenta;0;O;1796076000;Objeto viejo;Ragnaros',
 		],
 	);
 	// She has no wishlist, but the table needs her; the count of raiders is still of wishlists.
-	assert.match(text, /\nR;Nyssa;MAGE;;3;Nyssa Lunargenta\n/);
+	assert.match(text, /\nR;Nyssa;MAGE;;5;Nyssa Lunargenta\n/);
 	assert.equal(raiders, 1);
 });

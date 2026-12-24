@@ -653,6 +653,7 @@ test('the RCLootCouncil history uploads by itself, once, and only for loot ranks
 				: {
 						...e,
 						votos: 2,
+						idObjeto: 19364,
 						respuestas: [
 							{ jugador: 'Aka Bigboss-PvP', respuesta: 'Major upgrade', votos: 1, nota: 'x' },
 							{ jugador: 'Pop Khaos', respuesta: 'Tirada', votos: 'no' },
@@ -662,6 +663,7 @@ test('the RCLootCouncil history uploads by itself, once, and only for loot ranks
 		);
 		assert.deepEqual((await send(keys.adrios, voted)).body.repeated, 3);
 		assert.equal(stored().rcVotes, 2);
+		assert.equal(stored().itemId, 19364);
 		assert.deepEqual(stored().rcAnswers, [
 			{
 				name: 'Aka Bigboss',

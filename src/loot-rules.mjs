@@ -420,8 +420,9 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 			const rcId = JSON.parse(row.changes)?.before?.rcId;
 			if (rcId) known.add(rcId);
 		}
-	// Votes of the winner, and what the others asked for. Never who voted for whom.
-	const voteData = (line) => ({
+	// The item's id, the votes of the winner, and what the others asked for. Never who voted for whom.
+	const extraData = (line) => ({
+		...(line.itemId > 0 ? { itemId: line.itemId } : {}),
 		...(/^\d{1,2}$/.test(line.votes ?? '') ? { rcVotes: Number(line.votes) } : {}),
 		...(line.answers?.length
 			? {
@@ -452,9 +453,9 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 			const rcId = line.id || `${line.player}|${line.date}|${line.time}|${item}`;
 			if (known.has(rcId)) {
 				if (!automatic) markIt();
-				// An award uploaded before votes were kept gets them now; nothing stored changes.
+				// An award uploaded before votes or ids were kept gets them now; nothing stored changes.
 				const old = stored.get(rcId),
-					extra = Object.entries(voteData(line)).filter(([key]) => old && !(key in old.data));
+					extra = Object.entries(extraData(line)).filter(([key]) => old && !(key in old.data));
 				if (extra.length) {
 					Object.assign(old.data, Object.fromEntries(extra));
 					db.prepare('UPDATE loot SET data=? WHERE id=?').run(JSON.stringify(old.data), old.id);
@@ -500,7 +501,7 @@ export function importAwards(db, actorId, lines, { automatic = false } = {}) {
 				candidates: [{ id: character.id, name: recipientName }],
 				council: [],
 				status: 'Asignado',
-				...voteData(line),
+				...extraData(line),
 			};
 			const id = randomUUID();
 			db.prepare('INSERT INTO loot(id,data,created_at) VALUES(?,?,?)').run(
