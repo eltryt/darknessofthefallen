@@ -48,6 +48,8 @@ function ns.Poner(clave, si)
 end
 
 function ns.Escala() return DotFSyncOpciones.escala or 1 end
+-- La que cabe: en pantallas bajas, al 120 % la ventana se saldría por arriba
+function ns.EscalaQueCabe() return math.min(ns.Escala(), (UIParent:GetHeight() or 768) / 656) end
 
 -- La 1.2 tenía un solo interruptor (/dotf auto) para todo lo que se abre solo.
 function ns.PrepararAjustes()
@@ -66,7 +68,7 @@ local IZQUIERDA = {
 	{ titulo = "Recomendaciones de Wowhead" },
 	{ "wowhead", "Enseñar qué objetos son BiS según Wowhead", "Solo es una recomendación: nunca marca nada por ti." },
 	{ specs = true },
-	{ "wowheadOtros", "Verlo también de los demás", "Para los oficiales: en Por objeto y en Por jugador." },
+	{ "wowheadOtros", "Verlo también de los demás", "Para los oficiales: en Botín y en Jugadores." },
 	{ titulo = "Abrir la ventana sola" },
 	{ "abrirJefe", "Al matar a un jefe", "Con todo su botín y quién lo pide." },
 	{ "raid_barrow", "En Barrow Deeps", nil, "abrirJefe" },
@@ -161,7 +163,7 @@ function ns.CrearAjustes(f)
 			DotFSyncOpciones.escala = escala
 			-- La posición guardada se mide a la escala anterior: la ventana vuelve al centro
 			DotFSyncOpciones.pos = nil
-			f:SetScale(escala)
+			f:SetScale(ns.EscalaQueCabe())
 			f:ClearAllPoints()
 			f:SetPoint("CENTER")
 			ns.Pintar()

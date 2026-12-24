@@ -1,5 +1,5 @@
 -- DotFSync · el aspecto de la ventana: letra y controles propios, con los colores del logo (carbón, plata y carmesí).
--- La maqueta está en design/dotfsync/maqueta.html. Todo son rectángulos, líneas y texto.
+-- La maqueta de la 1.8 (antes de las tres columnas de «Botín») está en design/dotfsync/maqueta.html. Todo son rectángulos, líneas y texto.
 local _, ns = ...
 
 local E = {}
@@ -87,10 +87,9 @@ function E.Boton(padre, texto, ancho, alto, tipo)
 	local fondo = E.Fondo(b, tipo and "rojo" or "alto")
 	local marco = E.Marco(b, tipo and "rojo" or "linea")
 	Luz(b)
-	-- Sin ancho fijo y sin cambiar de letra al elegirlo: así el juego llegó a dejarlo en blanco
+	-- Un solo punto de anclaje, como las pestañas: sujeto por los dos lados, el juego llegó a dejarlo en blanco
 	b.letra = E.Texto(b, 12, tipo and "blanco" or "texto", false, nil, "CENTER")
-	b.letra:SetPoint("LEFT", 3, 0)
-	b.letra:SetPoint("RIGHT", -3, 0)
+	b.letra:SetPoint("CENTER")
 	b.letra:SetText(texto)
 	b.raya = b:CreateTexture(nil, "ARTWORK") -- debajo del elegido; b.color la cambia
 	b.raya:SetPoint("BOTTOMLEFT", 1, 1)
@@ -207,7 +206,7 @@ function E.Buscador(padre, ancho, pista, alCambiar)
 end
 
 -- ---------------------------------------------------------------------------------------
--- Lista con una barra fina; las filas se crean al necesitarlas
+-- Lista con una barra fina; las filas se crean al necesitarlas y se piden en orden, de la 1 en adelante
 -- ---------------------------------------------------------------------------------------
 function E.Lista(padre, alto, crearFila)
 	local sf = CreateFrame("ScrollFrame", nil, padre)
@@ -222,7 +221,7 @@ function E.Lista(padre, alto, crearFila)
 	pinta:SetPoint("BOTTOMRIGHT")
 	pinta:SetWidth(6)
 	pinta:SetColorTexture(unpack(C.borde))
-	local l = { sf = sf, cont = cont, filas = {} }
+	local l = { sf = sf, cont = cont, filas = {}, margen = 12 } -- margen: el hueco de la barra
 	local function Tope() return math.max(0, cont:GetHeight() - sf:GetHeight()) end
 	local function Colocar()
 		local h, tope = sf:GetHeight(), Tope()
@@ -238,7 +237,7 @@ function E.Lista(padre, alto, crearFila)
 		Colocar()
 	end
 	sf:SetScript("OnSizeChanged", function(_, w)
-		cont:SetWidth(w - 12)
+		cont:SetWidth(w - l.margen)
 		l:Ir(sf:GetVerticalScroll())
 	end)
 	sf:EnableMouseWheel(true)
@@ -254,22 +253,37 @@ function E.Lista(padre, alto, crearFila)
 	end)
 	barra:SetScript("OnMouseUp", function(self) self:SetScript("OnUpdate", nil) end)
 	barra:SetScript("OnHide", function(self) self:SetScript("OnUpdate", nil) end)
-	function l:Fila(i)
+	-- h: el alto, si no es el de la lista
+	function l:Fila(i, h)
 		local f = self.filas[i]
 		if not f then
 			f = crearFila(cont)
-			f:SetPoint("TOPLEFT", 0, -(i - 1) * alto)
-			f:SetPoint("TOPRIGHT", 0, -(i - 1) * alto)
-			f:SetHeight(alto - 2)
 			self.filas[i] = f
 		end
+		local antes = self.filas[i - 1]
+		f.y = antes and antes.y + antes.alto or 0
+		f:ClearAllPoints()
+		f:SetPoint("TOPLEFT", 0, -f.y)
+		f:SetPoint("TOPRIGHT", 0, -f.y)
+		self:Alto(i, h or alto)
 		f:Show()
 		return f
 	end
+	-- Cambia el alto de la última fila pedida (una nota de varias líneas)
+	function l:Alto(i, h)
+		self.filas[i].alto = h
+		self.filas[i]:SetHeight(h - 2)
+	end
 	function l:Fin(n)
 		for i = n + 1, #self.filas do self.filas[i]:Hide() end
-		cont:SetHeight(math.max(10, n * alto))
+		local ultima = self.filas[n]
+		cont:SetHeight(math.max(10, ultima and ultima.y + ultima.alto or 0))
 		self:Ir(sf:GetVerticalScroll())
+	end
+	-- La lista baja lo justo para que se vea esa fila
+	function l:Ver(i)
+		local f = self.filas[i]
+		if f.y + f.alto > sf:GetVerticalScroll() + sf:GetHeight() then self:Ir(f.y + f.alto - sf:GetHeight()) end
 	end
 	return l
 end
