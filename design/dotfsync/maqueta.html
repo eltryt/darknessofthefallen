@@ -1,94 +1,85 @@
 <!doctype html>
-<html lang="es"><meta charset="utf-8"><title>DotFSync · maqueta de la ventana</title>
+<html lang="es"><meta charset="utf-8"><title>DotFSync · maqueta de la ventana (1.8)</title>
 <style>
 @font-face{font-family:Fira;src:url(../../addons/DotFSync/Media/Fuentes/FiraSans-Regular.ttf)}
 @font-face{font-family:Fira;font-weight:600;src:url(../../addons/DotFSync/Media/Fuentes/FiraSans-SemiBold.ttf)}
-/* Solo lo que el juego sabe dibujar: rectángulos, líneas de 1 px, texturas y texto. */
-:root{--fondo:#0c0e15;--panel:#141722;--alto:#1e2230;--linea:#303644;--oro:#d8b982;--texto:#e9e6df;--suave:#a9afbd;
---bis:#ffb54a;--mayor:#b9a8ff;--menor:#7fc4ff;--bien:#8fe0a4;--mal:#ff9a9a;--epico:#c77dff}
-*{box-sizing:border-box;margin:0}body{background:#39423a;padding:24px;font:13px/1.3 Fira;color:var(--texto)}
-button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
-.v{position:relative;width:980px;height:620px;background:var(--fondo);border:1px solid #000;box-shadow:inset 0 0 0 1px var(--linea);margin-bottom:28px;overflow:hidden}
-.v>*{position:absolute}
-.cab{left:1px;right:1px;top:1px;height:52px;background:var(--panel)}
-.cab img{position:absolute;left:12px;top:8px;width:36px}.cab b{position:absolute;left:58px;top:9px;font-size:16px;color:var(--oro)}
-.cab span{position:absolute;left:58px;top:30px;font-size:12px;color:var(--suave)}.cab .est{left:auto;right:52px;top:19px}
-.cab .est i{display:inline-block;width:7px;height:7px;background:var(--bien);margin-right:7px}
-.cab .x{position:absolute;right:10px;top:12px;width:28px;height:28px;text-align:center;font-size:20px;line-height:26px;color:var(--suave)}
-.tabs{left:1px;right:1px;top:53px;height:38px;border-bottom:1px solid var(--linea);display:flex;padding-left:12px;background:var(--panel)}
-.tabs button{padding:0 14px;color:var(--suave);font-size:14px;border-bottom:2px solid transparent;height:38px}
-.tabs .on{color:var(--texto);font-weight:600;border-color:var(--oro)}
-.izq{left:12px;top:104px;width:280px;bottom:12px}
-.seg{display:flex;height:30px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--linea)}
-.seg button{flex:1;text-align:center;color:var(--suave);font-size:12.5px;border-right:1px solid var(--linea)}
-.seg button:last-child{border:0}.seg .on{background:var(--alto);color:var(--oro);font-weight:600;box-shadow:inset 0 0 0 1px var(--oro)}
-.busca{margin-top:8px;height:30px;background:#080a10;box-shadow:inset 0 0 0 1px var(--linea);padding:7px 10px;color:var(--suave)}
-.fila{display:block;position:relative;width:100%;height:46px;margin-bottom:2px}
-.fila img{position:absolute;left:8px;top:5px;width:36px;height:36px}.fila b{position:absolute;left:54px;top:6px;font-weight:600;font-size:14px;white-space:nowrap}
-.fila small{position:absolute;left:54px;top:25px;font-size:12px;color:var(--suave);white-space:nowrap}.fila em{position:absolute;right:8px;top:13px;font-style:normal;font-size:12px;color:var(--oro)}
-.fila.on{background:var(--alto)}.fila.on:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--oro)}
-.lista{margin-top:10px;height:424px;overflow:hidden}
-.der{left:308px;right:12px;top:104px;bottom:12px}
-.der>*{position:absolute}.tit img{width:52px;height:52px;box-shadow:0 0 0 1px var(--linea)}.tit b{position:absolute;left:66px;top:5px;font-size:20px;white-space:nowrap}
-.tit span{position:absolute;left:66px;top:32px;color:var(--suave);white-space:nowrap}
-.chk{color:var(--texto);display:flex;gap:8px;align-items:center}.chk i,.op i{width:16px;height:16px;box-shadow:inset 0 0 0 1px #7b8398;background:#080a10;flex:none}
-.on>i{background:var(--oro)!important;box-shadow:inset 0 0 0 1px var(--oro),inset 0 0 0 4px #080a10!important}
-.obj{position:absolute;left:0;width:650px;height:50px;background:var(--panel)}
-.obj.on{background:var(--alto);box-shadow:inset 0 0 0 1px var(--oro)}
-.obj>img{position:absolute;left:8px;top:7px;width:36px;height:36px;border:1px solid var(--epico)}
-.obj>b{position:absolute;left:54px;top:7px;font-size:14px;color:var(--epico);white-space:nowrap}.obj>b small{font-weight:400;font-size:12px;color:var(--suave);margin-left:8px}
-.obj>div{position:absolute;left:54px;top:27px;font-size:13px;white-space:nowrap;width:584px;overflow:hidden;text-overflow:ellipsis}
-.obj>div u{text-decoration:none;font-weight:600;margin-right:6px}.obj>div span{margin-right:14px}
-.mia{position:absolute;right:10px;top:7px;font-size:12px;font-weight:600}
-.obj u:before,.tr span:nth-child(2):before{content:"";display:inline-block;width:4px;height:12px;background:currentColor;margin-right:6px;vertical-align:-1px}
-.st:before{content:"";display:inline-block;width:8px;height:8px;background:#ffd08a;margin-right:7px}
-.B{color:var(--bis)}.M{color:var(--mayor)}.m{color:var(--menor)}.no{color:var(--suave)}
-.barra{position:absolute;right:0;top:0;width:6px;background:#7b8398}
-.edi{left:0;right:0;bottom:0;height:98px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--linea)}
-.edi>*{position:absolute}.edi p{left:12px;top:9px;white-space:nowrap}.edi .seg,.edi .q{top:36px}
-.edi .seg{height:30px}.edi .seg button{flex:none}
-.q{height:30px;padding:0 14px;box-shadow:inset 0 0 0 1px var(--linea);background:var(--alto)}
-.th{font-size:12px;color:var(--suave)}.th span,.tr span{position:absolute;white-space:nowrap}
-.tr{position:absolute;left:0;width:650px;height:34px}.tr span{top:9px}.tr:nth-child(even){background:var(--panel)}
-.pri{background:var(--oro);color:#14110a;font-weight:600;height:32px;padding:0 16px}
-.op{position:absolute;display:flex;gap:10px}.op div small{display:block;color:var(--suave);font-size:12px;margin-top:1px}.op.off{opacity:.45}
-h3{position:absolute;font-size:14px;color:var(--oro);font-weight:600}
-.raya{position:absolute;height:1px;background:var(--linea)}
+/* Solo lo que el juego sabe dibujar: rectángulos, líneas de 1 px, texturas y texto. Colores del logo: carbón, plata y carmesí. */
+:root{--fondo:#0d0c0e;--panel:#171518;--alto:#2a2226;--linea:#39343a;--borde:#8b868e;--rojo:#c4182c;--claro:#ff7a80;--plata:#dfe1e6;--texto:#ececee;--suave:#aeabb3;
+--bis:#ffb54a;--mayor:#b9a8ff;--menor:#7fc4ff;--bien:#8fe0a4;--aviso:#ffd08a;--epico:#c77dff}
+*{box-sizing:border-box;margin:0}body{background:#39423a;padding:24px;font:12px/1.3 Fira;color:var(--texto)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left}
+.v{position:relative;width:980px;height:620px;background:var(--fondo);box-shadow:inset 0 0 0 1px var(--linea);margin-bottom:28px;overflow:hidden}
+.a,.v>*{position:absolute;white-space:nowrap}
+b{font-weight:600}.s{color:var(--suave)}.p11{font-size:11px}
+.cab{left:0;right:0;top:0;height:84px;background:var(--panel);border-top:3px solid var(--rojo);border-bottom:1px solid var(--linea)}
+.tabs{left:12px;top:50px;height:34px;display:flex}.tabs button{padding:0 14px;color:var(--suave);font-size:13px;height:34px;border-bottom:2px solid transparent}
+.tabs .on{color:#fff;border-color:var(--rojo)}
+.seg{display:flex;height:26px}.seg button{text-align:center;color:var(--suave);background:var(--panel);box-shadow:inset 0 0 0 1px var(--linea);margin-right:-1px;height:26px}
+.seg .on{background:var(--alto);color:#fff;box-shadow:inset 0 -2px 0 var(--rojo),inset 0 0 0 1px var(--borde)}
+.caja{background:#070608;box-shadow:inset 0 0 0 1px var(--linea);padding:6px 9px;color:var(--suave)}
+.fila{position:absolute;left:0;width:268px;height:42px}.fila img{position:absolute;left:8px;top:4px;width:34px;height:34px}.fila b{position:absolute;left:52px;top:5px;font-size:13px}
+.fila span{position:absolute;left:52px;top:23px;font-size:11px;color:var(--suave)}.fila em{position:absolute;right:8px;top:23px;font-style:normal;font-size:11px;color:var(--plata)}
+.fila.on{background:var(--alto)}.fila.on:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--rojo)}
+.obj{position:absolute;left:0;width:648px;height:44px;background:var(--panel)}.obj.on{background:var(--alto)}.obj.on:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--rojo)}
+.obj>*{position:absolute;white-space:nowrap}.obj>img{left:9px;top:5px;width:34px;height:34px}.obj>b{left:53px;top:6px;font-size:13px;color:var(--epico)}.obj>b i{font-style:normal;font-weight:400;font-size:11px;color:var(--suave);margin-left:8px}
+.obj>div{left:53px;top:25px}.obj>div u{text-decoration:none;margin-right:6px}.obj>div span{margin-right:10px}
+.obj u:before,.pas:before{content:"";display:inline-block;width:4px;height:10px;background:currentColor;margin-right:5px;vertical-align:-1px}
+.mia{right:10px;top:7px}.wh{right:10px;top:25px;font-size:11px;color:var(--suave)}.wh.x{color:var(--plata)}
+.w1{color:var(--plata)}.w2,.w3{color:var(--suave)}
+.B{color:var(--bis)}.M{color:var(--mayor)}.m{color:var(--menor)}
+.edi{background:var(--panel);box-shadow:inset 0 0 0 1px var(--linea)}
+.q{height:26px;line-height:26px;text-align:center;background:var(--alto);box-shadow:inset 0 0 0 1px var(--linea)}.pri{background:var(--rojo);color:#fff;box-shadow:none}
+.th{font-size:11px;color:var(--suave)}.tr{position:absolute;left:0;width:648px;height:32px}.tr>*{position:absolute;top:8px;white-space:nowrap}.tr:nth-child(even){background:var(--panel)}.tr img{top:4px;width:24px;height:24px}
+.op{padding-left:24px}.op i{position:absolute;left:0;top:0;width:15px;height:15px;box-shadow:inset 0 0 0 1px var(--borde);background:#070608}.op.on i:after{content:"";position:absolute;inset:4px;background:var(--claro)}
+.op small{display:block;font-size:11px;color:var(--suave)}h3{font-size:13px;font-weight:600;color:var(--plata)}
 </style>
 <script>
 const IC='https://render.worldofwarcraft.com/classic1x-eu/icons/56/',J='../../public/assets/bosses/',L='../../public/assets/guild-logo-128.webp';
 const C={w:'#8788ee',m:'#3fc7eb',g:'#c69b6d',p:'#f48cba',h:'#aad372',r:'#fff468',s:'#ffffff',c:'#4d94ff',d:'#ff7c0a'};
-const n=(t,c)=>`<span style="color:${C[c]}">${t}</span>`;
-const marco=(tab,cuerpo,titulo)=>`<section class="v" aria-label="${titulo}"><div class="cab"><img src="${L}" alt=""><b>Darkness of the Fallen</b><span>${titulo}</span><span class="est"><i></i>Wishlist de la web, 22 dic, 11:58</span><button class="x" aria-label="Cerrar">×</button></div>
-<div class="tabs">${['Por jefe','Por objeto','Por jugador','Sincronización','Ajustes'].map(t=>`<button class="${t==tab?'on':''}">${t}</button>`).join('')}</div>${cuerpo}</section>`;
-const seg=(a,on,w)=>`<div class="seg">${a.map((t,i)=>`<button class="${i==on?'on':''}" ${w?`style="width:${w[i]}px"`:''}>${t}</button>`).join('')}</div>`;
-const fila=(img,b,s,e,on,col)=>`<button class="fila ${on?'on':''}"><img src="${img}" alt=""><b style="color:${col||'inherit'}">${b}</b><small>${s}</small><em>${e||''}</em></button>`;
+const n=(t,c,p)=>`<span style="color:${C[c]}">${t}${p?` <i class="s" style="font-style:normal">P${p}</i>`:''}</span>`;
+const W=(k,t)=>`<span class="w${k}">${t||['','BiS','2.ª opción','3.ª opción'][k]}</span>`;
+const marco=(tab,cuerpo,t)=>`<section class="v"><div class="cab"></div><img src="${L}" alt="" style="left:12px;top:9px;width:36px"><b style="left:58px;top:10px;font-size:15px;color:var(--plata)">Darkness of the Fallen</b><span class="s p11" style="left:58px;top:30px">${t}</span>
+<span class="s p11" style="right:48px;top:20px">Wishlist de la web: 22 dic, 11:58</span><span class="s" style="right:16px;top:12px;font-size:20px">×</span>
+<div class="tabs">${['Por jefe','Por objeto','Por jugador','Reparto','Sincronización','Ajustes'].map(x=>`<button class="${x==tab?'on':''}">${x}</button>`).join('')}</div>${cuerpo}</section>`;
+const seg=(a,on,w,st='')=>`<div class="seg a" style="${st}">${a.map((t,i)=>`<button class="${i==on?'on':''}" style="width:${w[i]}px">${t}</button>`).join('')}</div>`;
+const fila=(img,b,s,e,on,i,col)=>`<div class="fila ${on?'on':''}" style="top:${i*44}px"><img src="${img}" alt=""><b style="color:${col||'inherit'}">${b}</b><span>${s}</span><em>${e||''}</em></div>`;
 const jefes=[[249790,'Bandalar',20,14,2],[250081,'Time-Lost Battalion',20,11,0],[250070,'Old Gloomlurker',19,12,1],[250077,'Kathris the Haunted',12,9,0],[253861,'Elder Minderel',20,13,3],[250083,'Council of Thorns',21,10,0],[256466,'The Wild King',22,15,1],[250076,'Ancient of Decay',21,8,0],[257638,'Sylvestris Dusksong',20,12,0]];
-const objs=[['inv_helmet_01',"Dreamcaller's Visage",'Cabeza · Malla',`<u class="B">BiS</u>${n('Korvath','h')}${n('Lunaria','s')}<u class="M">Mayor</u>${n('Brumol','s')}`,''],
-['inv_shoulder_19','Mantle of the Greatstag','Hombro · Cuero',`<u class="B">BiS</u>${n('Aelthir','d')}<u class="m">Menor</u>${n('Nyxara','r')}`,''],
-['inv_misc_cape_01','Drape of the Black Thorn','Espalda',`<u class="B">BiS</u>${n('Velmora','w')}${n('Sirocco','m')}${n('Orwen','p')}<u class="M">Mayor</u>${n('Nyxara','r')}${n('Tharion','g')}${n('Eldwin','c')}<span class="no">+1 más</span>`,'<span class="B">BiS</span> <span style="color:#ffd08a">(sin subir)</span>',1],
-['inv_chest_leather_02','Vest of the Lightless Sky','Pecho · Cuero',`<u class="M">Mayor</u>${n('Nyxara','r')}`,''],
-['inv_chest_plate11','Ironoak Breastplate','Pecho · Placas','<span class="no">Nadie lo pide</span>',''],
-['inv_bracer_07','Moonwake Bands','Muñeca · Tela',`<u class="B">BiS</u>${n('Sirocco','m')}<u class="M">Mayor</u>${n('Velmora','w')}`,'<span class="M">Mejora mayor P2</span>'],
-['inv_bracer_02','Stormroot Bindings','Muñeca · Malla',`<u class="m">Menor</u>${n('Brumol','s')}`,'']];
-const izq=(x)=>`<div class="izq">${x}</div>`;
-document.addEventListener('DOMContentLoaded',()=>{document.body.innerHTML=
-marco('Por jefe',izq(seg(['Barrow Deeps','Hyjal Summit','Onyxia'],1)+'<div class="busca">Buscar</div><div class="lista">'+jefes.map((j,i)=>fila(J+j[0]+'.webp',j[1],`${j[2]} objetos, ${j[3]} pedidos`,j[4]?j[4]+(j[4]>1?' tuyos':' tuyo'):'',i==0)).join('')+'</div>')+
-`<div class="der"><div class="tit"><img src="${J}249790.webp" alt=""><b>Bandalar</b><span>20 objetos. 9 personas piden algo.</span></div><button class="chk" style="right:0;top:18px"><i></i>Solo los de la banda</button>
-<div style="left:0;top:64px;width:660px;height:332px;overflow:hidden">${[...objs.filter(o=>!o[3].includes('Nadie')),...objs.filter(o=>o[3].includes('Nadie'))].map((o,i)=>`<button class="obj ${i==2?'on':''}" style="top:${i*52}px"><img src="${IC+o[0]}.jpg" alt=""><b>${o[1]}<small>${o[2]}</small></b><div>${o[3]}</div><span class="mia">${o[4]!==''?o[4]===1?'':'' :''}${typeof o[4]=='string'?o[4]:''}</span></button>`).join('')}<i class="barra" style="height:120px"></i></div>
-<div class="edi"><p style="top:11px" class="no">Tu marca en <span style="color:var(--epico)">Drape of the Black Thorn</span>, para Velmora Sombra</p><button class="q" style="right:12px;top:6px;height:24px;width:106px;text-align:center">Ver reparto</button><p class="st" style="top:auto;bottom:9px;color:#ffd08a;font-size:12px">Sin subir: <span style="color:var(--texto)">haz /reload y el programa DotFSync la sube a la web.</span></p>
-<div style="left:12px;top:0">${seg(['BiS','Mejora mayor','Mejora menor'],0,[64,112,112]).replace('class="seg"','class="seg" style="position:absolute;top:36px"')}</div><span class="no" style="left:316px;top:43px">Prioridad 1, siempre</span><button class="q" style="right:12px;height:28px;width:76px;text-align:center">Quitar</button></div></div>`,'Botín por jefe')+
-marco('Por objeto',izq('<div class="busca" style="margin:0">Buscar</div><div class="lista" style="height:460px">'+[objs[2],objs[5],objs[0],objs[1]].map((o,i)=>fila(IC+o[0]+'.jpg',o[1],['<span class="B">3 BiS</span>, <span class="M">3 mayor</span>, <span class="m">1 menor</span>','<span class="B">1 BiS</span>, <span class="M">1 mayor</span>','<span class="B">2 BiS</span>, <span class="M">1 mayor</span>','<span class="B">1 BiS</span>, <span class="m">1 menor</span>'][i],'',i==0,'var(--epico)')).join('')+'</div>')+
-`<div class="der"><div class="tit"><img src="${IC}inv_misc_cape_01.jpg" alt="" style="border:1px solid var(--epico)"><b style="color:var(--epico)">Drape of the Black Thorn</b><span>Espalda. Lo tira Bandalar.</span></div><button class="chk" style="right:0;top:18px"><i></i>Solo los de la banda</button>
-<div class="th" style="top:70px;left:0">${[['Jugador',12],['Pide',190],['Prioridad',310],['Asistencia',390],['Botín del mes',476],['En la banda',576]].map(x=>`<span style="left:${x[1]}px">${x[0]}</span>`).join('')}</div>
-<div style="left:0;top:90px;width:660px">${[['Velmora','w','B','BiS',1,'96 %',1,1],['Orwen','p','B','BiS',1,'91 %',2,1],['Sirocco','m','B','BiS',1,'78 %',0,1],['Tharion','g','M','Mejora mayor',1,'100 %',1,1],['Nyxara','r','M','Mejora mayor',2,'88 %',0,1],['Eldwin','c','M','Mejora mayor',3,'64 %',3,0],['Korvath','h','m','Mejora menor',4,'93 %',1,0]].map((r,i)=>`<div class="tr" style="top:${i*35}px;"><span style="left:12px;font-weight:600;font-size:14px;top:8px">${n(r[0],r[1]).replace('<span','<i').replace('</span','</i').replace('style="','style="font-style:normal;')}</span><span class="${r[7]?r[2]:'no'}" style="left:190px;font-weight:600">${r[3]}</span><span style="left:310px">${r[4]}</span><span style="left:390px">${r[5]}</span><span style="left:476px">${r[6]}</span><span style="left:576px" class="${r[7]?'':'no'}">${r[7]?'Dentro':'Fuera'}</span></div>`).join('')}</div>
-<div class="edi" style="height:52px"><p style="top:17px" class="no">Se enviará: BiS: Velmora, Orwen, Sirocco · Mejora mayor: Tharion, Nyxara</p><button class="pri" style="right:10px;top:10px">Anunciar en banda</button></div></div>`,'Reparto: Bandalar')+
-marco('Ajustes',(()=>{const op=(x,y,t,d,on,off)=>`<button class="op ${on?'on':''} ${off?'off':''}" style="left:${x}px;top:${y}px"><i></i><div>${t}${d?`<small>${d}</small>`:''}</div></button>`,h=(x,y,t)=>`<h3 style="left:${x}px;top:${y}px">${t}</h3><i class="raya" style="left:${x}px;top:${y+22}px;width:440px"></i>`;
-return `<div style="inset:104px 0 0 0">${h(24,0,'Abrir la ventana sola')+op(24,32,'Al matar a un jefe','Con todo su botín y quién lo pide.',1)+op(50,70,'En Barrow Deeps','',1)+op(190,70,'En Hyjal Summit','',1)+op(330,70,'En Onyxia','',1)+op(24,98,'Al despojar','Solo si cae algo que alguien pide.',1)
-+h(24,152,'Pasar datos entre addons')+op(24,184,'Pasar los míos a un oficial de botín','Si no tienes el programa: equipo, profesiones y marcas.',1)+op(50,222,'También bolsas, banco y oro','',0)+op(24,250,'Recibir los de la hermandad','Si tienes el programa y eres oficial de botín.',1)
-+h(24,304,'Tamaño de la ventana')}<div style="position:absolute;left:24px;top:336px">${seg(['80 %','90 %','100 %','110 %','120 %'],2,[64,64,64,64,64])}</div>
-${h(508,0,'Qué se ve')+op(508,32,'Botón del minimapa','Sin él, la ventana sigue en la bolsa de addons y con /dotf.',1)+op(508,72,'Quién pide cada objeto, en su descripción','Al pasar el ratón por encima.',1)+op(508,112,'Alt + clic en un objeto','Abre quién lo pide.',1)+op(508,152,'Solo los de la banda','En grupo, oculta a los que no están. Es la misma casilla que en la ventana.',0)
-+h(508,208,'Qué se guarda para la web')+'<p class="no" style="position:absolute;left:508px;top:238px;font-size:12px">Lo que apagues se borra y sale vacío en Mi perfil › Inventario.</p>'+op(508,260,'Bolsas','',1)+op(508,286,'Banco','',1)+op(508,312,'Oro','',1)+h(508,352,'Avisos')+op(508,384,'Avisar en el chat al leer el banco','',1)}
-<button class="q" style="position:absolute;left:24px;bottom:16px">Restablecer ajustes</button></div>`})(),'Ajustes')+
-marco('Por jefe',izq(seg(['Barrow Deeps','Hyjal Summit','Onyxia'],0)+'<div class="busca" style="color:var(--texto)">espada de fuego</div><p class="no" style="padding:18px 8px">Nada coincide con «espada de fuego».</p>')+`<div class="der"></div>`,'Botín por jefe')});
-</script><body></body></html>
+const objs=[['inv_helmet_01',"Dreamcaller's Visage",'Cabeza · Malla',`<u class="B">BiS</u>${n('Korvath','h')}${n('Lunaria','s')}<u class="M">Mayor</u>${n('Brumol','s',2)}`,'',0],
+['inv_shoulder_19','Mantle of the Greatstag','Hombro · Cuero',`<u class="B">BiS</u>${n('Aelthir','d')}<u class="m">Menor</u>${n('Nyxara','r',3)}`,'',0],
+['inv_misc_cape_01','Drape of the Black Thorn','Espalda',`<u class="B">BiS</u>${n('Velmora','w')}${n('Sirocco','m')}${n('Orwen','p')}<u class="M">Mayor</u>${n('Nyxara','r',1)}${n('Tharion','g',2)}<span class="s">+3 más</span>`,'<b class="B">BiS</b>',1],
+['inv_bracer_07','Moonwake Bands','Muñeca · Tela',`<u class="B">BiS</u>${n('Sirocco','m')}<u class="M">Mayor</u>${n('Velmora','w',2)}`,'<b class="M">Mejora mayor P2</b>',2],
+['inv_bracer_02','Stormroot Bindings','Muñeca · Malla',`<u class="m">Menor</u>${n('Brumol','s',4)}`,'',0],
+['inv_chest_plate11','Ironoak Breastplate','Pecho · Placas','<span class="s">Nadie lo pide</span>','',0],['inv_wand_07','Wand of Quiet Embers','A distancia · Varita','<span class="s">Nadie lo pide</span>','',1]];
+const mark=`<div class="edi a" style="left:308px;right:12px;bottom:12px;height:116px"><span class="s a" style="left:12px;top:10px">Tu marca en <span style="color:var(--epico)">Drape of the Black Thorn</span>, para Velmora Sombra</span><span class="q a" style="right:10px;top:6px;width:98px;height:24px;line-height:24px">Ver reparto</span>
+${seg(['BiS','Mejora mayor','Mejora menor'],0,[58,104,104],'left:12px;top:34px')}<span class="s a" style="left:292px;top:40px">Prioridad 1, siempre</span><span class="q a" style="right:10px;top:34px;width:70px">Quitar</span>
+<div class="caja a" style="left:12px;right:10px;top:65px;height:24px;padding:4px 9px;color:var(--texto)">Me sustituye la capa de Baron, es lo único que me falta de sombras</div><span class="a p11 pas" style="left:12px;bottom:7px;color:var(--bien)"><span style="color:var(--texto)">Está así en tu wishlist de la web. Wowhead: BiS para Brujo Aflicción.</span></span></div>`;
+const jefe=(pregunta)=>`${seg(['Barrow Deeps','Hyjal Summit','Onyxia'],1,[102,104,76],'left:12px;top:96px')}<div class="caja" style="left:12px;top:130px;width:280px;height:26px;padding:5px 9px">Buscar jefe u objeto</div>
+<div style="left:12px;top:166px;width:280px;height:442px;overflow:hidden">${jefes.map((j,i)=>fila(J+j[0]+'.webp',j[1],`${j[3]} de ${j[2]} objetos pedidos`,j[4]?j[4]+(j[4]>1?' tuyos':' tuyo'):'',i==0,i)).join('')}</div>
+<img src="${J}249790.webp" alt="" style="left:308px;top:94px;width:48px"><b style="left:368px;top:98px;font-size:17px">Bandalar</b><span class="s" style="left:368px;top:121px">14 de 20 objetos pedidos, por 9 personas</span><span class="op a" style="right:12px;top:108px"><i></i>Solo los de la banda</span>
+${pregunta?`<div class="edi" style="left:308px;top:152px;width:660px;height:40px"><span class="a" style="left:12px;top:12px">¿Con qué especialización ves el BiS de Wowhead?</span>${seg(['Aflicción','Demonología','Destrucción'],-1,[86,104,98],'left:296px;top:7px')}<span class="a s" style="right:12px;top:12px">Ahora no</span></div>`:''}
+<div style="left:308px;top:${pregunta?200:154}px;width:660px;height:${pregunta?282:328}px;overflow:hidden">${objs.map((o,i)=>`<div class="obj ${i==2?'on':''}" style="top:${i*46}px"><img src="${IC+o[0]}.jpg" alt=""><b>${o[1]}<i>${o[2]}${o[5]&&!pregunta?' · Wowhead: '+['','BiS','2.ª opción'][o[5]]:''}</i></b><div>${o[3]}</div><span class="mia">${o[4]}</span></div>`).join('')}<i class="a" style="right:0;top:0;width:5px;height:110px;background:var(--borde)"></i></div>${mark}`;
+const cab=(a)=>{let x=12+(a[0][2]||0);return a.map(c=>{const r=`<span class="th a" style="left:${308+x}px;top:158px">${c[0]}</span>`;x+=c[1]+8;return r}).join('')};
+const tabla=(a,f,alto=370)=>`<div style="left:308px;top:178px;width:660px;height:${alto}px;overflow:hidden">${f.map((r,i)=>{let x=12+(a[0][2]||0);return `<div class="tr" style="top:${i*34}px">${a[0][2]?`<img src="${IC+r.i}.jpg" alt="" style="left:9px">`:''}${r.c.map((t,k)=>{const s=`<span style="left:${x}px;${k?'':'font-size:13px;font-weight:600'}">${t}</span>`;x+=a[k][1]+8;return s}).join('')}</div>`}).join('')}</div>`;
+const co=[['Jugador',138],['Pide',100],['Prioridad',56],['Según Wowhead',98],['Asistencia',62],['Este mes',52],['En la banda',74]];
+const pas=(k)=>`<span class="pas ${k}">${{B:'BiS',M:'Mejora mayor',m:'Mejora menor'}[k]}</span>`,si='<span style="color:var(--bien)">Dentro</span>';
+const objeto=`<div class="caja" style="left:12px;top:96px;width:280px;height:26px;padding:5px 9px">Buscar objeto o jefe</div><div style="left:12px;top:132px;width:280px;height:476px;overflow:hidden">${objs.map((o,i)=>fila(IC+o[0]+'.jpg',o[1],['<span class="B" style="position:static">2 BiS</span>  <span class="M" style="position:static">1 mayor</span>','1 BiS, 1 menor','3 BiS, 5 mayor','1 BiS, 1 mayor','1 menor','',''][i],'',i==2,i,'var(--epico)')).slice(0,5).join('')}</div>
+<img src="${IC}inv_misc_cape_01.jpg" alt="" style="left:308px;top:94px;width:48px"><b style="left:368px;top:98px;font-size:17px;color:var(--epico)">Drape of the Black Thorn</b><span class="s" style="left:368px;top:121px">Espalda, Bandalar</span><span class="op a" style="right:12px;top:108px"><i></i>Solo los de la banda</span>${cab(co)}
+${tabla(co,[['Velmora','w','B','1',1,96,0],['Sirocco','m','B','1',1,91,1],['Orwen','p','B','1',3,88,0],['Nyxara','r','M','1',0,94,2],['Tharion','g','M','2',0,72,0]].map(r=>({c:[n(r[0],r[1]),pas(r[2]),r[3],r[4]?W(r[4]):'<span class="s">—</span>',`<span class="${r[5]>84?'':'B'}">${r[5]} %</span>`,r[6],si]})).concat([{c:[n('Eldwin','s'),'<span class="s">No lo pide</span>','<span class="s">—</span>',W(1),'90 %','0',si]}]))}
+<div class="edi" style="left:308px;right:12px;bottom:12px;height:48px"><span class="a s p11" style="left:12px;top:9px;white-space:normal;width:460px">Orden: lo que pide, prioridad, asistencia y menos botín, igual que en la web.<br>Wowhead solo orienta: no cambia el orden.</span><span class="q pri a" style="right:10px;top:10px;width:144px;height:28px;line-height:28px">Anunciar quién lo pide</span></div>`;
+const cj=[['Objeto',180,32],['Según Wowhead',88],['Hueco',104],['Jefe',104],['Su wishlist',92]];
+const jug=[['Aelthir','d','5 BiS, 3 mayor'],['Brumol','s','2 BiS, 6 mayor, 4 menor'],['Eldwin','s','4 BiS'],['Korvath','h','7 BiS, 2 mayor'],['Velmora','w','6 BiS, 5 mayor'],['Nyxara','r','3 BiS, 4 mayor']];
+const CI={d:'druid',s:'priest',h:'hunter',w:'warlock',r:'rogue'};
+const jugador=`<div class="caja" style="left:12px;top:96px;width:280px;height:26px;padding:5px 9px">Buscar jugador</div><div style="left:12px;top:132px;width:280px;height:476px;overflow:hidden">${jug.map((j,i)=>fila(IC+'classicon_'+CI[j[1]]+'.jpg',j[0],j[2],'',i==4,i,C[j[1]])).join('')}</div>
+<img src="${IC}classicon_warlock.jpg" alt="" style="left:308px;top:94px;width:48px"><b style="left:368px;top:98px;font-size:17px;color:${C.w}">Velmora</b><span class="s" style="left:368px;top:121px">Aflicción. Asistencia 96 %. Se ha llevado 3: 1 BiS, 2 mayor.</span>${seg(['Wishlist (11)','Recibido (3)','Wowhead (48)'],2,[96,92,100],'right:13px;top:94px')}${cab(cj)}
+${tabla(cj,[["Crown of the Hollow Queen",1,'Cabeza · Tela','Chillhowl','<span class="B">BiS</span>'],["Veil of Fractured Halls",2,'Cabeza · Tela','Sonya Darkhallow','<span class="s">No lo pide</span>'],['Oath of the Elders',1,'Cuello','Elder Minderel','<span style="color:var(--bien)">Lo tiene</span>'],['Thornwoven Mantle',1,'Hombro · Tela','Council of Thorns','<span class="M">Mejora mayor</span>'],['Drape of the Black Thorn',1,'Espalda','Bandalar','<span class="B">BiS</span>'],['Moonwake Bands',2,'Muñeca · Tela','Bandalar','<span class="M">Mejora mayor</span>'],['Grips of the Dreamer',3,'Manos · Tela','The Wild King','<span class="s">No lo pide</span>']].map((r,i)=>({i:['inv_helmet_01','inv_helmet_01','inv_jewelry_necklace_07','inv_shoulder_19','inv_misc_cape_01','inv_bracer_07','inv_gauntlets_17'][i],c:[`<span style="color:var(--epico)">${r[0]}</span>`,W(r[1]),`<span class="s">${r[2]}</span>`,r[3],r[4]]})))}
+<div class="edi" style="left:308px;right:12px;bottom:12px;height:48px"><span class="a s p11" style="left:12px;top:9px">Lo que Wowhead recomienda a un Brujo Aflicción (guía del 24 dic), por hueco. No es lo que ha marcado el jugador.<br>Clic en un objeto: quién lo pide.</span></div>`;
+const op=(x,y,t,d,on,sub)=>`<span class="op a ${on?'on':''}" style="left:${x+(sub?24:0)}px;top:${y}px"><i></i>${t}${d?`<small>${d}</small>`:''}</span>`;
+const h=(x,y,t)=>`<h3 class="a" style="left:${x}px;top:${y}px">${t}</h3><i class="a" style="left:${x}px;top:${y+20}px;width:440px;height:1px;background:var(--linea)"></i>`;
+const ajustes=h(24,100,'Recomendaciones de Wowhead')+op(24,130,'Enseñar qué objetos son BiS según Wowhead','Solo es una recomendación: nunca marca nada por ti.',1)+`<span class="s" style="left:48px;top:170px">Tu especialización (Velmora)</span>`+seg(['Aflicción','Demonología','Destrucción'],0,[90,104,100],'left:48px;top:190px')+op(24,228,'Verlo también de los demás','Para los oficiales: en Por objeto y en Por jugador.',1)
++h(24,280,'Abrir la ventana sola')+op(24,310,'Al matar a un jefe','Con todo su botín y quién lo pide.',1)+op(24,346,'En Barrow Deeps','',1,1)+op(24,368,'En Hyjal Summit','',1,1)+op(24,390,'En Onyxia','',1,1)+op(24,414,'Al despojar','Solo si cae algo que alguien pide.',1)
++h(24,464,'Tamaño de la ventana')+seg(['80 %','90 %','100 %','110 %','120 %'],2,[62,62,62,62,62],'left:24px;top:494px')+`<span class="q" style="left:24px;top:580px;width:190px">Restablecer ajustes</span>`
++h(516,100,'Qué se ve')+op(516,130,'Botón del minimapa','Sin él, la ventana sigue en la bolsa de addons y con /dotf.',1)+op(516,166,'Quién pide cada objeto, en su descripción','Al pasar el ratón por encima.',1)+op(516,202,'Alt + clic en un objeto','Abre quién lo pide.',1)+op(516,238,'Solo los de la banda','En grupo, oculta a los que no están.',0)
++h(516,288,'Pasar datos entre addons')+op(516,318,'Pasar los míos a un oficial de botín','Si no tienes el programa: equipo, profesiones y marcas.',1)+op(516,354,'También bolsas, banco y oro','',0,1)+op(516,378,'Recibir los de la hermandad','Si tienes el programa y eres oficial de botín.',1)
++h(516,428,'Qué se guarda para la web')+`<span class="s p11" style="left:516px;top:456px">Lo que apagues se borra y sale vacío en Mi perfil › Inventario.</span>`+op(516,478,'Bolsas','',1)+op(516,500,'Banco','',1)+op(516,522,'Oro','',1)+op(516,554,'Avisar en el chat al leer el banco','',1);
+document.addEventListener('DOMContentLoaded',()=>{const P=[marco('Por jefe',jefe(0),'Botín por jefe'),marco('Por jefe',jefe(1),'Botín por jefe'),marco('Por objeto',objeto,'Wishlist'),marco('Por jugador',jugador,'Wishlist'),marco('Ajustes',ajustes,'Qué hace el addon y qué no')];const k=location.hash.slice(1);document.body.innerHTML=k?P[k]:P.join('')});
+</script></html>

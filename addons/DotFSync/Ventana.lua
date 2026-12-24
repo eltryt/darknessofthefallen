@@ -8,12 +8,12 @@ local SUAVE = E.SUAVE
 
 local ANCHO, ALTO, IZQ = 980, 620, 280
 local X0 = 12 + IZQ + 16 -- donde empieza la derecha
-local FILA_IZQ, FILA_DER, FILA_BOTIN = 48, 36, 52
-local ANCHO_PIDEN = 578 -- hueco de «quién lo pide» en una fila del botín
+local FILA_IZQ, FILA_DER, FILA_BOTIN = 44, 34, 46
+local ANCHO_PIDEN = 580 -- hueco de «quién lo pide» en una fila del botín
 local v -- la ventana
 local modo = "jefe" -- jefe | objeto | jugador | reparto | sync | ajustes
 local elegidoObjeto, elegidoJugador
-local verRecibido = false -- «Por jugador»: lo que se ha llevado en vez de su wishlist
+local vista = "wishlist" -- «Por jugador»: wishlist | recibido | wowhead
 local ordenReparto, ordenAlReves = "B", false -- columna que ordena la tabla «Reparto»
 local elegidaMano -- P o S en un arma que se marca por manos; nil en lo demás
 local elegidoRaid, elegidoJefe, elegidoBotin -- pestaña «Por jefe»: raid, jefe e id del objeto
@@ -28,7 +28,7 @@ local function Opciones() return DotFSyncOpciones end
 
 -- Una pastilla de color delante del texto: qué pide cada uno no depende solo del color de la letra
 local function Pastilla(r, g, b, ancho)
-	return ("|TInterface\\Buttons\\WHITE8X8:%d:%d:0:0:8:8:0:8:0:8:%d:%d:%d|t "):format(ancho and 8 or 12, ancho or 4, r, g, b)
+	return ("|TInterface\\Buttons\\WHITE8X8:%d:%d:0:0:8:8:0:8:0:8:%d:%d:%d|t "):format(ancho and 8 or 11, ancho or 4, r, g, b)
 end
 local PASTILLA = { B = Pastilla(255, 181, 74), M = Pastilla(183, 166, 255), m = Pastilla(127, 192, 255) }
 local VERDE, AMBAR, ROJA = Pastilla(143, 224, 164, 8), Pastilla(255, 208, 138, 8), Pastilla(255, 138, 138, 8)
@@ -44,6 +44,9 @@ local function TextoLlevado(n)
 	if n.O > 0 then p[#p + 1] = n.O .. (n.O == 1 and " otro" or " otros") end
 	return "Se ha llevado " .. n.total .. ": " .. table.concat(p, ", ")
 end
+-- Lo que dice Wowhead, siempre en plata: nunca con los colores de lo que marca un jugador
+local PLATA = "|cffdfe1e6"
+local function TextoRango(r) return (r == 1 and PLATA or SUAVE) .. ns.RANGOS[r] .. "|r" end
 local CORTO = { B = "BiS", M = "Mayor", m = "Menor" }
 
 local function Recuento(id)
@@ -96,22 +99,22 @@ local function FilaIzq(cont)
 	local b = CreateFrame("Button", nil, cont)
 	local fondo = E.Fondo(b, "alto")
 	local raya = b:CreateTexture(nil, "BORDER")
-	raya:SetColorTexture(unpack(E.COLOR.oro))
+	raya:SetColorTexture(unpack(E.COLOR.rojo))
 	raya:SetPoint("TOPLEFT")
 	raya:SetPoint("BOTTOMLEFT")
 	raya:SetWidth(3)
 	b.sel = { SetShown = function(_, si) fondo:SetShown(si) raya:SetShown(si) end }
 	E.Luz(b)
 	b.icono = b:CreateTexture(nil, "ARTWORK")
-	b.icono:SetSize(36, 36)
+	b.icono:SetSize(34, 34)
 	b.icono:SetPoint("LEFT", 9, 0)
-	b.nombre = Texto(b, 14, "texto", true)
-	b.nombre:SetPoint("TOPLEFT", 54, -6)
-	b.nombre:SetPoint("TOPRIGHT", -8, -6)
-	b.lado = Texto(b, 12, "oro")
-	b.lado:SetPoint("BOTTOMRIGHT", -8, 7)
-	b.sub = Texto(b, 12, "suave")
-	b.sub:SetPoint("BOTTOMLEFT", 54, 7)
+	b.nombre = Texto(b, 13, "texto", true)
+	b.nombre:SetPoint("TOPLEFT", 52, -5)
+	b.nombre:SetPoint("TOPRIGHT", -8, -5)
+	b.lado = Texto(b, 11, "plata")
+	b.lado:SetPoint("BOTTOMRIGHT", -8, 6)
+	b.sub = Texto(b, 11, "suave")
+	b.sub:SetPoint("BOTTOMLEFT", 52, 6)
 	b.sub:SetPoint("BOTTOMRIGHT", b.lado, "BOTTOMLEFT", -6, 0)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	return b
@@ -122,20 +125,26 @@ local function FilaBotin(cont)
 	local b = CreateFrame("Button", nil, cont)
 	E.Fondo(b, "panel")
 	local fondo = E.Fondo(b, "alto", 1)
-	local marco = E.Marco(b, "oro")
-	b.sel = { SetShown = function(_, si) fondo:SetShown(si) marco:SetShown(si) end }
+	local raya = b:CreateTexture(nil, "BORDER")
+	raya:SetColorTexture(unpack(E.COLOR.rojo))
+	raya:SetPoint("TOPLEFT")
+	raya:SetPoint("BOTTOMLEFT")
+	raya:SetWidth(3)
+	b.sel = { SetShown = function(_, si) fondo:SetShown(si) raya:SetShown(si) end }
 	E.Luz(b)
 	b.icono = b:CreateTexture(nil, "ARTWORK")
-	b.icono:SetSize(36, 36)
-	b.icono:SetPoint("LEFT", 8, 0)
-	b.nombre = Texto(b, 14, "texto", true)
-	b.nombre:SetPoint("TOPLEFT", 54, -8)
-	b.nombre:SetPoint("TOPRIGHT", -190, -8)
-	b.marca = Texto(b, 12, "texto", true, 178, "RIGHT")
-	b.marca:SetPoint("TOPRIGHT", -10, -9)
-	b.sub = Texto(b, 13, "texto")
-	b.sub:SetPoint("BOTTOMLEFT", 54, 8)
-	b.sub:SetPoint("BOTTOMRIGHT", -6, 8)
+	b.icono:SetSize(34, 34)
+	b.icono:SetPoint("LEFT", 9, 0)
+	b.nombre = Texto(b, 13, "texto", true)
+	b.nombre:SetPoint("TOPLEFT", 53, -6)
+	b.marca = Texto(b, 12, "suave")
+	b.marca:SetPoint("TOPRIGHT", -10, -7)
+	-- El hueco y, si toca, lo que dice Wowhead: lejos de la marca, que es lo que pides tú
+	b.tipo = Texto(b, 11, "suave")
+	b.tipo:SetPoint("BOTTOMLEFT", b.nombre, "BOTTOMRIGHT", 8, 1)
+	b.sub = Texto(b, 12, "texto")
+	b.sub:SetPoint("BOTTOMLEFT", 53, 7)
+	b.sub:SetPoint("BOTTOMRIGHT", -6, 7)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	return b
 end
@@ -147,12 +156,12 @@ local function FilaDer(columnas, conIcono)
 		f.fondo = E.Fondo(f, "panel")
 		E.Luz(f)
 		f.icono = f:CreateTexture(nil, "ARTWORK")
-		f.icono:SetSize(26, 26)
+		f.icono:SetSize(24, 24)
 		f.icono:SetPoint("LEFT", 8, 0)
 		f.c = {}
 		local x = conIcono and 44 or 12
 		for k, c in ipairs(columnas) do
-			local t = Texto(f, k == 1 and 14 or 13, "texto", k == 1, c[2])
+			local t = Texto(f, k == 1 and c[1] == "Jugador" and 13 or 12, "texto", k == 1, c[2])
 			t:SetPoint("LEFT", x, 0)
 			f.c[k] = t
 			x = x + c[2] + 8
@@ -163,8 +172,10 @@ local function FilaDer(columnas, conIcono)
 end
 
 -- Columnas de la derecha: { título, ancho }
-local COL_OBJETO = { { "Jugador", 170 }, { "Pide", 112 }, { "Prioridad", 72 }, { "Asistencia", 78 }, { "Botín del mes", 92 }, { "En la banda", 76 } }
-local COL_JUGADOR = { { "Objeto", 208 }, { "Pide", 104 }, { "Prioridad", 62 }, { "Jefe", 136 }, { "", 58 } }
+local COL_OBJETO = { { "Jugador", 132 }, { "Pide", 100 }, { "Prioridad", 56 }, { "Según Wowhead", 104 }, { "Asistencia", 62 }, { "Este mes", 52 }, { "En la banda", 74 } }
+local COL_JUGADOR = { { "Objeto", 196 }, { "Pide", 92 }, { "Prioridad", 50 }, { "Wowhead", 64 }, { "Jefe", 118 }, { "", 44 } }
+-- La vista «Wowhead» de un jugador: lo que recomienda su guía y si lo pide
+local COL_BIS = { { "Objeto", 206 }, { "Wowhead", 64 }, { "Hueco", 88 }, { "Jefe", 126 }, { "Su wishlist", 88 } }
 
 local COL_RECIBIDO = { { "Objeto", 236 }, { "Se lo llevó como", 118 }, { "Jefe", 136 }, { "Fecha", 76 } }
 -- La tabla de toda la raid: { título, ancho, campo por el que ordena }
@@ -178,10 +189,10 @@ local function CabecerasReparto(padre)
 	for _, c in ipairs(COL_REPARTO) do
 		local b = CreateFrame("Button", nil, padre)
 		b:SetSize(c[2] + 8, 24)
-		b:SetPoint("TOPLEFT", x - 4, -144)
+		b:SetPoint("TOPLEFT", x - 4, -128)
 		E.Luz(b)
 		b.titulo, b.campo = c[1], c[3]
-		b.letra = Texto(b, 12, "suave", false, c[2])
+		b.letra = Texto(b, 11, "suave", false, c[2])
 		b.letra:SetPoint("LEFT", 4, 0)
 		b:SetScript("OnClick", function(self)
 			ordenAlReves = ordenReparto == self.campo and not ordenAlReves
@@ -199,8 +210,8 @@ local function Cabeceras(padre, columnas, conIcono)
 	local l = {}
 	local x = X0 + (conIcono and 44 or 12)
 	for _, c in ipairs(columnas) do
-		local t = Texto(padre, 12, "suave", false, c[2])
-		t:SetPoint("TOPLEFT", x, -174)
+		local t = Texto(padre, 11, "suave", false, c[2])
+		t:SetPoint("TOPLEFT", x, -158)
 		t:SetText(c[1])
 		l[#l + 1] = t
 		x = x + c[2] + 8
@@ -212,7 +223,7 @@ end
 -- Crear la ventana
 -- ---------------------------------------------------------------------------------------
 -- Barra para marcar el objeto elegido, con las reglas de la web
-local ALTO_EDITOR, ALTO_MANOS = 130, 34
+local ALTO_EDITOR, ALTO_MANOS = 116, 32
 local PRIORIDAD = 3 -- la de una mejora recién marcada, como en la web
 local function CrearEditor(f)
 	local e = CreateFrame("Frame", nil, f)
@@ -221,18 +232,18 @@ local function CrearEditor(f)
 	e:SetHeight(ALTO_EDITOR)
 	E.Fondo(e, "panel")
 	E.Marco(e)
-	e.titulo = Texto(e, 13, "suave", false, 510)
-	e.titulo:SetPoint("TOPLEFT", 12, -11)
+	e.titulo = Texto(e, 12, "suave", false, 510)
+	e.titulo:SetPoint("TOPLEFT", 12, -10)
 	-- Lo de abajo no se mueve; con las manos, el editor crece por arriba
 	local c = CreateFrame("Frame", nil, e)
 	c:SetPoint("BOTTOMLEFT")
 	c:SetPoint("BOTTOMRIGHT")
 	c:SetHeight(ALTO_EDITOR)
-	e.estado = Texto(c, 12, "texto", false, 636)
-	e.estado:SetPoint("BOTTOMLEFT", 12, 10)
+	e.estado = Texto(c, 11, "texto", false, 636)
+	e.estado:SetPoint("BOTTOMLEFT", 12, 8)
 	-- De aquí al reparto: quién lo pide, con asistencia y botín, y el botón de anunciarlo
-	e.reparto = E.Boton(e, "Ver reparto", 106, 24)
-	e.reparto:SetPoint("TOPRIGHT", -12, -6)
+	e.reparto = E.Boton(e, "Ver reparto", 98, 24)
+	e.reparto:SetPoint("TOPRIGHT", -10, -6)
 	e.reparto:SetScript("OnClick", function()
 		local id = elegidoBotin
 		if not id then return end
@@ -242,8 +253,8 @@ local function CrearEditor(f)
 		ns.Pintar()
 	end)
 	local function Boton(texto, x, ancho, alPulsar)
-		local b = E.Boton(c, texto, ancho, 28)
-		b:SetPoint("TOPLEFT", x, -36)
+		local b = E.Boton(c, texto, ancho, 26)
+		b:SetPoint("TOPLEFT", x, -34)
 		b:Elegir(false)
 		b:SetScript("OnClick", function()
 			if not elegidoBotin then return end
@@ -259,25 +270,27 @@ local function CrearEditor(f)
 		end
 	end
 	e.marcas = {
-		B = Boton("BiS", 12, 64, function() ns.Marcar(elegidoBotin, elegidaMano, "B") end),
-		M = Boton("Mejora mayor", 75, 112, Mejora("M")),
-		m = Boton("Mejora menor", 186, 112, Mejora("m")),
+		B = Boton("BiS", 12, 60, function() ns.Marcar(elegidoBotin, elegidaMano, "B") end),
+		M = Boton("Mejora mayor", 71, 104, Mejora("M")),
+		m = Boton("Mejora menor", 174, 104, Mejora("m")),
 	}
+	-- La elegida, con el color de su marca en toda la ventana
+	e.marcas.B.color, e.marcas.M.color, e.marcas.m.color = { 1, 0.71, 0.29, 1 }, { 0.718, 0.651, 1, 1 }, { 0.498, 0.753, 1, 1 }
 	-- Un patrón no es BiS ni mejora: se necesita o no. En la web queda como Mejora mayor, P1.
-	e.necesito = Boton("Lo necesito", 12, 120, function() ns.Marcar(elegidoBotin, elegidaMano, "M", 1) end)
-	e.prioTxt = Texto(c, 13, "suave")
-	e.prioTxt:SetPoint("TOPLEFT", 316, -43)
+	e.necesito = Boton("Lo necesito", 12, 110, function() ns.Marcar(elegidoBotin, elegidaMano, "M", 1) end)
+	e.prioTxt = Texto(c, 12, "suave")
+	e.prioTxt:SetPoint("TOPLEFT", 294, -41)
 	e.prios = {}
 	for p = 1, 5 do
-		e.prios[p] = Boton(tostring(p), 382 + (p - 1) * 29, 30, function(w) ns.Marcar(elegidoBotin, elegidaMano, w.e, p) end)
+		e.prios[p] = Boton(tostring(p), 356 + (p - 1) * 27, 28, function(w) ns.Marcar(elegidoBotin, elegidaMano, w.e, p) end)
 	end
-	e.quitar = Boton("Quitar", 572, 76, function() ns.Marcar(elegidoBotin, elegidaMano, "X") end)
+	e.quitar = Boton("Quitar", 580, 70, function() ns.Marcar(elegidoBotin, elegidaMano, "X") end)
 
 	-- Las armas de una mano se marcan mano por mano
 	e.manos = {}
 	for i, mano in ipairs({ "P", "S" }) do
-		local b = E.Boton(e, "", 310, 28)
-		b:SetPoint("TOPLEFT", 12 + (i - 1) * 316, -34)
+		local b = E.Boton(e, "", 314, 26)
+		b:SetPoint("TOPLEFT", 12 + (i - 1) * 324, -34)
 		b:SetScript("OnClick", function()
 			e.GuardarNota()
 			elegidaMano = mano
@@ -287,10 +300,10 @@ local function CrearEditor(f)
 	end
 
 	-- La nota para los oficiales: se guarda sola con Intro, Esc, al elegir otro objeto o al cerrar
-	local n = E.Buscador(c, 636, "", function() end)
-	n:SetHeight(26)
+	local n = E.Buscador(c, 638, "", function() end)
+	n:SetHeight(24)
 	n:SetMaxLetters(200)
-	n:SetPoint("TOPLEFT", 12, -70)
+	n:SetPoint("TOPLEFT", 12, -65)
 	e.nota = n
 	-- true si había algo que guardar
 	function e.GuardarNota()
@@ -335,18 +348,23 @@ local function Crear()
 	cab:SetColorTexture(unpack(E.COLOR.panel))
 	cab:SetPoint("TOPLEFT", 1, -1)
 	cab:SetPoint("TOPRIGHT", -1, -1)
-	cab:SetHeight(90)
-	E.Raya(f, 1, -91, ANCHO - 2)
+	cab:SetHeight(84)
+	E.Raya(f, 1, -85, ANCHO - 2)
+	local rojo = f:CreateTexture(nil, "ARTWORK")
+	rojo:SetColorTexture(unpack(E.COLOR.rojo))
+	rojo:SetPoint("TOPLEFT")
+	rojo:SetPoint("TOPRIGHT")
+	rojo:SetHeight(3)
 	local logo = f:CreateTexture(nil, "ARTWORK")
 	logo:SetTexture("Interface\\AddOns\\DotFSync\\Media\\logo-128")
 	logo:SetSize(38, 38)
-	logo:SetPoint("TOPLEFT", 12, -8)
-	local titulo = Texto(f, 16, "oro", true)
+	logo:SetPoint("TOPLEFT", 12, -9)
+	local titulo = Texto(f, 15, "plata", true)
 	titulo:SetPoint("TOPLEFT", 60, -10)
 	titulo:SetText("Darkness of the Fallen")
-	f.titulo = Texto(f, 12, "suave", false, 400)
-	f.titulo:SetPoint("TOPLEFT", 60, -31)
-	f.fecha = Texto(f, 12, "suave", false, 380, "RIGHT")
+	f.titulo = Texto(f, 11, "suave")
+	f.titulo:SetPoint("TOPLEFT", 60, -30)
+	f.fecha = Texto(f, 11, "suave") -- sin ancho fijo ni pastilla: así llegó a no verse
 	f.fecha:SetPoint("TOPRIGHT", -52, -20)
 	local cerrar = CreateFrame("Button", nil, f)
 	cerrar:SetSize(32, 32)
@@ -361,7 +379,7 @@ local function Crear()
 	local x = 12
 	for i, p in ipairs({ { "Por jefe", "jefe" }, { "Por objeto", "objeto" }, { "Por jugador", "jugador" }, { "Reparto", "reparto" }, { "Sincronización", "sync" }, { "Ajustes", "ajustes" } }) do
 		local b = E.Pestana(f, p[1])
-		b:SetPoint("TOPLEFT", x, -53)
+		b:SetPoint("TOPLEFT", x, -50)
 		b.clave = p[2]
 		b:SetScript("OnClick", function(self)
 			modo = self.clave
@@ -374,8 +392,8 @@ local function Crear()
 	-- Raids (pestaña «Por jefe»)
 	f.raids = {}
 	for i, raid in ipairs(ns.BOTIN) do
-		local b = E.Boton(f, raid.corto, ({ 104, 104, 74 })[i] or 94, 30)
-		b:SetPoint("TOPLEFT", 12 + (i - 1) * 103, -104)
+		local b = E.Boton(f, raid.corto, ({ 104, 104, 74 })[i] or 94, 26)
+		b:SetPoint("TOPLEFT", 12 + (i - 1) * 103, -96)
 		b.raid = raid
 		b:SetScript("OnClick", function()
 			elegidoRaid, elegidoJefe, elegidoBotin = raid, nil, nil
@@ -388,7 +406,7 @@ local function Crear()
 	end
 
 	-- Izquierda
-	f.buscar = E.Buscador(f, IZQ, "Buscar", function(texto)
+	f.buscar = E.Buscador(f, IZQ, "Buscar jefe, objeto o jugador", function(texto)
 		filtro = texto:lower():gsub("^%s+", ""):gsub("%s+$", "")
 		ns.Pintar()
 	end)
@@ -398,12 +416,12 @@ local function Crear()
 
 	-- Derecha: cabecera del elegido
 	f.icono = f:CreateTexture(nil, "ARTWORK")
-	f.icono:SetSize(52, 52)
-	f.icono:SetPoint("TOPLEFT", X0, -104)
-	f.nombre = Texto(f, 20, "texto", true, 416)
-	f.nombre:SetPoint("TOPLEFT", X0 + 66, -108)
-	f.detalle = Texto(f, 13, "suave", false, 416)
-	f.detalle:SetPoint("TOPLEFT", X0 + 66, -136)
+	f.icono:SetSize(48, 48)
+	f.icono:SetPoint("TOPLEFT", X0, -95)
+	f.nombre = Texto(f, 17, "texto", true, 416)
+	f.nombre:SetPoint("TOPLEFT", X0 + 60, -98)
+	f.detalle = Texto(f, 12, "suave", false, 416)
+	f.detalle:SetPoint("TOPLEFT", X0 + 60, -123)
 	local zona = CreateFrame("Frame", nil, f)
 	zona:SetAllPoints(f.icono)
 	zona:EnableMouse(true)
@@ -416,7 +434,7 @@ local function Crear()
 	zona:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 	f.chk = E.Casilla(f, "Solo los de la banda")
-	f.chk:SetPoint("TOPRIGHT", -12, -120)
+	f.chk:SetPoint("TOPRIGHT", -12, -108)
 	f.chk:SetScript("OnClick", function(self)
 		ns.Poner("soloBanda", not self:GetChecked())
 		ns.Pintar()
@@ -427,35 +445,63 @@ local function Crear()
 	f.cabJugador = Cabeceras(f, COL_JUGADOR, true)
 	f.derObjeto = E.Lista(f, FILA_DER, FilaDer(COL_OBJETO, false))
 	f.derJugador = E.Lista(f, FILA_DER, FilaDer(COL_JUGADOR, true))
-	for _, l in ipairs({ f.derObjeto, f.derJugador }) do
-		l.sf:SetPoint("TOPLEFT", X0, -194)
-		l.sf:SetPoint("BOTTOMRIGHT", -12, 74)
-	end
 	f.cabRecibido = Cabeceras(f, COL_RECIBIDO, true)
 	f.derRecibido = E.Lista(f, FILA_DER, FilaDer(COL_RECIBIDO, true))
-	f.derRecibido.sf:SetPoint("TOPLEFT", X0, -194)
-	f.derRecibido.sf:SetPoint("BOTTOMRIGHT", -12, 74)
-	f.botonRecibido = E.Boton(f, "Recibido", 104, 28)
-	f.botonRecibido:SetPoint("TOPRIGHT", -12, -102)
-	f.botonRecibido:SetScript("OnClick", function() verRecibido = true ns.Pintar() end)
-	f.botonWishlist = E.Boton(f, "Wishlist", 104, 28)
-	f.botonWishlist:SetPoint("RIGHT", f.botonRecibido, "LEFT", 1, 0)
-	f.botonWishlist:SetScript("OnClick", function() verRecibido = false ns.Pintar() end)
+	f.cabBis = Cabeceras(f, COL_BIS, true)
+	f.derBis = E.Lista(f, FILA_DER, FilaDer(COL_BIS, true))
+	for _, l in ipairs({ f.derObjeto, f.derJugador, f.derRecibido, f.derBis }) do
+		l.sf:SetPoint("TOPLEFT", X0, -178)
+		l.sf:SetPoint("BOTTOMRIGHT", -12, 68)
+	end
+	f.vistas = {}
+	for i, k in ipairs({ "wishlist", "recibido", "wowhead" }) do
+		local b = E.Boton(f, "", 98, 26)
+		b:SetPoint("TOPRIGHT", -12 - (3 - i) * 97, -95)
+		b.vista = k
+		b:SetScript("OnClick", function(self) vista = self.vista ns.Pintar() end)
+		f.vistas[i] = b
+	end
 	f.cabReparto = CabecerasReparto(f)
 	f.tabla = E.Lista(f, FILA_DER, FilaDer(COL_REPARTO, true))
-	f.tabla.sf:SetPoint("TOPLEFT", 12, -170)
+	f.tabla.sf:SetPoint("TOPLEFT", 12, -154)
 	f.tabla.sf:SetPoint("BOTTOMRIGHT", -12, 12)
 	f.ayudaReparto = Texto(f, 12, "suave", false, 480)
-	f.ayudaReparto:SetPoint("TOPLEFT", X0, -112)
+	f.ayudaReparto:SetPoint("TOPLEFT", X0, -102)
 	f.ayudaReparto:SetText("Clic en una columna: ordenar. Clic en un jugador: qué se ha llevado.")
 	f.derJefe = E.Lista(f, FILA_BOTIN, FilaBotin)
-	f.derJefe.sf:SetPoint("TOPLEFT", X0, -168)
-	f.medir = Texto(f, 13) -- sin ancho: mide un texto antes de recortarlo
+	-- La primera vez: con qué especialización se mira el BiS de Wowhead
+	local p = CreateFrame("Frame", nil, f)
+	p:SetPoint("TOPLEFT", X0, -152)
+	p:SetPoint("TOPRIGHT", -12, -152)
+	p:SetHeight(38)
+	E.Fondo(p, "panel")
+	E.Marco(p, "borde")
+	local pt = Texto(p, 12, "texto")
+	pt:SetPoint("LEFT", 12, 0)
+	pt:SetText("Tu especialización, para el BiS de Wowhead:")
+	local _, miClase = UnitClass("player")
+	local specs = ns.Specs(miClase)
+	local function Elegir(id)
+		return function()
+			ns.ElegirSpec(id)
+			ns.Pintar()
+		end
+	end
+	for i, s in ipairs(specs) do
+		local b = E.Boton(p, s.nombre, 80, 24)
+		b:SetPoint("LEFT", 270 + (i - 1) * 79, 0)
+		b:SetScript("OnClick", Elegir(s.id))
+	end
+	local no = E.Boton(p, "Ahora no", 62, 24)
+	no:SetPoint("RIGHT", -7, 0)
+	no:SetScript("OnClick", Elegir("no"))
+	f.pregunta = p
+	f.medir = Texto(f, 12) -- sin ancho: mide un texto antes de recortarlo
 	f.medir:SetPoint("TOPLEFT")
 	f.medir:SetAlpha(0)
 	f.editor = CrearEditor(f)
 	f.derJefe.sf:SetPoint("BOTTOMRIGHT", f.editor, "TOPRIGHT", 0, 10)
-	f.vacio = Texto(f, 14, "suave", false, ANCHO - X0 - 40)
+	f.vacio = Texto(f, 13, "suave", false, ANCHO - X0 - 40)
 	f.vacio:SetWordWrap(true)
 	f.vacio:SetPoint("TOPLEFT", X0 + 12, -210)
 
@@ -463,27 +509,27 @@ local function Crear()
 	local barra = CreateFrame("Frame", nil, f)
 	barra:SetPoint("BOTTOMLEFT", X0, 12)
 	barra:SetPoint("BOTTOMRIGHT", -12, 12)
-	barra:SetHeight(52)
+	barra:SetHeight(48)
 	E.Fondo(barra, "panel")
 	E.Marco(barra)
 	f.barra = barra
-	f.pie = Texto(barra, 12, "suave")
+	f.pie = Texto(barra, 11, "suave")
 	f.pie:SetWordWrap(true)
 	f.pie:SetMaxLines(2)
 	f.pie:SetPoint("LEFT", 12, 0)
-	f.anunciar = E.Boton(barra, "Anunciar en banda", 150, 32, "principal")
+	f.anunciar = E.Boton(barra, "Anunciar quién lo pide", 150, 28, "principal")
 	f.anunciar:SetPoint("RIGHT", -10, 0)
 	f.anunciar:SetScript("OnClick", function() ns.Anunciar() end)
-	f.todo = E.Boton(barra, "Ver todo lo pedido", 136, 32)
+	f.todo = E.Boton(barra, "Ver todo lo pedido", 124, 28)
 	f.todo:SetPoint("RIGHT", f.anunciar, "LEFT", -8, 0)
 	f.todo:SetScript("OnClick", function() ns.Abrir() end)
 
 	-- Sincronización: un bloque de texto
-	f.sync = Texto(f, 14, "texto", false, ANCHO - 48)
+	f.sync = Texto(f, 13, "texto", false, ANCHO - 48)
 	f.sync:SetWordWrap(true)
 	f.sync:SetJustifyV("TOP")
 	f.sync:SetSpacing(5)
-	f.sync:SetPoint("TOPLEFT", 24, -110)
+	f.sync:SetPoint("TOPLEFT", 24, -100)
 
 	f.ajustes = ns.CrearAjustes(f)
 
@@ -541,6 +587,33 @@ local function TextoMarca(w, patron)
 	return est.color .. est.texto .. "|r" .. (w.e ~= "B" and (" P" .. w.p) or "")
 end
 
+-- Para quién es BiS según Wowhead sin que lo pida ni lo tenga: { clave, n, clase, asist, mes, dentro }
+local function SinPedir(d, id)
+	local l = {}
+	if not d or d.mia or not ns.Op("wowheadOtros") then return l end
+	local piden = {}
+	for _, w in ipairs(d.deseos[id] or {}) do piden[w.clave] = true end
+	for _, j in ipairs((ns.Reparto())) do
+		if not piden[j.clave] and (j.dentro or not soloBanda) and ns.BisDe(j.clave, id) == 1 then
+			local tiene = false
+			for _, o in ipairs(d.recibidos[j.clave] or {}) do if o.id == id then tiene = true end end
+			if not tiene then l[#l + 1] = j end
+		end
+	end
+	table.sort(l, function(a, b)
+		if a.dentro ~= b.dentro then return a.dentro end
+		return a.n < b.n
+	end)
+	return l
+end
+local function NadieLoPide(d, id)
+	local l = SinPedir(d, id)
+	if #l == 0 then return SUAVE .. "Nadie lo pide|r" end
+	local n = {}
+	for i = 1, math.min(#l, 4) do n[i] = l[i].n end
+	return SUAVE .. "Nadie lo pide. Wowhead: BiS para " .. table.concat(n, ", ") .. (#l > 4 and " y " .. (#l - 4) .. " más" or "") .. "|r"
+end
+
 -- Quién lo pide, en una línea. Si no caben todos, los que faltan se cuentan: nunca se cortan sin decirlo.
 local function QuienPide(id)
 	local personas, trozos = {}, {}
@@ -549,7 +622,7 @@ local function QuienPide(id)
 		for _, c in ipairs(ns.Candidatos(id)) do
 			if c.e == e and not c.tiene and (c.dentro or not soloBanda) then
 				personas[c.clave] = true
-				local antes = ultimo == e and "   " or (ultimo and "      " or "") .. PASTILLA[e] .. ns.ESTADOS[e].color .. CORTO[e] .. "|r  "
+				local antes = ultimo == e and "   " or (ultimo and "      " or "") .. PASTILLA[e] .. CORTO[e] .. "  "
 				ultimo = e
 				trozos[#trozos + 1] = antes .. (c.dentro and ns.ColorClase(c.clase) or SUAVE) .. c.n .. "|r"
 					.. (e ~= "B" and (SUAVE .. " P" .. c.p .. "|r") or "")
@@ -645,6 +718,8 @@ local function PintarEditor(d, completo)
 	else
 		texto = "No lo tienes marcado."
 	end
+	local rango, spec = ns.MiBis(id)
+	if rango then texto = texto .. PLATA .. "  Wowhead: " .. ns.RANGOS[rango] .. " para " .. spec.nombre .. ".|r" end
 	if cortada then texto = texto .. " La nota es larga: cámbiala en la web." end
 	e.estado:SetText(texto)
 end
@@ -690,7 +765,7 @@ local function PintarJefe(d)
 			local w = ns.MiDeseo(o[1])
 			if w and w.e and not w.tiene then mios = mios + 1 end
 		end
-		b.sub:SetText(filtro ~= "" and raidDe[jefe].corto or (#jefe.objetos .. " objetos" .. (completo and (", " .. pedidos .. " pedidos") or "")))
+		b.sub:SetText(filtro ~= "" and raidDe[jefe].corto or (completo and (pedidos .. " de " .. #jefe.objetos .. " pedidos") or (#jefe.objetos .. " objetos")))
 		b.lado:SetText(mios > 0 and (mios .. (mios == 1 and " tuyo" or " tuyos")) or "")
 		b.sel:SetShown(jefe == elegidoJefe)
 		b:SetScript("OnClick", function()
@@ -725,12 +800,14 @@ local function PintarJefe(d)
 		local id = o[1]
 		b.id = id
 		IconoObjeto(b.icono, id)
-		b.nombre:SetText(ns.Nombre(id) .. (o[4] ~= "" and ("  " .. SUAVE .. o[4] .. "|r") or ""))
+		b.nombre:SetText(ns.Nombre(id))
+		local rango = ns.MiBis(id)
+		b.tipo:SetText(o[4] .. (rango and (o[4] ~= "" and " · " or "") .. (rango == 1 and PLATA or "") .. "Wowhead: " .. ns.RANGOS[rango] .. (rango == 1 and "|r" or "") or ""))
 		local oficio = ns.Patron(id)
 		if completo then
 			local texto, personas = QuienPide(id)
 			for k in pairs(personas) do gente[k] = true end
-			b.sub:SetText(texto ~= "" and texto or SUAVE .. "Nadie lo pide|r")
+			b.sub:SetText(texto ~= "" and texto or NadieLoPide(d, id))
 		else
 			b.sub:SetText(oficio and (SUAVE .. "Patrón de " .. oficio .. "|r") or "")
 		end
@@ -742,7 +819,7 @@ local function PintarJefe(d)
 		if w and w.estado == "pendiente" then marca = (w.e and marca or SUAVE .. "Quitado|r") .. " |cffffd08a(sin subir)|r" end
 		if w and w.estado == "peticion" then marca = "|cffffd08aPetición enviada|r" end
 		if w and w.estado == "error" then marca = marca .. " |cffff8a8a(rechazado)|r" end
-		b.marca:SetText(marca)
+		b.marca:SetText(marca ~= "" and "Tu marca: " .. marca or "")
 		b.sel:SetShown(id == elegidoBotin)
 		b:SetScript("OnEnter", function(self)
 			TooltipObjeto(self)
@@ -774,7 +851,7 @@ local function PintarJefe(d)
 		local n = 0
 		for _ in pairs(gente) do n = n + 1 end
 		v.detalle:SetText(elegidoRaid.corto .. ", " .. #objetos .. " objetos"
-			.. (completo and (". " .. n .. (n == 1 and " persona pide algo." or " personas piden algo.")) or ""))
+			.. (completo and (", " .. n .. (n == 1 and " persona pide algo" or " personas piden algo")) or ""))
 	end
 	v.vacio:SetText(#lista == 0 and ("Nada coincide con «" .. filtro .. "».") or "")
 	PintarEditor(d, completo)
@@ -818,6 +895,11 @@ local function PintarObjeto(d)
 		for _, c in ipairs(ns.Candidatos(elegidoObjeto)) do
 			if not soloBanda or (c.dentro and not c.tiene) then filas[#filas + 1] = c end
 		end
+		local piden = #filas
+		-- Al final, para quién es BiS según Wowhead aunque no lo pida: solo informa, no se anuncia
+		for _, j in ipairs(SinPedir(d, elegidoObjeto)) do
+			filas[#filas + 1] = { n = j.n, clave = j.clave, clase = j.clase, asist = j.asist, botin = j.mes, dentro = j.dentro }
+		end
 		IconoObjeto(v.icono, elegidoObjeto)
 		v.nombre:SetText(ns.Nombre(elegidoObjeto))
 		local _, _, _, _, _, tipo, subtipo, _, hueco = ns.InfoObjeto(elegidoObjeto)
@@ -826,6 +908,7 @@ local function PintarObjeto(d)
 		for _, x in ipairs({ hueco and _G[hueco] or "", subtipo or tipo or "", jefe or "" }) do
 			if x ~= "" then partes[#partes + 1] = x end
 		end
+		partes[#partes + 1] = piden == 1 and "1 lo pide" or piden .. " lo piden"
 		v.detalle:SetText(table.concat(partes, ", "))
 	end
 	for i, c in ipairs(filas) do
@@ -838,11 +921,13 @@ local function PintarObjeto(d)
 		local gris = vale and "" or SUAVE
 		local fin = vale and "" or "|r"
 		fila.c[1]:SetText(ns.ColorClase(c.clase) .. c.n .. "|r" .. (c.nota and SUAVE .. " (nota)|r" or ""))
-		fila.c[2]:SetText(PASTILLA[c.e] .. (vale and est.color or SUAVE) .. est.texto .. "|r")
-		fila.c[3]:SetText(gris .. c.p .. fin)
-		fila.c[4]:SetText(c.asist and ((not vale and SUAVE or c.asist >= 85 and "|cff9ff3b3" or "|cffffb54a") .. c.asist .. " %|r") or "—")
-		fila.c[5]:SetText(gris .. (c.botin and tostring(c.botin) or "—") .. fin)
-		fila.c[6]:SetText(SUAVE .. (c.tiene and "Ya lo tiene" or (c.dentro and "|cff9ff3b3Dentro|r" or "Fuera")) .. "|r")
+		fila.c[2]:SetText(est and PASTILLA[c.e] .. (vale and est.color or SUAVE) .. est.texto .. "|r" or SUAVE .. "No lo pide|r")
+		fila.c[3]:SetText(gris .. (c.p or "—") .. fin)
+		local rango, spec = ns.BisDe(c.clave, elegidoObjeto)
+		fila.c[4]:SetText(not ns.Op("wowheadOtros") and "" or rango and TextoRango(rango) or SUAVE .. (not spec and "Sin especializ." or next(spec.bis) and "No está" or "Sin datos") .. "|r")
+		fila.c[5]:SetText(c.asist and ((not vale and SUAVE or c.asist >= 85 and "|cffececee" or "|cffffb54a") .. c.asist .. " %|r") or "—")
+		fila.c[6]:SetText(gris .. (c.botin and tostring(c.botin) or "—") .. fin)
+		fila.c[7]:SetText(SUAVE .. (c.tiene and "Ya lo tiene" or (c.dentro and "|cff9ff3b3Dentro|r" or "Fuera")) .. "|r")
 		fila.clave = c.clave
 		fila.nota = c.nota
 		fila:SetScript("OnEnter", function(self)
@@ -851,12 +936,16 @@ local function PintarObjeto(d)
 			if self.nota then GameTooltip:AddLine(self.nota, 1, 1, 1, true) end
 			local _, n = ns.Recibidos(self.clave)
 			GameTooltip:AddLine(TextoLlevado(n), 1, 1, 1, true)
-			GameTooltip:AddLine("Clic: su wishlist entera", 0.62, 0.57, 0.5)
+			local r, s = ns.BisDe(self.clave, elegidoObjeto)
+			if ns.Op("wowheadOtros") then
+				GameTooltip:AddLine("Wowhead: " .. (not s and "en la web no consta su especialización" or (r and ns.RANGOS[r] or next(s.bis) and "no está en su guía" or "su guía aún no valora las raids") .. " (" .. s.nombre .. ")"), 0.87, 0.88, 0.9)
+			end
+			GameTooltip:AddLine("Clic: su wishlist entera", 0.68, 0.67, 0.7)
 			GameTooltip:Show()
 		end)
 		fila:SetScript("OnClick", function(self)
 			elegidoJugador = self.clave
-			modo, verRecibido = "jugador", false
+			modo, vista = "jugador", "wishlist"
 			ns.Pintar()
 		end)
 	end
@@ -874,9 +963,9 @@ local function PintarObjeto(d)
 	-- Lo que saldrá en el chat se lee antes de mandarlo
 	local texto = elegidoObjeto and (IsInRaid() or IsInGroup()) and TextoAnuncio(elegidoObjeto) or ""
 	v.pie:SetWidth(listaBotin and 330 or 474)
-	v.pie:SetText(texto ~= "" and ("Se enviará: " .. texto) or "Orden: lo que pide, prioridad, asistencia y menos botín, igual que en la web.")
+	v.pie:SetText(texto ~= "" and ("Se enviará: " .. texto) or "Orden: lo que pide, prioridad, asistencia y menos botín, igual que en la web." .. (ns.Op("wowheadOtros") and "\nWowhead solo orienta: no cambia el orden." or ""))
 	local hecho = anunciado ~= nil and anunciado == elegidoObjeto
-	v.anunciar:SetText(hecho and "Anunciado" or "Anunciar en banda")
+	v.anunciar:SetText(hecho and "Anunciado" or "Anunciar quién lo pide")
 	v.anunciar:SetEnabled(texto ~= "" and not hecho)
 	v.todo:SetShown(listaBotin ~= nil)
 end
@@ -892,7 +981,7 @@ local function IconoClase(t, clase)
 	end
 end
 local function TextoAsistencia(asist)
-	return asist and ((asist >= 85 and "|cff9ff3b3" or "|cffffb54a") .. asist .. " %|r") or SUAVE .. "—|r"
+	return asist and ((asist >= 85 and "|cffececee" or "|cffffb54a") .. asist .. " %|r") or SUAVE .. "—|r"
 end
 
 -- Lo que se ha llevado el jugador elegido, lo último primero
@@ -914,6 +1003,36 @@ local function PintarRecibido(lista)
 		end)
 	end
 	v.derRecibido:Fin(#lista)
+end
+
+-- Lo que recomienda Wowhead a su especialización, por hueco, y si lo pide
+local function PintarBis(d, lista, recibido)
+	local pide, tiene = {}, {}
+	for _, w in ipairs(d and d.porJugador[elegidoJugador] or {}) do pide[w.id] = w end
+	for _, o in ipairs(recibido) do if o.id then tiene[o.id] = true end end
+	for i, o in ipairs(lista) do
+		local fila = v.derBis:Fila(i)
+		local w = pide[o.id]
+		fila.id = o.id
+		fila.icono:Show()
+		IconoObjeto(fila.icono, o.id)
+		fila.fondo:SetShown(i % 2 == 0)
+		fila.c[1]:SetText(ns.Nombre(o.id))
+		fila.c[2]:SetText(TextoRango(o.rango))
+		fila.c[3]:SetText(SUAVE .. o.hueco .. "|r")
+		fila.c[4]:SetText(o.jefe)
+		fila.c[5]:SetText((tiene[o.id] or w and w.tiene) and "|cff8fe0a4Lo tiene|r" or w and PASTILLA[w.e] .. ns.ESTADOS[w.e].color .. ns.ESTADOS[w.e].texto .. "|r" or SUAVE .. "No lo pide|r")
+		fila:SetScript("OnEnter", TooltipObjeto)
+		fila:SetScript("OnClick", function(self)
+			if IsModifiedClick("CHATLINK") then return ns.Enlazar(self.id) end
+			-- A su jefe: allí se ve quién lo pide y se puede marcar
+			local info = ns.DelBotin(self.id)
+			elegidoRaid, elegidoJefe, elegidoBotin, modo = info.raid, info.jefe, self.id, "jefe"
+			LimpiarBusqueda()
+			ns.Pintar()
+		end)
+	end
+	v.derBis:Fin(#lista)
 end
 
 -- Toda la raid de un vistazo: cuánto se ha llevado cada uno y con qué
@@ -938,7 +1057,7 @@ local function PintarReparto()
 	for _, b in ipairs(v.cabReparto) do
 		local si = b.campo == campo
 		b.letra:SetText(b.titulo .. (si and (menorPrimero and " ↑" or " ↓") or ""))
-		b.letra:SetTextColor(unpack(E.COLOR[si and "oro" or "suave"]))
+		b.letra:SetTextColor(unpack(E.COLOR[si and "claro" or "suave"]))
 	end
 	for i, j in ipairs(lista) do
 		local fila = v.tabla:Fila(i)
@@ -946,7 +1065,7 @@ local function PintarReparto()
 		fila.icono:Show()
 		IconoClase(fila.icono, j.clase)
 		fila.fondo:SetShown(i % 2 == 0)
-		local function Numero(n, color) return (n > 0 and (color or "|cffe9e6df") or SUAVE) .. n .. "|r" end
+		local function Numero(n, color) return (n > 0 and (color or "|cffececee") or SUAVE) .. n .. "|r" end
 		fila.c[1]:SetText(ns.ColorClase(j.clase) .. j.n .. "|r")
 		fila.c[2]:SetText(Numero(j.B, ns.ESTADOS.B.color))
 		fila.c[3]:SetText(Numero(j.M, ns.ESTADOS.M.color))
@@ -968,7 +1087,7 @@ local function PintarReparto()
 			GameTooltip:Show()
 		end)
 		fila:SetScript("OnClick", function(self)
-			elegidoJugador, verRecibido, modo = self.clave, true, "jugador"
+			elegidoJugador, vista, modo = self.clave, "recibido", "jugador"
 			LimpiarBusqueda()
 			v.derRecibido:Ir(0)
 			ns.Pintar()
@@ -1011,16 +1130,19 @@ local function PintarJugador(d)
 	local r = d and elegidoJugador and d.raiders[elegidoJugador]
 	local deseos = elegidoJugador and ns.DeseosDe(elegidoJugador) or {}
 	local recibido, llevado = ns.Recibidos(elegidoJugador)
-	v.botonWishlist:SetText("Wishlist (" .. #deseos .. ")")
-	v.botonRecibido:SetText("Recibido (" .. #recibido .. ")")
-	v.botonWishlist:Elegir(not verRecibido)
-	v.botonRecibido:Elegir(verRecibido)
+	local _, spec = ns.BisDe(elegidoJugador)
+	local bis = ns.ListaBis(spec)
+	for i, t in ipairs({ "Wishlist (" .. #deseos .. ")", "Recibido (" .. #recibido .. ")", "Wowhead (" .. #bis .. ")" }) do
+		v.vistas[i]:SetText(t)
+		v.vistas[i]:Elegir(v.vistas[i].vista == vista)
+	end
 	PintarRecibido(recibido)
+	PintarBis(d, bis, recibido)
 	if elegidoJugador then
 		local clase = r and r.clase
 		IconoClase(v.icono, clase)
 		v.nombre:SetText(ns.ColorClase(clase) .. ((r and r.n) or (deseos[1] and deseos[1].n) or "") .. "|r")
-		v.detalle:SetText((r and r.asist and "Asistencia del mes " .. r.asist .. " %. " or "") .. TextoLlevado(llevado)
+		v.detalle:SetText((spec and spec.nombre .. ". " or "") .. (r and r.asist and "Asistencia del mes " .. r.asist .. " %. " or "") .. TextoLlevado(llevado)
 			.. (llevado.total > 0 and ". Este mes: " .. llevado.mes or "") .. ".")
 	end
 	for i, w in ipairs(deseos) do
@@ -1032,10 +1154,12 @@ local function PintarJugador(d)
 		fila.c[1]:SetText(ns.Nombre(w.id) .. (w.nota and SUAVE .. " (nota)|r" or ""))
 		fila.c[2]:SetText(PASTILLA[w.e] .. (w.tiene and SUAVE or est.color) .. est.texto .. "|r")
 		fila.c[3]:SetText(tostring(w.p))
+		local rango = ns.BisDe(elegidoJugador, w.id)
+		fila.c[4]:SetText(rango and TextoRango(rango) or SUAVE .. "—|r")
 		local info = d and d.objetos[w.id]
 		local botin = ns.DelBotin(w.id)
-		fila.c[4]:SetText(info and info.jefe ~= "" and info.jefe or botin and botin.jefe.nombre or "—")
-		fila.c[5]:SetText(w.tiene and SUAVE .. "Lo tiene|r" or "")
+		fila.c[5]:SetText(info and info.jefe ~= "" and info.jefe or botin and botin.jefe.nombre or "—")
+		fila.c[6]:SetText(w.tiene and SUAVE .. "Lo tiene|r" or "")
 		fila.id = w.id
 		fila:SetScript("OnEnter", function(self)
 			TooltipObjeto(self)
@@ -1065,10 +1189,12 @@ local function PintarJugador(d)
 	end
 	v.derJugador:Fin(#deseos)
 	v.vacio:SetText(d and #lista == 0 and ("Nada coincide con «" .. filtro .. "».")
-		or verRecibido and #recibido == 0 and "Todavía no se ha llevado nada."
-		or not verRecibido and #deseos == 0 and "No tiene nada en la wishlist." or "")
+		or vista == "recibido" and #recibido == 0 and "Todavía no se ha llevado nada."
+		or vista == "wowhead" and #bis == 0 and (spec and "La guía de Wowhead de " .. spec.nombre .. " aún no valora el botín de raid." or "En la web no consta su especialización: sin ella no se sabe qué le recomienda Wowhead.")
+		or vista == "wishlist" and #deseos == 0 and "No tiene nada en la wishlist." or "")
 	v.pie:SetWidth(630)
-	v.pie:SetText(verRecibido and "Todo lo que se ha llevado, según el historial de botín de la web. Mayús + clic: enlazarlo en el chat."
+	v.pie:SetText(vista == "wowhead" and "Guía de Wowhead del " .. ns.BIS_FECHA .. ", no lo que marca el jugador. 2.ª opción: «Great»; 3.ª: «Good».\nClic en un objeto: verlo en su jefe."
+		or vista == "recibido" and "Todo lo que se ha llevado, según el historial de botín de la web. Mayús + clic: enlazarlo en el chat."
 		or "Clic en un objeto: " .. (d and d.mia and "cambiarlo" or "quién más lo pide") .. ". Mayús + clic: enlazarlo en el chat.")
 	v.anunciar:Hide()
 	v.todo:Hide()
@@ -1086,7 +1212,7 @@ end
 local function TextoSync(d, motivo)
 	local l = {}
 	local char = ns.Personaje and ns.Personaje()
-	l[#l + 1] = ns.ORO .. "Tus personajes en la web|r"
+	l[#l + 1] = ns.ACENTO .. "Tus personajes en la web|r"
 	if char and char.capturado then
 		l[#l + 1] = ("%s: datos capturados %s."):format(char.nombre or "?", Hace(char.capturado))
 		l[#l + 1] = not ns.Op("banco") and "Banco: apagado en Ajustes." or char.bancoFecha and ("Banco: copia de %s (se actualiza al abrir el banco)."):format(Hace(char.bancoFecha))
@@ -1096,7 +1222,7 @@ local function TextoSync(d, motivo)
 	end
 	if not ns.SoyEmisor() then l[#l + 1] = "El juego solo guarda al hacer |cffffd08a/reload|r o al salir; entonces el programa DotFSync lo sube a darknessofthefallen.com › Mi perfil › Inventario." end
 	l[#l + 1] = " "
-	l[#l + 1] = ns.ORO .. "Wishlist de la hermandad|r"
+	l[#l + 1] = ns.ACENTO .. "Wishlist de la hermandad|r"
 	if d then
 		local n = 0
 		for _ in pairs(d.porJugador) do n = n + 1 end
@@ -1115,11 +1241,11 @@ local function TextoSync(d, motivo)
 	local compartir = ns.TextoCompartir(Hace)
 	if #compartir > 0 then
 		l[#l + 1] = " "
-		l[#l + 1] = ns.ORO .. "Entre addons|r"
+		l[#l + 1] = ns.ACENTO .. "Entre addons|r"
 		for _, x in ipairs(compartir) do l[#l + 1] = x end
 	end
 	l[#l + 1] = " "
-	l[#l + 1] = ns.ORO .. "Atajos|r"
+	l[#l + 1] = ns.ACENTO .. "Atajos|r"
 	l[#l + 1] = "/dotf: abrir esta ventana.  Alt + clic en un objeto: quién lo pide.  /dotf ajustes: qué hace el addon y qué no."
 	l[#l + 1] = "/dotfsync: resumen de la captura en el chat.  /dotf minimapa: enseñar u ocultar el botón del minimapa."
 	return table.concat(l, "\n")
@@ -1145,29 +1271,39 @@ function ns.Pintar()
 	local enJugador = modo == "jugador"
 	v.titulo:SetText(enSync and "Qué se sube y qué se baja" or enAjustes and "Qué hace el addon y qué no"
 		or enObjeto and listaBotin and ("Reparto" .. (jefeBotin and (" de " .. jefeBotin) or "")) or enJefe and "Botín por jefe" or enReparto and "Qué se ha llevado cada uno" or "Wishlist")
-	v.fecha:SetText(d and (VERDE .. "Wishlist de la web del " .. (d.fecha or "?")) or AMBAR .. "Sin wishlist: mira Sincronización")
+	v.fecha:SetText(d and ("Wishlist de la web del " .. (d.fecha or "?")) or "|cffffd08aSin wishlist: mira Sincronización|r")
 	for _, x in ipairs({ v.buscar, v.vacio }) do x:SetShown(not enSync and not enAjustes) end
 	for _, x in ipairs({ v.izq.sf, v.icono, v.nombre, v.detalle }) do x:SetShown(not enSync and not enAjustes and not enReparto) end
-	v.nombre:SetWidth(enJugador and 370 or 416)
+	v.nombre:SetWidth(enJugador and 296 or 416)
 	v.detalle:SetWidth(enJugador and 590 or 416)
+	local otros = ns.Op("wowheadOtros")
+	if not otros and vista == "wowhead" then vista = "wishlist" end
+	local pregunta = enJefe and ns.PreguntarSpec()
+	v.pregunta:SetShown(pregunta)
+	v.derJefe.sf:SetPoint("TOPLEFT", X0, pregunta and -198 or -152)
 	v.chk:SetShown(enObjeto or enReparto or (enJefe and completo))
-	v.chk:SetPoint("TOPRIGHT", -12, enReparto and -109 or -120)
-	v.buscar:SetPoint("TOPLEFT", 12, enJefe and -142 or -104)
-	v.izq.sf:SetPoint("TOPLEFT", 12, enJefe and -182 or -144)
+	v.chk:SetPoint("TOPRIGHT", -12, enReparto and -102 or -108)
+	v.buscar:SetPoint("TOPLEFT", 12, enJefe and -130 or -96)
+	v.izq.sf:SetPoint("TOPLEFT", 12, enJefe and -166 or -132)
 	v.barra:SetShown(enObjeto or enJugador)
 	Mostrar(v.raids, enJefe)
 	v.derJefe.sf:SetShown(enJefe)
 	v.editor:SetShown(enJefe)
 	v.derObjeto.sf:SetShown(enObjeto)
-	v.derJugador.sf:SetShown(enJugador and not verRecibido)
-	v.derRecibido.sf:SetShown(enJugador and verRecibido)
-	Mostrar({ v.botonWishlist, v.botonRecibido }, enJugador)
+	v.derJugador.sf:SetShown(enJugador and vista == "wishlist")
+	v.derRecibido.sf:SetShown(enJugador and vista == "recibido")
+	v.derBis.sf:SetShown(enJugador and vista == "wowhead")
+	Mostrar(v.vistas, enJugador)
+	v.vistas[3]:SetShown(enJugador and otros)
 	v.tabla.sf:SetShown(enReparto)
 	v.ayudaReparto:SetShown(enReparto)
 	Mostrar(v.cabReparto, enReparto)
 	Mostrar(v.cabObjeto, enObjeto)
-	Mostrar(v.cabJugador, enJugador and not verRecibido)
-	Mostrar(v.cabRecibido, enJugador and verRecibido)
+	v.cabObjeto[4]:SetShown(enObjeto and otros)
+	Mostrar(v.cabJugador, enJugador and vista == "wishlist")
+	v.cabJugador[4]:SetShown(enJugador and vista == "wishlist" and otros)
+	Mostrar(v.cabRecibido, enJugador and vista == "recibido")
+	Mostrar(v.cabBis, enJugador and vista == "wowhead")
 	v.sync:SetShown(enSync)
 	v.ajustes:SetShown(enAjustes)
 	v.icono:SetTexCoord(0, 1, 0, 1)

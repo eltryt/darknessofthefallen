@@ -356,7 +356,7 @@ local function RecibirDatos(k, quien, texto)
 	if not d.raiders[yo] and d.raiders[corta] then yo = corta end
 	local r = d.raiders[yo]
 	local l = { Fila("DWISH", 1, d.fecha, d.t, "mia") }
-	if r then l[#l + 1] = Fila("R", r.n, r.clase, "", "", r.entero) end
+	if r then l[#l + 1] = Fila("R", r.n, r.clase, "", "", r.entero, r.spec or "") end
 	for _, w in ipairs(d.porJugador[yo] or {}) do
 		l[#l + 1] = Fila("W", w.id, r and r.n or c.nombre, w.e, w.p, w.tiene and 1 or 0, w.nota, r and r.entero or c.nombre)
 	end

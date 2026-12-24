@@ -7,7 +7,7 @@ local LOGO = "Interface\\AddOns\\DotFSync\\Media\\logo"
 
 local function Ayuda(owner)
 	GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
-	GameTooltip:AddLine(ns.ORO .. "Darkness of the Fallen|r · DotFSync")
+	GameTooltip:AddLine(ns.ACENTO .. "Darkness of the Fallen|r · DotFSync")
 	local d = ns.Datos()
 	if d then
 		GameTooltip:AddLine(("Wishlist: %d deseos · web del %s"):format(d.nDeseos, d.fecha or "?"), 1, 1, 1)

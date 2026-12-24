@@ -6,6 +6,7 @@ local E = ns.E
 local DEFECTO = {
 	abrirJefe = true, raid_barrow = true, raid_hyjal = true, raid_onyxia = true,
 	abrirBotin = true,
+	wowhead = true, wowheadOtros = true,
 	altClic = true, tooltip = true, soloBanda = false,
 	compartir = true, compartirTodo = false, recibir = true,
 	bolsas = true, banco = true, oro = true, avisoBanco = true,
@@ -62,16 +63,16 @@ end
 -- ---------------------------------------------------------------------------------------
 -- { clave, texto, explicación, de qué otro ajuste depende }
 local IZQUIERDA = {
+	{ titulo = "Recomendaciones de Wowhead" },
+	{ "wowhead", "Enseñar qué objetos son BiS según Wowhead", "Solo es una recomendación: nunca marca nada por ti." },
+	{ specs = true },
+	{ "wowheadOtros", "Verlo también de los demás", "Para los oficiales: en Por objeto y en Por jugador." },
 	{ titulo = "Abrir la ventana sola" },
 	{ "abrirJefe", "Al matar a un jefe", "Con todo su botín y quién lo pide." },
 	{ "raid_barrow", "En Barrow Deeps", nil, "abrirJefe" },
 	{ "raid_hyjal", "En Hyjal Summit", nil, "abrirJefe" },
 	{ "raid_onyxia", "En Onyxia", nil, "abrirJefe" },
 	{ "abrirBotin", "Al despojar", "Solo si cae algo que alguien pide." },
-	{ titulo = "Pasar datos entre addons" },
-	{ "compartir", "Pasar los míos a un oficial de botín", "Si no tienes el programa: equipo, profesiones y marcas." },
-	{ "compartirTodo", "También bolsas, banco y oro", nil, "compartir" },
-	{ "recibir", "Recibir los de la hermandad", "Si tienes el programa y eres oficial de botín." },
 	{ titulo = "Tamaño de la ventana" },
 }
 local DERECHA = {
@@ -80,41 +81,66 @@ local DERECHA = {
 	{ "tooltip", "Quién pide cada objeto, en su descripción", "Al pasar el ratón por encima." },
 	{ "altClic", "Alt + clic en un objeto", "Abre quién lo pide." },
 	{ "soloBanda", "Solo los de la banda", "En grupo, oculta a los que no están. Es la misma casilla que en la ventana." },
+	{ titulo = "Pasar datos entre addons" },
+	{ "compartir", "Pasar los míos a un oficial de botín", "Si no tienes el programa: equipo, profesiones y marcas." },
+	{ "compartirTodo", "También bolsas, banco y oro", nil, "compartir" },
+	{ "recibir", "Recibir los de la hermandad", "Si tienes el programa y eres oficial de botín." },
 	{ titulo = "Qué se guarda para la web" },
 	{ nota = "Lo que apagues se borra y sale vacío en Mi perfil › Inventario." },
 	{ "bolsas", "Bolsas" },
 	{ "banco", "Banco" },
 	{ "oro", "Oro" },
-	{ titulo = "Avisos" },
 	{ "avisoBanco", "Avisar en el chat al leer el banco" },
 }
+
+-- Tu especialización: sin elegir ninguna, vale la que tienes en la web
+local function Specs(p, x, y)
+	p.specTexto = E.Texto(p, 12, "suave")
+	p.specTexto:SetPoint("TOPLEFT", x, y)
+	p.specNota = E.Texto(p, 11, "suave")
+	p.specNota:SetPoint("TOPLEFT", x, y - 46)
+	local _, clase = UnitClass("player")
+	for i, s in ipairs(ns.Specs(clase)) do
+		local b = E.Boton(p, s.nombre, 98, 24)
+		b:SetPoint("TOPLEFT", x + (i - 1) * 97, y - 18)
+		b.spec = s
+		b:SetScript("OnClick", function()
+			ns.ElegirSpec(s.id)
+			ns.Pintar()
+		end)
+		p.specs[i] = b
+	end
+end
 
 local function Columna(p, lista, x)
 	local y = 0
 	for _, a in ipairs(lista) do
 		if a.titulo then
-			if y < 0 then y = y - 14 end
-			local t = E.Texto(p, 14, "oro", true)
+			if y < 0 then y = y - 12 end
+			local t = E.Texto(p, 13, "plata", true)
 			t:SetPoint("TOPLEFT", x, y)
 			t:SetText(a.titulo)
-			E.Raya(p, x, y - 22, 440)
-			y = y - 32
+			E.Raya(p, x, y - 20, 440)
+			y = y - 29
 		elseif a.nota then
-			local t = E.Texto(p, 12, "suave")
+			local t = E.Texto(p, 11, "suave")
 			t:SetPoint("TOPLEFT", x, y)
 			t:SetText(a.nota)
-			y = y - 22
+			y = y - 19
+		elseif a.specs then
+			Specs(p, x + 24, y)
+			y = y - 66
 		else
 			local clave, texto, detalle, depende = unpack(a, 1, 4)
 			local c = E.Casilla(p, texto, detalle)
-			c:SetPoint("TOPLEFT", x + (depende and 26 or 0), y)
+			c:SetPoint("TOPLEFT", x + (depende and 24 or 0), y)
 			c.clave, c.depende = clave, depende
 			c:SetScript("OnClick", function(self)
 				ns.Poner(self.clave, not self:GetChecked())
 				ns.Pintar()
 			end)
 			p.casillas[#p.casillas + 1] = c
-			y = y - (detalle and 41 or 26)
+			y = y - (detalle and 37 or 24)
 		end
 	end
 	return y
@@ -122,14 +148,14 @@ end
 
 function ns.CrearAjustes(f)
 	local p = CreateFrame("Frame", nil, f)
-	p:SetPoint("TOPLEFT", 24, -108)
+	p:SetPoint("TOPLEFT", 24, -98)
 	p:SetPoint("BOTTOMRIGHT", -24, 16)
-	p.casillas, p.escalas = {}, {}
+	p.casillas, p.escalas, p.specs = {}, {}, {}
 	local y = Columna(p, IZQUIERDA, 0)
 	Columna(p, DERECHA, 492)
 	for i, escala in ipairs(ESCALAS) do
-		local b = E.Boton(p, math.floor(escala * 100 + 0.5) .. " %", 64, 30)
-		b:SetPoint("TOPLEFT", (i - 1) * 63, y)
+		local b = E.Boton(p, math.floor(escala * 100 + 0.5) .. " %", 62, 26)
+		b:SetPoint("TOPLEFT", (i - 1) * 61, y)
 		b.escala = escala
 		b:SetScript("OnClick", function()
 			DotFSyncOpciones.escala = escala
@@ -143,7 +169,7 @@ function ns.CrearAjustes(f)
 		p.escalas[i] = b
 	end
 	-- Restablecer pide un segundo clic: también cambia lo que se comparte
-	local r = E.Boton(p, "Restablecer ajustes", 210, 30)
+	local r = E.Boton(p, "Restablecer ajustes", 190, 26)
 	r:SetPoint("BOTTOMLEFT", 0, 0)
 	r:SetScript("OnHide", function(self)
 		self.seguro = false
@@ -153,7 +179,7 @@ function ns.CrearAjustes(f)
 		self.seguro = not self.seguro
 		self:SetText(self.seguro and "¿Seguro? Pulsa otra vez" or "Restablecer ajustes")
 		if self.seguro then return end
-		DotFSyncOpciones.ajustes = {}
+		DotFSyncOpciones.ajustes, DotFSyncOpciones.specs = {}, nil
 		ns.Poner("minimapa", true)
 		p.escalas[3]:Click() -- 100 %
 		ns.Pintar()
@@ -166,6 +192,15 @@ function ns.PintarAjustes(p)
 		c:SetChecked(ns.Op(c.clave))
 		local vale = not c.depende or ns.Op(c.depende)
 		c:SetEnabled(vale)
+	end
+	local s, origen = ns.MiSpec()
+	local si = ns.Op("wowhead")
+	p.specTexto:SetText("Tu especialización" .. (origen == "web" and " (la de la web)" or s and "" or ": elige una"))
+	p.specNota:SetText(not s and "" or next(s.bis) and "Guía de Wowhead del " .. ns.BIS_FECHA .. "."
+		or "Wowhead aún no valora el botín de raid para " .. s.nombre .. ".")
+	for _, b in ipairs(p.specs) do
+		b:Elegir(b.spec == s)
+		b:SetEnabled(si)
 	end
 	for _, b in ipairs(p.escalas) do b:Elegir(b.escala == ns.Escala()) end
 end

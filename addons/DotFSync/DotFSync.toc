@@ -2,7 +2,7 @@
 ## Title: |cffc9a25aDotF|r Sync
 ## Notes: El botín de cada jefe, quién lo pide y tu wishlist, unido a darknessofthefallen.com. /dotf
 ## Author: Darkness of the Fallen
-## Version: 1.7.0
+## Version: 1.8.0
 ## IconTexture: Interface\AddOns\DotFSync\Media\logo
 ## AddonCompartmentFunc: DotFSync_OnCompartmentClick
 ## AddonCompartmentFuncOnEnter: DotFSync_OnCompartmentEnter
@@ -11,6 +11,7 @@
 
 Wishlist.lua
 Botin.lua
+Bis.lua
 Datos.lua
 Marcas.lua
 Estilo.lua

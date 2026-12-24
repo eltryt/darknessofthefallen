@@ -5,7 +5,7 @@
 -- botín, líderes de raid y más); con las demás claves, solo la tuya («mia»). El juego lo lee al entrar o con /reload: no hay que
 -- copiar ni pegar nada. Formato del texto (public/addon-export.js), una línea por registro:
 --   DWISH;1;<fecha legible>;<marca de tiempo>[;mia | ;pasa]
---   R;<nombre>;<CLASE en inglés>;<asistencia del mes 0-100>;<objetos recibidos este mes>;<nombre y apellido>
+--   R;<nombre>;<CLASE en inglés>;<asistencia del mes 0-100>;<objetos recibidos este mes>;<nombre y apellido>[;<especialización, como en Bis.lua>]
 --   W;<id del objeto>;<nombre>;<B|M|m: BiS, Mejora mayor, Mejora menor>;<prioridad 1-5>;<1 si ya lo tiene>;<nota>;<nombre y apellido>
 --   H;<id del objeto>;<nombre y apellido>;<P|S: mano principal o secundaria>;<B|M|m>;<prioridad>;<1 si ya lo tiene>;<nota>
 --     (una por mano, solo en las armas de una mano pedidas para la secundaria o para las dos)
@@ -14,8 +14,8 @@
 --   I;<id del objeto>;<nombre del objeto>;<jefe>
 local _, ns = ...
 
-ns.ORO = "|cffc9a25a"
-function ns.Avisar(msg) DEFAULT_CHAT_FRAME:AddMessage(ns.ORO .. "DotFSync|r: " .. msg) end
+ns.ACENTO = "|cffff7a80" -- el carmesí del logo, aclarado para leerse sobre negro
+function ns.Avisar(msg) DEFAULT_CHAT_FRAME:AddMessage(ns.ACENTO .. "DotFSync|r: " .. msg) end
 
 -- Los nombres antiguos (GetItemInfo, SendChatMessage, ChatEdit_InsertLink) solo existen si el juego
 -- tiene encendida la opción loadDeprecationFallbacks, y no todos la tienen: siempre estos.
@@ -64,7 +64,8 @@ local function Leer(texto)
 		elseif c[1] == "R" and c[2] and c[2] ~= "" then
 			local entero = (c[6] and c[6] ~= "") and c[6] or c[2]
 			cortos[c[2]] = (cortos[c[2]] or 0) + 1
-			d.raiders[Clave(entero)] = { n = c[2], entero = entero, clase = c[3], asist = tonumber(c[4]), botin = tonumber(c[5]) }
+			d.raiders[Clave(entero)] = { n = c[2], entero = entero, clase = c[3], asist = tonumber(c[4]), botin = tonumber(c[5]),
+				spec = c[7] ~= "" and c[7] or nil }
 		elseif c[1] == "W" then
 			local id = tonumber(c[2])
 			if id and c[3] and c[3] ~= "" and ns.ESTADOS[c[4]] then
@@ -232,6 +233,81 @@ function ns.Reparto()
 	return l, enGrupo
 end
 
+-- ---------------------------------------------------------------------------------------
+-- BiS de Wowhead (Bis.lua): solo recomienda, nunca marca nada
+-- ---------------------------------------------------------------------------------------
+ns.RANGOS = { "BiS", "2.ª opción", "3.ª opción" } -- «BiS», «Great» y «Good» en Wowhead
+-- Las especializaciones de una clase: { { id, nombre, bis }, … }
+function ns.Specs(clase) return ns.BIS and ns.BIS[clase or ""] or {} end
+local function Spec(clase, id)
+	for _, s in ipairs(ns.Specs(clase)) do if s.id == id then return s end end
+end
+local function MiSitio()
+	local nombre, reino = ns.Identidad()
+	return (reino or "") .. "-" .. (nombre or "")
+end
+-- La mía y de dónde sale: la elegida en Ajustes o, si no hay, la que tengo en la web.
+function ns.MiSpec()
+	local _, clase = UnitClass("player")
+	local s = Spec(clase, (DotFSyncOpciones.specs or {})[MiSitio()])
+	if s then return s, "elegida" end
+	local d, yo = ns.Datos(), ns.MiClave()
+	local r = d and yo and d.raiders[yo]
+	s = r and Spec(clase, r.spec)
+	if s then return s, "web" end
+end
+-- id nil: volver a la de la web. «no»: no volver a preguntar.
+function ns.ElegirSpec(id)
+	DotFSyncOpciones.specs = DotFSyncOpciones.specs or {}
+	DotFSyncOpciones.specs[MiSitio()] = id
+end
+function ns.PreguntarSpec()
+	local _, clase = UnitClass("player")
+	return ns.Op("wowhead") and #ns.Specs(clase) > 0 and not ns.MiSpec() and (DotFSyncOpciones.specs or {})[MiSitio()] ~= "no"
+end
+-- Qué dice Wowhead del objeto para mí: 1 BiS, 2 muy bueno, 3 bueno, nil nada; y mi especialización
+function ns.MiBis(id)
+	if not ns.Op("wowhead") then return nil end
+	local s = ns.MiSpec()
+	return s and s.bis[id], s
+end
+-- Lo mismo para otro jugador, con la especialización que tiene en la web
+function ns.BisDe(clave, id)
+	if not ns.Op("wowheadOtros") then return nil end
+	local d = ns.Datos()
+	local r = d and d.raiders[clave]
+	local s = r and (clave == ns.MiClave() and ns.MiSpec() or Spec(r.clase, r.spec))
+	if not s then return nil end
+	return id and s.bis[id], s
+end
+local HUECOS = { "Cabeza", "Cuello", "Hombro", "Espalda", "Pecho", "Muñeca", "Manos", "Cintura", "Piernas", "Pies", "Dedo", "Anillo", "Alhaja",
+	"Dos manos", "Una mano", "Mano principal", "Mano secundaria", "Mano izquierda", "A distancia", "Arma arrojadiza", "Reliquia" }
+-- Las fichas de conjunto no dicen el hueco en su tipo, pero sí en su nombre
+local FICHAS = { Helm = "Cabeza", Pauldrons = "Hombro", Chestguard = "Pecho", Gloves = "Manos", Leggings = "Piernas", Boots = "Pies" }
+function ns.Hueco(info)
+	if info.tipo:find("^Sostener") then return "Mano izquierda" end
+	if info.tipo ~= "" then return info.tipo:match("^(.-) ·") or info.tipo end
+	return FICHAS[info.nombre:match("^Corrupted (%a+) of the") or ""] or "Otros"
+end
+-- La lista entera de Wowhead para una especialización, por hueco y de mejor a peor
+function ns.ListaBis(s)
+	local l = {}
+	for id, rango in pairs(s and s.bis or {}) do
+		local info = ns.DelBotin(id)
+		if info then
+			local hueco, orden = ns.Hueco(info), 99
+			for i, h in ipairs(HUECOS) do if hueco:find(h, 1, true) == 1 then orden = i break end end
+			l[#l + 1] = { id = id, rango = rango, hueco = hueco, orden = orden, jefe = info.jefe.nombre }
+		end
+	end
+	table.sort(l, function(a, b)
+		if a.orden ~= b.orden then return a.orden < b.orden end
+		if a.rango ~= b.rango then return a.rango < b.rango end
+		return a.id < b.id
+	end)
+	return l
+end
+
 function ns.ColorClase(clase)
 	local c = clase and RAID_CLASS_COLORS and RAID_CLASS_COLORS[clase]
 	return c and c.colorStr and ("|c" .. c.colorStr) or "|cffffffff"
@@ -259,11 +335,14 @@ end
 -- Descripción emergente de los objetos: quién lo pide
 -- ---------------------------------------------------------------------------------------
 local function AlTooltipObjeto(tt, id)
-	if not id or not ns.Op("tooltip") or not ns.Datos() then return end
+	if not id then return end
+	local rango, s = ns.MiBis(id)
+	if rango then tt:AddDoubleLine("Wowhead: " .. ns.RANGOS[rango], s.nombre, 0.87, 0.88, 0.9, 0.68, 0.67, 0.7) end
+	if not ns.Op("tooltip") or not ns.Datos() then return end
 	local l, enGrupo = ns.Candidatos(id)
 	if #l == 0 then return end
 	tt:AddLine(" ")
-	tt:AddLine(ns.ORO .. "Darkness · wishlist|r")
+	tt:AddLine(ns.ACENTO .. "Darkness · wishlist|r")
 	local porEstado, tienen = { B = {}, M = {}, m = {} }, {}
 	for _, c in ipairs(l) do
 		if c.tiene then

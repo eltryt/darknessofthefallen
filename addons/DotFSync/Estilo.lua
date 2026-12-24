@@ -1,4 +1,4 @@
--- DotFSync · el aspecto de la ventana: colores, letra y controles propios, los mismos que la web.
+-- DotFSync · el aspecto de la ventana: letra y controles propios, con los colores del logo (carbón, plata y carmesí).
 -- La maqueta está en design/dotfsync/maqueta.html. Todo son rectángulos, líneas y texto.
 local _, ns = ...
 
@@ -6,20 +6,22 @@ local E = {}
 ns.E = E
 
 E.COLOR = {
-	fondo = { 0.047, 0.055, 0.082, 1 },
-	panel = { 0.078, 0.090, 0.133, 1 },
-	alto = { 0.118, 0.133, 0.188, 1 },
-	hueco = { 0.031, 0.039, 0.063, 1 },
-	linea = { 0.188, 0.212, 0.267, 1 },
-	borde = { 0.482, 0.514, 0.596, 1 },
-	oro = { 0.847, 0.725, 0.510, 1 },
-	tinta = { 0.078, 0.067, 0.039, 1 },
-	texto = { 0.914, 0.902, 0.875, 1 },
-	suave = { 0.663, 0.686, 0.741, 1 },
+	fondo = { 0.051, 0.047, 0.055, 1 },
+	panel = { 0.090, 0.082, 0.094, 1 },
+	alto = { 0.165, 0.133, 0.149, 1 },
+	hueco = { 0.027, 0.024, 0.031, 1 },
+	linea = { 0.224, 0.204, 0.227, 1 },
+	borde = { 0.545, 0.525, 0.557, 1 },
+	rojo = { 0.769, 0.094, 0.173, 1 }, -- la raya de lo elegido y el botón principal, con letra blanca
+	claro = { 1, 0.478, 0.502, 1 }, -- el mismo rojo en marcas y marcos finos
+	plata = { 0.875, 0.882, 0.902, 1 },
+	blanco = { 1, 1, 1, 1 },
+	texto = { 0.925, 0.925, 0.933, 1 },
+	suave = { 0.682, 0.671, 0.702, 1 },
 	bien = { 0.561, 0.878, 0.643, 1 },
 	aviso = { 1, 0.816, 0.541, 1 },
 }
-E.SUAVE = "|cffa9afbd"
+E.SUAVE = "|cffaeabb3"
 E.EPICO = "|cffc77dff"
 local C = E.COLOR
 
@@ -78,23 +80,31 @@ E.Luz = Luz
 -- ---------------------------------------------------------------------------------------
 -- Botones
 -- ---------------------------------------------------------------------------------------
--- tipo: "principal" (dorado, uno por pantalla) o nada. b:Elegir(si) lo marca como elegido.
+-- tipo: "principal" (rojo, uno por pantalla) o nada. b:Elegir(si) lo marca como elegido.
 function E.Boton(padre, texto, ancho, alto, tipo)
 	local b = CreateFrame("Button", nil, padre)
 	b:SetSize(ancho, alto or 30)
-	local fondo = E.Fondo(b, tipo and "oro" or "alto")
-	local marco = E.Marco(b, tipo and "oro" or "linea")
+	local fondo = E.Fondo(b, tipo and "rojo" or "alto")
+	local marco = E.Marco(b, tipo and "rojo" or "linea")
 	Luz(b)
-	b.letra = E.Texto(b, 13, tipo and "tinta" or "texto", tipo ~= nil, ancho - 8, "CENTER")
-	b.letra:SetPoint("CENTER")
+	-- Sin ancho fijo y sin cambiar de letra al elegirlo: así el juego llegó a dejarlo en blanco
+	b.letra = E.Texto(b, 12, tipo and "blanco" or "texto", false, nil, "CENTER")
+	b.letra:SetPoint("LEFT", 3, 0)
+	b.letra:SetPoint("RIGHT", -3, 0)
 	b.letra:SetText(texto)
+	b.raya = b:CreateTexture(nil, "ARTWORK") -- debajo del elegido; b.color la cambia
+	b.raya:SetPoint("BOTTOMLEFT", 1, 1)
+	b.raya:SetPoint("BOTTOMRIGHT", -1, 1)
+	b.raya:SetHeight(2)
+	b.raya:Hide()
 	function b:SetText(t) self.letra:SetText(t) end
 	function b:Elegir(si)
 		self.elegido = si
 		fondo:SetColorTexture(unpack(C[si and "alto" or "panel"]))
-		marco:Color(si and "oro" or "linea")
-		E.Letra(self.letra, 13, si)
-		self.letra:SetTextColor(unpack(C[si and "oro" or "texto"]))
+		marco:Color(si and "borde" or "linea")
+		self.raya:SetShown(si)
+		self.raya:SetColorTexture(unpack(self.color or C.rojo))
+		self.letra:SetTextColor(unpack(C[si and "blanco" or "suave"]))
 		self:SetFrameLevel(padre:GetFrameLevel() + (si and 3 or 2)) -- su marco, sobre el del vecino
 	end
 	b:SetScript("OnEnable", function(self) self:SetAlpha(1) end)
@@ -102,23 +112,22 @@ function E.Boton(padre, texto, ancho, alto, tipo)
 	return b
 end
 
--- Pestaña: texto con una raya dorada debajo de la elegida
+-- Pestaña: texto con una raya roja debajo de la elegida
 function E.Pestana(padre, texto)
 	local b = CreateFrame("Button", nil, padre)
-	b.letra = E.Texto(b, 14, "suave")
+	b.letra = E.Texto(b, 13, "suave")
 	b.letra:SetPoint("CENTER")
 	b.letra:SetText(texto)
-	b:SetSize(math.ceil(b.letra:GetStringWidth()) + 30, 38)
+	b:SetSize(math.ceil(b.letra:GetStringWidth()) + 28, 34)
 	local raya = b:CreateTexture(nil, "ARTWORK")
-	raya:SetColorTexture(unpack(C.oro))
+	raya:SetColorTexture(unpack(C.rojo))
 	raya:SetPoint("BOTTOMLEFT")
 	raya:SetPoint("BOTTOMRIGHT")
 	raya:SetHeight(2)
 	Luz(b)
 	function b:Elegir(si)
 		raya:SetShown(si)
-		E.Letra(self.letra, 14, si)
-		self.letra:SetTextColor(unpack(C[si and "texto" or "suave"]))
+		self.letra:SetTextColor(unpack(C[si and "blanco" or "suave"]))
 	end
 	b:SetScript("OnEnable", function(self) self:SetAlpha(1) end)
 	b:SetScript("OnDisable", function(self) self:SetAlpha(0.4) end)
@@ -129,31 +138,31 @@ end
 function E.Casilla(padre, texto, detalle)
 	local b = CreateFrame("Button", nil, padre)
 	local caja = CreateFrame("Frame", nil, b)
-	caja:SetSize(16, 16)
+	caja:SetSize(15, 15)
 	caja:SetPoint("TOPLEFT", 0, -1)
 	E.Fondo(caja, "hueco")
 	local marco = E.Marco(caja, "borde")
 	local marca = caja:CreateTexture(nil, "ARTWORK")
-	marca:SetColorTexture(unpack(C.oro))
+	marca:SetColorTexture(unpack(C.claro))
 	marca:SetPoint("TOPLEFT", 4, -4)
 	marca:SetPoint("BOTTOMRIGHT", -4, 4)
-	b.letra = E.Texto(b, 13, "texto")
-	b.letra:SetPoint("TOPLEFT", 26, -2)
+	b.letra = E.Texto(b, 12, "texto")
+	b.letra:SetPoint("TOPLEFT", 24, -2)
 	b.letra:SetText(texto)
 	local ancho = b.letra:GetStringWidth()
 	if detalle then
-		b.detalle = E.Texto(b, 12, "suave")
-		b.detalle:SetPoint("TOPLEFT", 26, -19)
+		b.detalle = E.Texto(b, 11, "suave")
+		b.detalle:SetPoint("TOPLEFT", 24, -17)
 		b.detalle:SetText(detalle)
 		ancho = math.max(ancho, b.detalle:GetStringWidth())
 	end
-	b:SetSize(math.ceil(ancho) + 32, detalle and 36 or 20)
-	b:SetScript("OnEnter", function() marco:Color("oro") end)
-	b:SetScript("OnLeave", function() marco:Color(b.puesta and "oro" or "borde") end)
+	b:SetSize(math.ceil(ancho) + 30, detalle and 32 or 18)
+	b:SetScript("OnEnter", function() marco:Color("claro") end)
+	b:SetScript("OnLeave", function() marco:Color(b.puesta and "claro" or "borde") end)
 	function b:SetChecked(si)
 		self.puesta = si and true or false
 		marca:SetShown(self.puesta)
-		marco:Color(self.puesta and "oro" or "borde")
+		marco:Color(self.puesta and "claro" or "borde")
 	end
 	function b:GetChecked() return self.puesta end
 	b:SetScript("OnEnable", function(self) self:SetAlpha(1) end)
@@ -164,18 +173,18 @@ end
 -- Buscador: alCambiar(texto)
 function E.Buscador(padre, ancho, pista, alCambiar)
 	local e = CreateFrame("EditBox", nil, padre)
-	e:SetSize(ancho, 30)
+	e:SetSize(ancho, 26)
 	e:SetAutoFocus(false)
 	e:SetTextInsets(10, 28, 0, 0)
-	E.Letra(e, 13)
+	E.Letra(e, 12)
 	e:SetTextColor(unpack(C.texto))
 	E.Fondo(e, "hueco")
-	local marco = E.Marco(e)
-	local p = E.Texto(e, 13, "suave")
+	local marco = E.Marco(e, "borde")
+	local p = E.Texto(e, 12, "suave")
 	p:SetPoint("LEFT", 10, 0)
 	p:SetText(pista)
 	local x = CreateFrame("Button", nil, e)
-	x:SetSize(26, 30)
+	x:SetSize(26, 26)
 	x:SetPoint("RIGHT")
 	local xt = E.Texto(x, 16, "suave")
 	xt:SetPoint("CENTER")
@@ -185,8 +194,8 @@ function E.Buscador(padre, ancho, pista, alCambiar)
 	x:SetScript("OnClick", function() e:SetText("") e:ClearFocus() end)
 	e:SetScript("OnEscapePressed", e.ClearFocus)
 	e:SetScript("OnEnterPressed", e.ClearFocus)
-	e:SetScript("OnEditFocusGained", function() marco:Color("oro") end)
-	e:SetScript("OnEditFocusLost", function() marco:Color("linea") end)
+	e:SetScript("OnEditFocusGained", function() marco:Color("claro") end)
+	e:SetScript("OnEditFocusLost", function() marco:Color("borde") end)
 	e:SetScript("OnTextChanged", function(self)
 		local t = self:GetText() or ""
 		p:SetShown(t == "")

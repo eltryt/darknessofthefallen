@@ -276,7 +276,7 @@ export async function wishlistExport(db, user, readCatalog, now = new Date()) {
 		.map(parse);
 	const roster = db
 		.prepare(
-			'SELECT c.id,c.user_id,c.name,c.surname,c.class FROM characters c WHERE c.archived_at IS NULL',
+			'SELECT c.id,c.user_id,c.name,c.surname,c.class,c.spec FROM characters c WHERE c.archived_at IS NULL',
 		)
 		.all();
 	const loot = db

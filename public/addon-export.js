@@ -1,7 +1,7 @@
 // The text the loot officers paste in the game for the Darkness Wishlist addon (/dw importar).
 // One record per line, fields joined by «;» (addons/DarknessWishlist/Datos.lua reads it):
 //   DWISH;1;<readable date>;<unix time>;<«mia»: only the reader's own wishes; «pasa»: may relay other members' data>
-//   R;<character>;<WoW class token>;<attendance this month 0-100 or empty>;<loot this month, without what they passed on>;<full name>
+//   R;<character>;<WoW class token>;<attendance this month 0-100 or empty>;<loot this month, without what they passed on>;<full name>[;<specialization id of specs.js>]
 //   W;<item id>;<character>;<B|M|m>;<priority 1-5>;<1 if obtained>;<notes>;<full name>
 //   H;<item id>;<full name>;<P|S: main or off hand>;<B|M|m>;<priority>;<1 if obtained>;<the raider's own note>
 //     (one per hand, only for one-handed weapons wanted for the off hand or for both)
@@ -11,6 +11,7 @@
 // Rows only keep the item's name, so the id comes from the raid catalogue (or the row's own
 // itemId, for old BiS rows); items without one can't be matched in the game and are counted.
 import { itemKey } from './wowhead.js';
+import { isValidSpecForClass, normalizeSpecValue } from './specs.js';
 import {
 	wishLabel,
 	isWanted,
@@ -32,6 +33,11 @@ const classTokens = {
 	Mago: 'MAGE',
 	Brujo: 'WARLOCK',
 	Druida: 'DRUID',
+};
+// The class ids of specs.js are the tokens in lower case.
+const specOf = (c) => {
+	const spec = normalizeSpecValue(c?.spec || '');
+	return isValidSpecForClass(spec, (classTokens[c?.class] || '').toLowerCase()) ? spec : '';
 };
 const marks = { BiS: 'B', 'Mejora mayor': 'M', 'Mejora menor': 'm' };
 const lootMarks = { ...marks, Offspec: 'O' };
@@ -95,7 +101,7 @@ export function buildAddonExport({
 		const pct = c ? monthly.get(c.user_id) : undefined;
 		raiders.set(
 			full,
-			`R;${name};${classTokens[c?.class] || ''};${pct == null ? '' : Math.round(pct)};${c ? got.get(c.user_id) || 0 : ''};${full}`,
+			`R;${name};${classTokens[c?.class] || ''};${pct == null ? '' : Math.round(pct)};${c ? got.get(c.user_id) || 0 : ''};${full}${specOf(c) && `;${specOf(c)}`}`,
 		);
 	};
 	// The addon knows one wish per character and item: a weapon wanted for both hands goes as

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAddonExport } from '../public/addon-export.js';
+import { parseGuide, rankOf } from '../scripts/build-dotfsync-bis.mjs';
+
+const now = new Date('2026-12-18T20:00:00Z');
 
 const catalog = {
 	raids: [
@@ -55,6 +58,45 @@ test('addon export: raiders, wishes and items in the line format the addon reads
 		{ wishes, raiders, items, missing },
 		{ wishes: 2, raiders: 2, items: 1, missing: ['Objeto viejo'] },
 	);
+});
+
+test('addon export: the specialization travels only when it belongs to the class', () => {
+	const line = (cls, spec) =>
+		buildAddonExport({
+			now,
+			catalog,
+			roster: [{ id: 'c1', user_id: 'u1', name: 'Velmora', surname: '', class: cls, spec }],
+			wishes: [wish('c1', 'Velmora', 'Phantomspeaker Mask', 'BiS')],
+		})
+			.text.split('\n')
+			.find((l) => l.startsWith('R;'));
+	assert.equal(line('Brujo', 'affliction'), 'R;Velmora;WARLOCK;;0;Velmora;affliction');
+	assert.equal(line('Guerrero', 'Armas'), 'R;Velmora;WARRIOR;;0;Velmora;arms');
+	assert.equal(line('Brujo', 'fury'), 'R;Velmora;WARLOCK;;0;Velmora');
+});
+
+test('Wowhead BiS guides: general ratings only, the main raid build, never the pre-raid one', () => {
+	assert.deepEqual(
+		[
+			'BiS',
+			'BiS\n[small]Raid BiS[/small]',
+			'[color=q5]Near BiS[/color]',
+			'Great - Hit',
+			'Good Alternative',
+			'BiS against Beasts',
+			'Pre-BiS',
+			'Optional\nBiS vs Dragonkin',
+			'Rank',
+		].map(rankOf),
+		[1, 1, 2, 2, 3, null, null, null, null],
+	);
+	const row = (rank, id, source = '') =>
+		`[tr][td]${rank}[/td][td][item=${id}][/td][td]${source}[/td][/tr]`;
+	const html = `WH.markup.printHtml("[h2]Set[/h2]${row('BiS', 1)}[h3 toc=\\"Head\\"]Best in Slot Head Armor for X[\\/h3][tab name=\\"Pre-BiS\\"]${row('BiS', 2)}[\\/tab][tab name=\\"Phase 1 BiS\\"]\\r\\n${row('BiS', 3, '[item=9]')}${row('Good', 4)}[\\/tab][tab name=\\"Shockadin\\"]${row('BiS', 5)}[\\/tab][h3]Situational Items[\\/h3]${row('BiS', 6)}`;
+	assert.deepEqual(parseGuide(html), [
+		{ id: 3, rank: 1, source: [9] },
+		{ id: 4, rank: 3, source: [] },
+	]);
 });
 
 test('addon export: an old BiS row keeps its own item id', () => {
