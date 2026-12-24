@@ -72,11 +72,13 @@ export const foreverRaids = [
 			'Elder Tangleclaw',
 			'Well of Sorrow',
 		],
+		// Drops neither guide lists yet, taken from the «Dropped by» of Wowhead's item page.
+		extra: { Umbrinoth: [278685] },
 		// Loot of the last four bosses that drops already but nobody has tied to its boss yet
 		// (Wowhead news 384265, 16 Dec 2026). Listed apart until Method or Wowhead place it.
 		unplaced: [
-			278944, 278665, 278671, 278670, 278957, 278980, 280212, 279499, 278945, 278940, 278976,
-			278971, 278556, 279503, 278608, 278972, 278978, 278979,
+			278944, 278665, 278671, 278670, 278957, 278980, 279499, 278945, 278940, 278976, 278971,
+			278556, 279503, 278608, 278972, 278978, 278979,
 		],
 	},
 ];
@@ -275,7 +277,9 @@ async function main() {
 			const extra =
 				fromWowhead.find((b) => b.boss === name || (raid.id === 'onyxia' && b.boss === 'Onyxia'))
 					?.items || [];
-			const ids = [...new Set([...listed.map((i) => i.id), ...extra])];
+			const ids = [
+				...new Set([...listed.map((i) => i.id), ...extra, ...(raid.extra?.[name] || [])]),
+			];
 			const english = new Map(listed.map((i) => [i.id, i.en]));
 			// A few at a time: Wowhead answers each tooltip on its own.
 			const items = [];

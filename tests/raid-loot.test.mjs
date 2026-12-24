@@ -279,3 +279,44 @@ test('the wishes of the last Barrow bosses move from «jefe por confirmar» to t
 		3,
 	);
 });
+
+test('the wishes of the items whose boss changed on 23 December follow the catalogue', () => {
+	const db = openDatabase(':memory:'),
+		unplaced = 'Últimos jefes (jefe por confirmar)',
+		wishes = [
+			['Buriza-Do Kyanon', 'Cavernas del Túmulo', unplaced],
+			['Band of Fallen Ambition', 'Cavernas del Túmulo', unplaced],
+			['Bracers of Elsewhere', 'Cavernas del Túmulo', 'Sonya Darkhallow'],
+			['Legplates of Predatory Instinct', 'Cima Hyjal', 'Tracker Stillwind'],
+			["Wild God's Blessing", 'Cima Hyjal', 'Council of Thorns'],
+			['Final Bloom Spaulders', 'Cima Hyjal', 'Council of Thorns'],
+			// Already right, or not one of them: untouched.
+			['Final Bloom Spaulders', 'Cima Hyjal', 'The Wild King'],
+			['Hood of Fractured Halls', 'Cavernas del Túmulo', unplaced],
+		];
+	db.prepare("INSERT INTO users VALUES('u1','Zalgo','raider','2026-12-01')").run();
+	wishes.forEach(([item, raid, boss], i) =>
+		db
+			.prepare('INSERT INTO wishlists VALUES(?,?,?)')
+			.run('w' + i, 'u1', JSON.stringify({ item, raid, boss, priority: 2, notes: 'n' + i })),
+	);
+	db.prepare('DELETE FROM schema_migrations WHERE version=40').run();
+	db.exec(
+		readFileSync(new URL('../migrations/040_wishlist_boss_moves.sql', import.meta.url), 'utf8'),
+	);
+	wishes.forEach(([item], i) => {
+		const data = JSON.parse(db.prepare('SELECT data FROM wishlists WHERE id=?').get('w' + i).data);
+		const raid = catalog.raids.find((r) => r.name === data.raid);
+		const boss = raid.bosses.find((b) => b.name === data.boss);
+		assert.ok(
+			boss?.items.some((x) => x.name === item),
+			`${item} is in ${data.boss}`,
+		);
+		assert.equal(data.priority, 2);
+		assert.equal(data.notes, 'n' + i);
+	});
+	assert.equal(
+		db.prepare("SELECT COUNT(*) n FROM audit WHERE action='wishlist.boss_moved'").get().n,
+		6,
+	);
+});
