@@ -11,6 +11,8 @@
 --   SUSURRO    D;<tx>;<i>;<n>;…    los datos del emisor, en trozos
 --   SUSURRO    R;<tx>;<i>;<n>;…    la respuesta del receptor, en trozos
 -- Quién manda cada mensaje lo dice el juego, no el mensaje: nadie puede hacerse pasar por otro.
+-- El emisor solo se fía de un receptor con rango de oficial en la hermandad, y solo acepta la
+-- respuesta de uno al que le ha mandado sus datos.
 local _, ns = ...
 
 local PREFIJO = "DotFSync"
@@ -23,6 +25,8 @@ local PREGUNTA = 300 -- y si no se oye a ninguno, se pregunta cada 5 minutos
 local ESPERA = 240 -- sin respuesta en este tiempo, se vuelve a intentar
 local CADUCA = 14 * 86400
 local MAX_RECIBIDOS = 40
+local RANGO = 2 -- GM, Oficial Banco y Oficial: los rangos del juego se cuentan desde 0
+local FUTURO = 2 * 86400 -- una wishlist con fecha de más adelante es falsa
 
 local Clave = ns.Clave
 local function Limpio(v) return (tostring(v or ""):gsub("[;~|%c]", " ")) end
@@ -151,6 +155,7 @@ end
 -- Emisor
 -- ---------------------------------------------------------------------------------------
 local receptores = {} -- [clave del nombre] = { quien, t, web }
+local mandados = {} -- a quién se le han mandado datos en esta sesión
 local enviando -- { k, t, firma, inicio }
 local ultimaPregunta = -PREGUNTA
 
@@ -188,6 +193,17 @@ local function Empaquetar()
 	return cabecera .. "~" .. cuerpo, #cuerpo .. ":" .. suma, clave
 end
 
+-- ¿Tiene rango de oficial? Sin la lista de la hermandad todavía, no: se pide y se mira la próxima vez.
+local function EsOficial(k)
+	local n = GetNumGuildMembers and GetNumGuildMembers() or 0
+	if n == 0 and C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
+	for i = 1, n do
+		local nombre, _, rango = GetGuildRosterInfo(i)
+		if nombre and Clave(nombre) == k then return rango ~= nil and rango <= RANGO end
+	end
+	return false
+end
+
 -- Manda a un receptor conectado si hay algo nuevo que contar o que saber.
 local function Considerar()
 	if not SoyEmisor() or Bloqueado() then return end
@@ -195,8 +211,10 @@ local function Considerar()
 	enviando = nil
 	local mejor, web = nil, 0
 	for k, r in pairs(receptores) do
-		web = math.max(web, r.web)
-		if GetTime() - r.t < FRESCO and (not mejor or r.web > receptores[mejor].web) then mejor = k end
+		if EsOficial(k) then
+			web = math.max(web, r.web)
+			if GetTime() - r.t < FRESCO and (not mejor or r.web > receptores[mejor].web) then mejor = k end
+		end
 	end
 	local texto, firma, clave = Empaquetar()
 	if not texto then return end
@@ -218,6 +236,7 @@ local function Considerar()
 	end
 	Encolar("S", "GUILD")
 	if Mandar("D", texto, receptores[mejor].quien) then
+		mandados[mejor] = true
 		-- La espera cuenta desde que salga el último trozo
 		enviando = { k = mejor, t = GetTime() + #cola * PAUSA, firma = firma, inicio = time() }
 	elseif ns.Op("compartirTodo") and not ns.avisadoGrande then
@@ -228,11 +247,11 @@ end
 
 -- La respuesta: tu wishlist de la web y lo que contestó a tus marcas.
 local function RecibirRespuesta(k, quien, texto)
-	if not receptores[k] or not SoyEmisor() then return end
+	if not mandados[k] or not SoyEmisor() then return end
 	local clave = MiClave()
 	texto = texto:gsub("~", "\n")
 	local t = tonumber(texto:match("^DWISH;1;[^;\n]*;(%d+);mia"))
-	if not clave or not t then return end
+	if not clave or not t or t > time() + FUTURO then return end
 	DotFSyncDB.prestadas = DotFSyncDB.prestadas or {}
 	local antes = DotFSyncDB.prestadas[clave]
 	local respuestas = antes and antes.respuestas or {}
@@ -383,6 +402,10 @@ function ns.LimpiarRecibidos()
 	for clave, c in pairs(db.recibidos or {}) do
 		if time() - (c.recibido or 0) > CADUCA then db.recibidos[clave] = nil end
 	end
+	-- Una wishlist prestada con fecha del futuro es falsa, y taparía las buenas
+	for clave, p in pairs(db.prestadas or {}) do
+		if (p.t or 0) > time() + FUTURO then db.prestadas[clave] = nil end
+	end
 	local quedan = {}
 	for _, m in ipairs(db.marcasRecibidas or {}) do
 		if db.recibidos and db.recibidos[m.clave] then quedan[#quedan + 1] = m end
@@ -400,7 +423,7 @@ local function AlOir(texto, canal, quien)
 	if canal == "GUILD" then
 		deHermandad[k] = true
 		local web = texto:match("^H;(%d+)$")
-		if web then
+		if web and tonumber(web) <= time() + FUTURO then
 			receptores[k] = { quien = quien, t = GetTime(), web = tonumber(web) }
 			-- Cada uno espera un poco distinto, para no escribir todos a la vez al receptor
 			if SoyEmisor() then C_Timer.After(math.random(2, 25), Considerar) end
@@ -412,7 +435,7 @@ local function AlOir(texto, canal, quien)
 		local tipo, tx, i, n, trozo = texto:match("^([DR]);(%w+);(%d+);(%d+);(.*)$")
 		if not tipo then return end
 		if tipo == "D" and not (deHermandad[k] and SoyReceptor()) then return end
-		if tipo == "R" and not receptores[k] then return end
+		if tipo == "R" and not mandados[k] then return end
 		local entero = Juntar(k, tipo, tx, i, n, trozo)
 		if not entero then return end
 		if tipo == "D" then RecibirDatos(k, quien, entero) else RecibirRespuesta(k, quien, entero) end
@@ -424,6 +447,7 @@ f:SetScript("OnEvent", function(_, evento, prefijo, texto, canal, quien)
 	if evento == "PLAYER_LOGIN" then
 		C_ChatInfo.RegisterAddonMessagePrefix(PREFIJO)
 		-- La hermandad tarda un poco en estar lista al entrar
+		if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
 		C_Timer.After(15, function()
 			if SoyReceptor() then Saludar() else Considerar() end
 		end)

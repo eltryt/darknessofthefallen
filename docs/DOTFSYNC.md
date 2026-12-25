@@ -90,7 +90,7 @@ Sin ventana también vale: `python sync_core.py --enviar --reintentar` desde `de
 ### Publicar en CurseForge
 
 - `.github/workflows/curseforge.yml` sube el addon a CurseForge en cada push a `main` que toque `addons/DotFSync/`, **solo si cambió `## Version:` del `.toc`**. Cada versión publicada queda marcada con la etiqueta `dotfsync-v<versión>` y no se vuelve a subir. Por eso, con cada cambio del addon se sube la versión (1.1.0 → 1.1.1, o 1.2.0 si es algo nuevo).
-- El zip lleva solo el addon y el logo, con un `Wishlist.lua` vacío: nunca los datos de los miembros.
+- El zip lleva solo el addon y el logo, con un `Wishlist.lua` vacío: nunca los datos de los miembros. Al actualizar, el addon usa la copia de la última wishlist (`DotFSyncCopia`, en SavedVariables, de una semana como mucho) hasta que el programa la baja otra vez.
 - Hace falta, en GitHub › Settings › Secrets and variables › Actions: el secreto `CURSEFORGE_TOKEN` (curseforge.com › My Profile › API Tokens) y las variables `CURSEFORGE_PROJECT_ID` y `CURSEFORGE_GAME_VERSIONS` (ids separados por comas). Sin `CURSEFORGE_GAME_VERSIONS`, el flujo lista las versiones del juego que admite CurseForge, para elegir. Sin token ni proyecto, avisa y no publica.
 
 ### Las claves
@@ -111,7 +111,7 @@ Sin ventana también vale: `python sync_core.py --enviar --reintentar` desde `de
 - **Lector de Lua propio.** `lua_reader.py` entiende solo tablas, cadenas, números y booleanos; cualquier otra cosa (llamadas, operadores, funciones) es un error. No se ejecuta nada.
 - **Número de Interface.** El `.toc` declara `16001, 16002, 16003` (WoW Forever en diciembre de 2026, el mismo que usan los addons que ya tienes). Si el juego marca el addon como desactualizado, cambia la primera línea del `.toc` por lo que diga `/dump select(4, GetBuildInfo())`.
 - **API del juego.** Forever usa las API modernas (`C_Container`, `C_Item`, `C_SkillInfo`, pestañas de banco `CharacterBankTab_1…9`), como confirman Syndicator y GoldScout. El addon cae a las funciones antiguas si alguna falta, para no romperse con un parche.
-- **Mensajes entre addons.** `Compartir.lua` explica el protocolo. El nombre de quien habla lo pone el juego, así que cada uno solo puede mandar su propio personaje. Un mensaje cada 1,2 segundos (el juego limita a uno por segundo), en trozos de 220 bytes. Lo recibido se borra a los 14 días.
+- **Mensajes entre addons.** `Compartir.lua` explica el protocolo. El nombre de quien habla lo pone el juego, así que cada uno solo puede mandar su propio personaje. Un mensaje cada 1,2 segundos (el juego limita a uno por segundo), en trozos de 220 bytes. Lo recibido se borra a los 14 días. Desde la 1.9.1, quien no tiene el programa solo manda sus datos a personajes con rango GM, Oficial Banco u Oficial en la hermandad del juego (los tres primeros), y solo acepta la wishlist de uno al que se los ha mandado.
 - **Pilas juntas.** El addon junta las pilas iguales de un mismo objeto para que el archivo sea pequeño.
 - **Nombre.** Se mantiene «DotFSync» (Darkness of the Fallen Sync).
 - **Interfaz.** Las tres caras (ventana del programa, chat del addon y página web) se diseñaron antes de programarlas, con los colores de la web: fondo `#0c0e15`, dorado `#c9a25a`, colores de clase de WoW. La captura trabaja en silencio; la ventana (con el logo de la hermandad, `addons/DotFSync/Media/logo.tga`, sacado de `public/assets/guild-logo.png`) solo se abre al pedirla o al despojar.

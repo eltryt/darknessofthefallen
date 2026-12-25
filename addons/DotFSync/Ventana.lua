@@ -61,7 +61,7 @@ local function TextoRecuento(n)
 	return #p > 0 and table.concat(p, "   ") or SUAVE .. "Todos lo tienen ya|r"
 end
 local function Coincide(texto)
-	return filtro == "" or (texto or ""):lower():find(filtro, 1, true) ~= nil
+	return filtro == "" or ns.Plano(texto):find(filtro, 1, true) ~= nil
 end
 
 -- El juego avisa del cambio de texto más tarde: el filtro se quita ya
@@ -572,7 +572,7 @@ local function Crear()
 
 	-- Izquierda
 	f.buscar = E.Buscador(f, IZQ, "Buscar", function(texto)
-		filtro = texto:lower():gsub("^%s+", ""):gsub("%s+$", "")
+		filtro = ns.Plano(texto):gsub("^%s+", ""):gsub("%s+$", "")
 		ns.Pintar()
 	end)
 	f.izq = E.Lista(f, FILA_IZQ, FilaIzq)
@@ -748,9 +748,11 @@ function TextoAnuncio(id)
 		for _, c in ipairs(ns.Candidatos(id)) do
 			if c.e == e and c.dentro and not c.tiene then nombres[#nombres + 1] = c.n end
 		end
-		if #nombres > 0 then partes[#partes + 1] = ns.ESTADOS[e].texto .. ": " .. table.concat(nombres, ", ") end
+		if #nombres > 0 then partes[#partes + 1] = { titulo = ns.ESTADOS[e].texto .. ": ", nombres = nombres } end
 	end
-	return table.concat(partes, " · "), partes
+	local textos = {}
+	for i, p in ipairs(partes) do textos[i] = p.titulo .. table.concat(p.nombres, ", ") end
+	return table.concat(textos, " · "), partes
 end
 
 local function PintarEditor(completo)
@@ -1127,7 +1129,7 @@ local function PintarBotin(d)
 	b.aviso:SetText("")
 	b.aviso:SetPoint("TOPLEFT", X3 + 16, elegido and (pregunta and -158 or -88) or -20)
 	if not elegido then
-		b.aviso:SetText(filtro ~= "" and "Nada coincide con «" .. filtro .. "»." or "Aquí no hay nada.")
+		b.aviso:SetText(filtro ~= "" and "Nada coincide con «" .. v.buscar:GetText() .. "»." or "Aquí no hay nada.")
 		return
 	end
 	local o, jefe = elegido[1], elegido[2]
@@ -1268,7 +1270,7 @@ local function PintarReparto()
 		end)
 	end
 	v.tabla:Fin(#lista)
-	v.vacio:SetText(#lista > 0 and "" or filtro ~= "" and ("Nada coincide con «" .. filtro .. "».") or "Nadie de la banda está en la wishlist.")
+	v.vacio:SetText(#lista > 0 and "" or filtro ~= "" and ("Nada coincide con «" .. v.buscar:GetText() .. "».") or "Nadie de la banda está en la wishlist.")
 end
 
 local function PintarJugador(d)
@@ -1353,7 +1355,7 @@ local function PintarJugador(d)
 		end)
 	end
 	v.derJugador:Fin(#deseos)
-	v.vacio:SetText(d and #lista == 0 and ("Nada coincide con «" .. filtro .. "».")
+	v.vacio:SetText(d and #lista == 0 and ("Nada coincide con «" .. v.buscar:GetText() .. "».")
 		or vista == "recibido" and #recibido == 0 and "Todavía no se ha llevado nada."
 		or vista == "wowhead" and #bis == 0 and (spec and "La guía de Wowhead de " .. spec.nombre .. " aún no valora el botín de raid." or "En la web no consta su especialización: sin ella no se sabe qué le recomienda Wowhead.")
 		or vista == "wishlist" and #deseos == 0 and "No tiene nada en la wishlist." or "")
@@ -1531,11 +1533,14 @@ function ns.Anunciar()
 	local canal = IsInRaid() and "RAID" or "PARTY"
 	local linea = nombre .. " · wishlist: "
 	for i, parte in ipairs(partes) do
-		if i > 1 and #linea + #parte > 245 then
-			ns.Decir(linea, canal)
-			linea = parte
-		else
-			linea = linea .. (i > 1 and " · " or "") .. parte
+		for j, quien in ipairs(parte.nombres) do
+			local trozo = j > 1 and ", " .. quien or (i > 1 and " · " or "") .. parte.titulo .. quien
+			if #linea + #trozo > 250 then
+				ns.Decir(linea, canal)
+				linea = parte.titulo .. quien
+			else
+				linea = linea .. trozo
+			end
 		end
 	end
 	ns.Decir(linea, canal)
@@ -1548,6 +1553,16 @@ end
 -- Al despojar: los objetos que alguien pide; y Alt + clic en un objeto
 -- ---------------------------------------------------------------------------------------
 local f = CreateFrame("Frame")
+-- Muchos avisos llegan a la vez: se repinta una sola vez
+local function Repintar()
+	if f.pendiente or not v or not v:IsShown() then return end
+	f.pendiente = true
+	C_Timer.After(0.2, function()
+		f.pendiente = false
+		ns.Pintar()
+	end)
+end
+local llegados = {} -- cada objeto repinta una vez: uno que el juego no conoce se pediría sin parar
 f:SetScript("OnEvent", function(_, evento, ...)
 	if evento == "PLAYER_LOGOUT" then
 		-- También salta con /reload, antes de guardar: la nota a medio escribir no se pierde
@@ -1569,29 +1584,27 @@ f:SetScript("OnEvent", function(_, evento, ...)
 		return
 	end
 	if evento == "GET_ITEM_INFO_RECEIVED" then
-		if v and v:IsShown() and modo ~= "sync" and modo ~= "ajustes" then
-			-- Muchos objetos llegan a la vez: se repinta una sola vez
-			if not f.pendiente then
-				f.pendiente = true
-				C_Timer.After(0.2, function() f.pendiente = false ns.Pintar() end)
-			end
+		local id, bien = ...
+		if id and bien ~= false and not llegados[id] then
+			llegados[id] = true
+			if modo ~= "sync" and modo ~= "ajustes" then Repintar() end
 		end
 		return
 	end
 	if evento == "GROUP_ROSTER_UPDATE" then
-		if v and v:IsShown() then ns.Pintar() end
+		Repintar()
 		return
 	end
 	local d = ns.Datos()
 	if not ns.Op("abrirBotin") or not d or d.mia or not (IsInRaid() or IsInGroup()) then return end
-	-- Todo lo que ha caído del botín de raid, pero solo si alguien pide algo
+	-- Todo lo que ha caído del botín de raid, pero solo si alguien pide algo que no tiene
 	local ids, vistos, pedido = {}, {}, false
 	for i = 1, GetNumLootItems() do
 		local id = ns.IdDe(GetLootSlotLink(i))
 		if id and not vistos[id] and (d.deseos[id] or ns.DelBotin(id)) then
 			vistos[id] = true
 			ids[#ids + 1] = id
-			pedido = pedido or d.deseos[id] ~= nil
+			for _, w in ipairs(d.deseos[id] or {}) do pedido = pedido or not w.tiene end
 		end
 	end
 	if not pedido then return end

@@ -31,6 +31,25 @@ local function SinReino(n) return n and (n:gsub("%-.*$", "")) or "" end
 local function Clave(n) return string.lower(SinReino(n)) end
 ns.Clave = Clave
 
+-- Para buscar: en minúsculas y sin tildes (el juego solo pasa a minúsculas las letras inglesas)
+local LETRAS = { ["á"] = "a", ["à"] = "a", ["ä"] = "a", ["â"] = "a", ["Á"] = "a", ["À"] = "a", ["Ä"] = "a", ["Â"] = "a",
+	["é"] = "e", ["è"] = "e", ["ë"] = "e", ["ê"] = "e", ["É"] = "e", ["È"] = "e", ["Ë"] = "e", ["Ê"] = "e",
+	["í"] = "i", ["ì"] = "i", ["ï"] = "i", ["î"] = "i", ["Í"] = "i", ["Ì"] = "i", ["Ï"] = "i", ["Î"] = "i",
+	["ó"] = "o", ["ò"] = "o", ["ö"] = "o", ["ô"] = "o", ["Ó"] = "o", ["Ò"] = "o", ["Ö"] = "o", ["Ô"] = "o",
+	["ú"] = "u", ["ù"] = "u", ["ü"] = "u", ["û"] = "u", ["Ú"] = "u", ["Ù"] = "u", ["Ü"] = "u", ["Û"] = "u",
+	["ñ"] = "n", ["Ñ"] = "n", ["ç"] = "c", ["Ç"] = "c" }
+local planos = {}
+function ns.Plano(texto)
+	texto = texto or ""
+	local p = planos[texto]
+	if not p then
+		p = texto:lower()
+		for letra, sin in pairs(LETRAS) do p = p:gsub(letra, sin) end
+		planos[texto] = p
+	end
+	return p
+end
+
 ns.ESTADOS = {
 	B = { orden = 0, texto = "BiS", color = "|cffffb54a" },
 	M = { orden = 1, texto = "Mejora mayor", color = "|cffb7a6ff" },
@@ -142,7 +161,10 @@ local function NombreDe(unidad)
 	end
 	return nombre
 end
+-- La lista se lee una vez por fotograma: al buscar se pregunta por cientos de objetos seguidos.
+local bandaCuando, bandaNombres, bandaPrimeras
 function ns.EnBanda()
+	if bandaCuando == GetTime() then return bandaNombres, bandaPrimeras end
 	local l, primeras = {}, {}
 	if IsInRaid() or IsInGroup() then
 		for i = 1, GetNumGroupMembers() do
@@ -155,6 +177,7 @@ function ns.EnBanda()
 			end
 		end
 	end
+	bandaCuando, bandaNombres, bandaPrimeras = GetTime(), l, primeras
 	return l, primeras
 end
 local function Dentro(banda, primeras, k)

@@ -17,7 +17,7 @@
 -- }
 
 local ADDON, ns = ...
-local VERSION = "1.9.0"
+local VERSION = "1.9.1"
 ns.VERSION = VERSION
 local PREFIX = "|cffff7a80DotFSync|r: "
 local DELAY = 2 -- segundos: los eventos de un mismo momento se agrupan en una sola captura
@@ -339,12 +339,28 @@ if BANKER then
 		if kind == BANKER then bankOpen = false end
 	end
 end
+-- Al actualizar el addon, Wishlist.lua vuelve a estar vacío hasta que el programa la baja otra vez:
+-- mientras tanto vale la copia de la última que se leyó (de hace una semana como mucho).
+local COPIA = 7 * 86400
+local function GuardarCopia()
+	if DotFSyncWishlist then
+		DotFSyncCopia = { programa = DotFSyncPrograma, wishlist = DotFSyncWishlist, respuestas = DotFSyncRespuestas }
+		return
+	end
+	local c = DotFSyncCopia
+	if type(c) ~= "table" or type(c.wishlist) ~= "table" or time() - (tonumber(c.wishlist.bajada) or 0) > COPIA then
+		DotFSyncCopia = nil
+		return
+	end
+	DotFSyncPrograma, DotFSyncWishlist, DotFSyncRespuestas = c.programa, c.wishlist, c.respuestas
+end
 -- Opciones de la ventana y del botón del minimapa (por cuenta, aparte de lo que se sube).
 events.ADDON_LOADED = function(name)
 	if name ~= ADDON then return end
 	DotFSyncOpciones = DotFSyncOpciones or {}
 	DotFSyncOpciones.minimapa = DotFSyncOpciones.minimapa or {}
 	ns.PrepararAjustes()
+	GuardarCopia()
 	ns.LimpiarMarcas()
 	ns.LimpiarRecibidos()
 end
