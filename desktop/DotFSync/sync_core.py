@@ -18,7 +18,7 @@ from pathlib import Path
 
 from lua_reader import LuaError, loads_start, parse_saved_variables
 
-APP_VERSION = "1.8.0"  # al subirla, GitHub publica el programa nuevo
+APP_VERSION = "1.9.0"  # al subirla, GitHub publica el programa nuevo
 DEFAULT_URL = "https://darknessofthefallen.com/api/dotfsync"
 SV_NAME = "DotFSync.lua"
 RC_NAME = "RCLootCouncil.lua"
@@ -185,7 +185,7 @@ def collect(game_dir: Path) -> dict:
     return payload
 
 
-# --- entregas del RCLootCouncil ---------------------------------------------------------------
+# --- entregas del RCLootCouncil y de Gargul ---------------------------------------------------------------
 def _number(value) -> int | None:
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
@@ -268,8 +268,25 @@ def read_awards(path: Path) -> list[dict]:
     return out
 
 
+def gargul_awards(game_dir: Path) -> list[dict]:
+    """Lo repartido con Gargul: el addon DotFSync lo apunta cuando se anuncia en el chat."""
+    out = []
+    for f in saved_variable_files(game_dir):
+        entries = read_file(f).get("entregas")
+        for e in entries if isinstance(entries, list) else []:
+            if not isinstance(e, dict) or not e.get("id") or not e.get("jugador") or not e.get("objeto"):
+                continue
+            out.append({
+                "id": str(e["id"]), "jugador": str(e["jugador"]), "objeto": str(e["objeto"]),
+                "idObjeto": _number(e.get("idObjeto")), "banda": str(e.get("banda") or ""),
+                "jefe": str(e.get("jefe") or ""), "reparte": str(e.get("reparte") or ""),
+                "fuente": "gargul", "respuestas": [],
+            })
+    return out
+
+
 def collect_awards(game_dir: Path) -> list[dict]:
-    found: dict = {}
+    found: dict = {a["id"]: a for a in gargul_awards(game_dir)}
     for f in rc_files(game_dir):
         for award in read_awards(f):
             found[award["id"]] = award
@@ -487,7 +504,7 @@ def send_now(cfg: dict) -> dict:
         try:
             answer["botin"] = send_awards(cfg, game)
         except (LuaError, OSError) as e:
-            raise UploadError(f"Los personajes se subieron, pero no se puede leer el historial de RCLootCouncil: {e}", retry=False) from e
+            raise UploadError(f"Los personajes se subieron, pero no se puede leer el botín repartido: {e}", retry=False) from e
     return answer
 
 

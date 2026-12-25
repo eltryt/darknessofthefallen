@@ -17,7 +17,7 @@
 -- }
 
 local ADDON, ns = ...
-local VERSION = "1.9.1"
+local VERSION = "1.10.0"
 ns.VERSION = VERSION
 local PREFIX = "|cffff7a80DotFSync|r: "
 local DELAY = 2 -- segundos: los eventos de un mismo momento se agrupan en una sola captura

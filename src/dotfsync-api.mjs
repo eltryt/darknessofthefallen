@@ -154,6 +154,8 @@ export function cleanAwards(payload) {
 			note: text(e.nota, 300),
 			owner: text(e.reparte, 60),
 			isAwardReason: String(e.motivo === true),
+			// Announced by Gargul and noted by the addon (program 1.9.0); empty for RCLootCouncil.
+			source: e.fuente === 'gargul' ? 'gargul' : '',
 			votes: Number.isInteger(e.votos) ? String(e.votos) : '',
 			// What everyone else asked for (program 1.6.0): empty unless who hands out sends it.
 			answers: (Array.isArray(e.respuestas) ? e.respuestas : [])

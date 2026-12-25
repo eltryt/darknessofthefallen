@@ -767,6 +767,62 @@ test('an award in another game language lands on the catalogue item and its wish
 	assert.equal(send(entrega('1797546600-3', 'Rompebestias', 278222, 'Pass')).marked, 0);
 });
 
+test('what Gargul handed out is stored once, whoever of the raid uploads it', () => {
+	const db = openDatabase(':memory:');
+	db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('ana', 'ana', 'member', '2026-10-01');
+	db.prepare(
+		'INSERT INTO characters(id,user_id,name,surname,class,role,created_at) VALUES(?,?,?,?,?,?,?)',
+	).run('c-ana', 'ana', 'Ana', 'Luz', 'Brujo', 'DPS distancia', '2026-10-01');
+	db.prepare('INSERT INTO wishlists(id,user_id,data) VALUES(?,?,?)').run(
+		'w',
+		'ana',
+		JSON.stringify({ characterId: 'c-ana', item: 'Sash', status: 'BiS' }),
+	);
+	const catalog = {
+		raids: [
+			{
+				name: 'Guarida de Onyxia',
+				bosses: [{ name: 'Onyxia', items: [{ id: 278548, name: 'Sash' }] }],
+			},
+		],
+	};
+	const award = (t, jugador = 'Ana Luz') => ({
+		id: `${t}-278548`,
+		jugador,
+		objeto: 'Faja',
+		idObjeto: 278548,
+		banda: 'x',
+		reparte: 'Adrios',
+		fuente: 'gargul',
+	});
+	const send = (...entregas) => {
+		const r = importAwards(db, 'ana', cleanAwards({ entregas }), { automatic: true, catalog });
+		return [r.imported, r.repeated, r.marked];
+	};
+	const rows = () => db.prepare('SELECT id,data FROM loot').all();
+	assert.deepEqual(send(award(1798241173), award(1798241174, 'Uno Defuera')), [1, 0, 1]);
+	const d = JSON.parse(rows()[0].data);
+	assert.deepEqual(
+		[d.item, d.boss, d.raidTitle, d.method, d.requestType, d.reason],
+		['Sash', 'Onyxia', 'Guarida de Onyxia', 'Gargul', '', 'Repartido con Gargul (Adrios).'],
+	);
+	// The same award from another witness, and again from the first one.
+	assert.deepEqual(send(award(1798241175)), [0, 1, 0]);
+	assert.deepEqual(send(award(1798241173)), [0, 1, 0]);
+	// A second copy for the same character, noted by the same addon, is another award.
+	assert.deepEqual(send(award(1798241173), award(1798241233)), [1, 1, 0]);
+	assert.deepEqual(send(award(1798241175), award(1798241235)), [0, 2, 0]);
+	// Deleted by an officer: it does not come back from anyone.
+	for (const row of rows()) {
+		db.prepare('DELETE FROM loot WHERE id=?').run(row.id);
+		db.prepare(
+			"INSERT INTO audit(actor_id,action,target,changes,created_at) VALUES('ana','loot.deleted',?,?,'2026-12-26')",
+		).run(row.id, JSON.stringify({ before: JSON.parse(row.data), after: null }));
+	}
+	assert.deepEqual(send(award(1798241175), award(1798241235)), [0, 2, 0]);
+	assert.equal(rows().length, 0);
+});
+
 test('the addon never calls the old game functions that some clients do not have', () => {
 	for (const file of ['Datos', 'Marcas', 'Ventana', 'Ajustes', 'Compartir', 'Minimapa', 'Estilo']) {
 		const code = readFileSync(new URL(`../addons/DotFSync/${file}.lua`, import.meta.url), 'utf8');

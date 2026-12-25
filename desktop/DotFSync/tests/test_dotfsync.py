@@ -297,6 +297,33 @@ RCLootCouncilLootDB = {
         })
         self.assertEqual((awards[0]["votos"], awards[0]["respuestas"]), (None, []))
 
+    def test_gargul_awards_noted_by_the_addon_go_up_too(self):
+        noted = """	["entregas"] = {
+		{
+			["id"] = "1798241173-278548",
+			["t"] = 1798241173,
+			["jugador"] = "Mishuko Uchiha",
+			["objeto"] = "Máscara",
+			["idObjeto"] = 278548,
+			["banda"] = "Guarida de Onyxia",
+			["jefe"] = "Onyxia",
+			["reparte"] = "Infusiones Fumables",
+		}, -- [1]
+		{
+			["id"] = "1798241174-1",
+		}, -- [2]
+	},
+"""
+        self.saved.write_text(SAMPLE.replace('	["personajes"] = {', noted + '	["personajes"] = {', 1), encoding="utf-8")
+        _Handler.officer = True
+        self.addCleanup(setattr, _Handler, "officer", False)
+        core.send_now(self.cfg)
+        self.assertEqual(_Handler.calls[-1][1]["entregas"], [{
+            "id": "1798241173-278548", "jugador": "Mishuko Uchiha", "objeto": "Máscara", "idObjeto": 278548,
+            "banda": "Guarida de Onyxia", "jefe": "Onyxia", "reparte": "Infusiones Fumables",
+            "fuente": "gargul", "respuestas": [],
+        }])
+
     def test_keeps_data_when_the_web_fails(self):
         _Handler.statuses[:] = [503]
         with self.assertRaises(core.UploadError) as caught:

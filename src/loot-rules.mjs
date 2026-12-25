@@ -403,10 +403,14 @@ export function importAwards(
 	lines,
 	{ automatic = false, catalog = { raids: [] } } = {},
 ) {
-	const catalogNames = new Map();
+	const catalogNames = new Map(),
+		catalogBosses = new Map();
 	for (const raid of catalog.raids || [])
 		for (const boss of raid.bosses || [])
-			for (const item of boss.items || []) catalogNames.set(Number(item.id), item.name);
+			for (const item of boss.items || []) {
+				catalogNames.set(Number(item.id), item.name);
+				catalogBosses.set(Number(item.id), { boss: boss.name, raid: raid.name });
+			}
 	const characters = db
 		.prepare('SELECT id,user_id,name,surname FROM characters WHERE archived_at IS NULL')
 		.all();
@@ -421,15 +425,22 @@ export function importAwards(
 	const known = new Set(),
 		stored = new Map(),
 		byHand = [];
+	// Everyone in the raid with the addon notes the same Gargul announcement, each with its own
+	// clock: the same item for the same character within two minutes is one award. What this very
+	// upload already brought before is not a candidate, nor what an officer deleted comes back.
+	const uploading = new Set(lines.map((l) => l.id)),
+		gargul = [];
+	const noteGargul = (d) =>
+		d.method === 'Gargul' && d.rcId && !uploading.has(d.rcId) && gargul.push(d);
 	for (const row of db.prepare('SELECT id,data FROM loot').all()) {
 		const d = JSON.parse(row.data);
-		if (d.rcId) (known.add(d.rcId), stored.set(d.rcId, { id: row.id, data: d }));
+		if (d.rcId) (known.add(d.rcId), stored.set(d.rcId, { id: row.id, data: d }), noteGargul(d));
 		else byHand.push(d);
 	}
 	if (automatic)
 		for (const row of db.prepare("SELECT changes FROM audit WHERE action='loot.deleted'").all()) {
-			const rcId = JSON.parse(row.changes)?.before?.rcId;
-			if (rcId) known.add(rcId);
+			const gone = JSON.parse(row.changes)?.before;
+			if (gone?.rcId) (known.add(gone.rcId), noteGargul(gone));
 		}
 	// The item's id, the votes of the winner, and what the others asked for. Never who voted for whom.
 	const extraData = (line, itemId) => ({
@@ -498,21 +509,36 @@ export function importAwards(
 				result.repeated++;
 				continue;
 			}
+			const isGargul = line.source === 'gargul';
+			const seen = isGargul
+				? gargul.findIndex(
+						(d) =>
+							d.recipientCharacterId === character.id &&
+							norm(d.item) === norm(item) &&
+							Math.abs(Date.parse(d.date) - Date.parse(date)) < 120e3,
+					)
+				: -1;
+			if (seen >= 0) {
+				gargul.splice(seen, 1);
+				result.repeated++;
+				continue;
+			}
+			const place = isGargul && catalogBosses.get(itemId);
 			known.add(rcId);
 			const instance = line.instance.replace(/-\d+ Player$/i, '');
 			const recipientName = [character.name, character.surname].filter(Boolean).join(' ');
 			const record = {
 				item,
 				raidId: '',
-				raidTitle: rcRaids[norm(instance)] || instance || 'Raid',
-				boss: line.boss || '',
+				raidTitle: place?.raid || rcRaids[norm(instance)] || instance || 'Raid',
+				boss: place?.boss || line.boss || '',
 				recipientCharacterId: character.id,
 				recipientUserId: character.user_id,
 				recipientName,
 				date,
-				reason: `Repartido con el RCLootCouncil${line.owner && line.owner !== 'Unknown' ? ` (${line.owner})` : ''}.`,
+				reason: `Repartido con ${isGargul ? 'Gargul' : 'el RCLootCouncil'}${line.owner && line.owner !== 'Unknown' ? ` (${line.owner})` : ''}.`,
 				notes: line.note && line.note !== 'nil' ? `Nota del jugador: ${line.note}` : '',
-				method: 'RCLootCouncil',
+				method: isGargul ? 'Gargul' : 'RCLootCouncil',
 				requestType: rcResponses[norm(line.response)] || '',
 				rcResponse: line.response,
 				rcId,

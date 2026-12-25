@@ -9,7 +9,7 @@ local DEFECTO = {
 	wowhead = true, wowheadOtros = true,
 	altClic = true, tooltip = true, soloBanda = false,
 	compartir = true, compartirTodo = false, recibir = true,
-	bolsas = true, banco = true, oro = true, avisoBanco = true,
+	bolsas = true, banco = true, oro = true, avisoBanco = true, gargul = true,
 }
 local ESCALAS = { 0.8, 0.9, 1, 1.1, 1.2 }
 
@@ -35,6 +35,7 @@ local ALCAMBIAR = {
 	bolsas = function(si) if not si then Olvidar("bolsas", "bolsasFecha") end end,
 	banco = function(si) if not si then Olvidar("banco", "bancoFecha") end end,
 	oro = function(si) if not si then Olvidar("oro") end end,
+	gargul = function(si) if not si and DotFSyncDB then DotFSyncDB.entregas = nil end end,
 }
 function ns.Poner(clave, si)
 	si = si and true or false
@@ -81,8 +82,8 @@ local DERECHA = {
 	{ titulo = "Qué se ve" },
 	{ "minimapa", "Botón del minimapa", "Sin él, la ventana sigue en la bolsa de addons y con /dotf." },
 	{ "tooltip", "Quién pide cada objeto, en su descripción", "Al pasar el ratón por encima." },
-	{ "altClic", "Alt + clic en un objeto", "Abre quién lo pide." },
-	{ "soloBanda", "Solo los de la banda", "En grupo, oculta a los que no están. Es la misma casilla que en la ventana." },
+	{ "altClic", "Alt + clic en un objeto: quién lo pide" },
+	{ "soloBanda", "En grupo, solo los de la banda" },
 	{ titulo = "Pasar datos entre addons" },
 	{ "compartir", "Pasar los míos a un oficial de botín", "Si no tienes el programa: equipo, profesiones y marcas." },
 	{ "compartirTodo", "También bolsas, banco y oro", nil, "compartir" },
@@ -93,6 +94,7 @@ local DERECHA = {
 	{ "banco", "Banco" },
 	{ "oro", "Oro" },
 	{ "avisoBanco", "Avisar en el chat al leer el banco" },
+	{ "gargul", "Lo que se reparte con Gargul" },
 }
 
 -- Tu especialización: sin elegir ninguna, vale la que tienes en la web

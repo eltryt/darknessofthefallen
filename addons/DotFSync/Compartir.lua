@@ -470,6 +470,63 @@ if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix and C_ChatInfo.SendAddon
 	f:RegisterEvent("CHAT_MSG_ADDON")
 end
 
+-- ---------------------------------------------------------------------------------------
+-- Lo que se reparte con Gargul: lo anuncia en el chat de la banda y aquí se apunta, aunque tú no
+-- lo tengas. El programa lo sube con lo del RCLootCouncil. Gargul no dice con qué se pidió.
+-- ---------------------------------------------------------------------------------------
+local ANUNCIO = "^{rt%d} Gargul : .-|Hitem:(%d+).-|h%[(.-)%]|h|r "
+local GANADOR = { "was awarded to (.-)%. Congrats!", "se adjudicó a (.-)%. ¡Enhorabuena!" }
+local MAX_ENTREGAS = 300
+local REPETIDO = 10 -- el mismo aviso dos veces seguidas es el mismo objeto
+local ultimoJefe -- { nombre, zona }
+
+-- Solo vale lo que anuncia un oficial, el líder de la banda o un ayudante.
+local function PuedeRepartir(k)
+	if k == Clave((ns.Identidad())) or EsOficial(k) then return true end
+	for i = 1, IsInRaid() and GetNumGroupMembers() or 0 do
+		local nombre, rango = GetRaidRosterInfo(i)
+		if nombre and Clave(nombre) == k then return (rango or 0) > 0 end
+	end
+	return false
+end
+
+local function ApuntarEntrega(texto, quien)
+	local id, objeto = texto:match(ANUNCIO)
+	if not id or not ns.Op("gargul") then return end
+	local jugador
+	for _, frase in ipairs(GANADOR) do jugador = jugador or texto:match(frase) end
+	if not jugador or not PuedeRepartir(Clave(quien)) then return end
+	local ahora = GetServerTime()
+	local db = DotFSyncDB
+	db.entregas = db.entregas or {}
+	for i = #db.entregas, 1, -1 do
+		local e = db.entregas[i]
+		if ahora - e.t > REPETIDO then break end
+		if e.idObjeto == tonumber(id) and e.jugador == jugador then return end
+	end
+	local zona = GetInstanceInfo()
+	table.insert(db.entregas, {
+		id = ahora .. "-" .. id, t = ahora, jugador = jugador, objeto = objeto, idObjeto = tonumber(id),
+		banda = zona, jefe = ultimoJefe and ultimoJefe.zona == zona and ultimoJefe.nombre or nil, reparte = quien,
+	})
+	while #db.entregas > MAX_ENTREGAS do table.remove(db.entregas, 1) end
+end
+
+local g = CreateFrame("Frame")
+g:SetScript("OnEvent", function(_, evento, a, b, _, _, exito)
+	-- El juego puede ocultar estos textos a los addons: un fallo aquí no molesta
+	pcall(function()
+		if evento == "ENCOUNTER_END" then
+			if exito == 1 then ultimoJefe = { nombre = b, zona = (GetInstanceInfo()) } end
+		else
+			ApuntarEntrega(a, b)
+		end
+	end)
+end)
+for _, evento in ipairs({ "ENCOUNTER_END", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER" }) do
+	pcall(g.RegisterEvent, g, evento)
+end
+
 -- Para la pestaña «Sincronización»: líneas de texto.
 function ns.TextoCompartir(hace)
 	local l = {}

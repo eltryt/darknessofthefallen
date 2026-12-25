@@ -395,7 +395,7 @@ class App:
             return ""
         n = b.get("nuevas", 0)
         news = "nada nuevo" if not n else f"{n} {'entrega nueva' if n == 1 else 'entregas nuevas'}"
-        return f"Botín del RCLootCouncil · {news} · {when(b.get('t'))}"
+        return f"Botín repartido · {news} · {when(b.get('t'))}"
 
     # --- wishlist para el addon ---------------------------------------------------------
     def wishlist_text(self):
