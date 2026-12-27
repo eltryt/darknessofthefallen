@@ -1,8 +1,9 @@
 """DotFSync se actualiza solo: mira si hay una versión nueva, la baja y cambia el .exe.
 
 Cada versión la publica GitHub (.github/workflows/programa.yml) con dos archivos: DotFSync.exe y
-version.json ({"version", "sha256", "bytes"}). Nada se instala sin que alguien pulse «Actualizar»,
-y solo si lo bajado es exactamente lo publicado.
+version.json ({"version", "sha256", "bytes"}). Con ellos va también el addon: DotFSync-addon.zip y
+addon.json. Nada se instala sin que alguien pulse «Actualizar», y solo si lo bajado es exactamente
+lo publicado.
 """
 
 from __future__ import annotations
@@ -10,10 +11,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.request
-from pathlib import Path
+import zipfile
+from pathlib import Path, PurePosixPath
 
 RELEASES = "https://github.com/eltryt/darknessofthefallen/releases"
 BASE = f"{RELEASES}/latest/download"
@@ -37,10 +40,10 @@ def _open(url: str, current: str, timeout: float):
         urllib.request.Request(url, headers={"User-Agent": f"DotFSync/{current}"}), timeout=timeout)
 
 
-def check(current: str, base: str = BASE, timeout: float = 20) -> dict | None:
+def check(current: str, base: str = BASE, timeout: float = 20, name: str = "version.json") -> dict | None:
     """La versión publicada si es más nueva que esta; None si no la hay o no se puede saber."""
     try:
-        with _open(f"{base}/version.json", current, timeout) as res:
+        with _open(f"{base}/{name}", current, timeout) as res:
             info = json.loads(res.read(10_000).decode("utf-8"))
         if number(info["version"]) <= number(current):
             return None
@@ -54,12 +57,13 @@ def exe_path() -> Path | None:
     return Path(sys.executable).resolve() if getattr(sys, "frozen", False) else None
 
 
-def download(info: dict, exe: Path, current: str, progress=lambda done: None, base: str = BASE) -> Path:
+def download(info: dict, exe: Path, current: str, progress=lambda done: None, base: str = BASE,
+             name: str = "DotFSync.exe") -> Path:
     """Baja la versión nueva junto al .exe y comprueba que está entera."""
-    target = exe.with_name(exe.stem + NEW_SUFFIX)
+    target = exe.with_name(Path(name).stem + NEW_SUFFIX)
     digest, done = hashlib.sha256(), 0
     try:
-        with _open(f"{base}/DotFSync.exe", current, 60) as res, target.open("wb") as out:
+        with _open(f"{base}/{name}", current, 60) as res, target.open("wb") as out:
             while chunk := res.read(1 << 18):
                 done += len(chunk)
                 if done > MAX_BYTES:
@@ -100,10 +104,10 @@ def swap(new: Path, exe: Path) -> None:
         raise UpdateError(f"No se pudo cambiar el programa ({e}). Bájalo a mano de la web.") from e
 
 
-def relaunch(exe: Path) -> None:
+def relaunch(exe: Path, *args: str) -> None:
     # PyInstaller: que el nuevo no use los archivos temporales de este, que se borran al cerrar
     env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
-    subprocess.Popen([str(exe)], cwd=str(exe.parent), env=env, close_fds=True)
+    subprocess.Popen([str(exe), *args], cwd=str(exe.parent), env=env, close_fds=True)
 
 
 def clean(exe: Path) -> bool:
@@ -114,3 +118,56 @@ def clean(exe: Path) -> bool:
         return True
     except OSError:
         return False
+
+
+# --- el addon -----------------------------------------------------------------------------
+ADDON_ZIP = "DotFSync-addon.zip"
+ADDON_INFO = "addon.json"
+KEEP = "Wishlist.lua"  # la escribe el programa: la del zip va vacía
+
+
+def addon_version(folder: Path) -> str | None:
+    """La versión instalada. None si no está, o si es un enlace a otra carpeta (el addon en desarrollo)."""
+    if folder.is_symlink() or folder.is_junction():
+        return None
+    try:
+        found = re.search(r"^## Version:\s*(\S+)", (folder / "DotFSync.toc").read_text(encoding="utf-8"), re.M)
+    except (OSError, ValueError):
+        return None
+    return found[1] if found else None
+
+
+def check_addon(folder: Path, base: str = BASE) -> dict | None:
+    current = addon_version(folder)
+    return check(current, base, name=ADDON_INFO) if current else None
+
+
+def install_addon(package: Path, folder: Path) -> None:
+    """Cambia los archivos del addon por los del zip. El .toc va el último: si algo falla a medias,
+    sigue diciendo la versión vieja y se vuelve a ofrecer."""
+    try:
+        with zipfile.ZipFile(package) as z:
+            files = []
+            for info in z.infolist():
+                path = PurePosixPath(info.filename)
+                if info.is_dir():
+                    continue
+                if path.parts[0] != "DotFSync" or len(path.parts) < 2 or any(
+                        part == ".." or ":" in part or "\\" in part for part in path.parts):
+                    raise UpdateError("El addon bajado no es como debería: no se ha tocado nada.")
+                files.append((info, folder.joinpath(*path.parts[1:])))
+            files.sort(key=lambda f: f[1].suffix == ".toc")
+            for info, target in files:
+                if target.name == KEEP and target.exists():
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp = target.with_name(target.name + ".tmp")
+                tmp.write_bytes(z.read(info))
+                os.replace(tmp, target)
+    except (OSError, zipfile.BadZipFile) as e:
+        raise UpdateError(f"No se pudo actualizar el addon ({e}).") from e
+    finally:
+        try:
+            package.unlink(missing_ok=True)
+        except OSError:
+            pass

@@ -8,6 +8,7 @@
 --   HERMANDAD  Q                   «¿quién recibe?»
 --   HERMANDAD  H;<t>               «yo recibo; mi wishlist de la web es de t»
 --   HERMANDAD  S                   «te voy a mandar datos» (prueba que es de la hermandad)
+--   HERMANDAD  V;<versión>         la versión de mi addon: al entrar, y a quien dice una más vieja
 --   SUSURRO    D;<tx>;<i>;<n>;…    los datos del emisor, en trozos
 --   SUSURRO    R;<tx>;<i>;<n>;…    la respuesta del receptor, en trozos
 -- Quién manda cada mensaje lo dice el juego, no el mensaje: nadie puede hacerse pasar por otro.
@@ -414,6 +415,32 @@ function ns.LimpiarRecibidos()
 end
 
 -- ---------------------------------------------------------------------------------------
+-- La versión del addon: quien lleva una vieja se entera por los demás, tenga o no el programa
+-- ---------------------------------------------------------------------------------------
+local dicha, contestar = -60, false
+local function DecirVersion()
+	contestar = false
+	if not IsInGuild() or GetTime() - dicha < 60 then return end
+	dicha = GetTime()
+	Encolar("V;" .. ns.VersionAddon(), "GUILD")
+end
+local function OirVersion(v)
+	local mia = ns.VersionAddon()
+	if ns.MasNueva(v, mia) then
+		contestar = false
+		if ns.MasNueva(v, DotFSyncOpciones.nueva or mia) then
+			DotFSyncOpciones.nueva = v
+			ns.AvisarNovedades()
+		end
+	elseif v == mia then
+		contestar = false -- ya se lo ha dicho otro
+	elseif not contestar then
+		contestar = true
+		C_Timer.After(math.random(2, 12), function() if contestar then DecirVersion() end end)
+	end
+end
+
+-- ---------------------------------------------------------------------------------------
 -- Eventos
 -- ---------------------------------------------------------------------------------------
 local function AlOir(texto, canal, quien)
@@ -422,6 +449,8 @@ local function AlOir(texto, canal, quien)
 	if k == "" or k == Clave(yo) then return end
 	if canal == "GUILD" then
 		deHermandad[k] = true
+		local version = texto:match("^V;(%d%d?%.%d%d?%d?%.%d%d?%d?)$")
+		if version then return OirVersion(version) end
 		local web = texto:match("^H;(%d+)$")
 		if web and tonumber(web) <= time() + FUTURO then
 			receptores[k] = { quien = quien, t = GetTime(), web = tonumber(web) }
@@ -450,6 +479,7 @@ f:SetScript("OnEvent", function(_, evento, prefijo, texto, canal, quien)
 		if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end
 		C_Timer.After(15, function()
 			if SoyReceptor() then Saludar() else Considerar() end
+			DecirVersion()
 		end)
 		C_Timer.NewTicker(60, function()
 			if SoyReceptor() then

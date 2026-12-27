@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -77,6 +79,51 @@ class Update(unittest.TestCase):
         with self.assertRaises(actualizar.UpdateError):
             actualizar.swap(self.exe.with_name("no-existe.tmp"), self.exe)
         self.assertEqual((self.names(), self.exe.read_bytes()), (["DotFSync.exe"], b"viejo"))
+
+
+class Addon(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.addon = self.root / "AddOns" / "DotFSync"
+        self.addon.mkdir(parents=True)
+        (self.addon / "DotFSync.toc").write_text("## Title: x\n## Version: 1.0.0\n", encoding="utf-8")
+        (self.addon / "Wishlist.lua").write_text("mi wishlist", encoding="utf-8")
+
+    def package(self, files):
+        path = self.root / "p.tmp"
+        with zipfile.ZipFile(path, "w") as z:
+            for name, text in files.items():
+                z.writestr(name, text)
+        return path
+
+    def test_the_real_package_installs_and_keeps_the_wishlist(self):
+        repo = Path(__file__).resolve().parents[3]
+        out = self.root / "zip"
+        subprocess.run([sys.executable, str(repo / "scripts" / "build-dotfsync-zip.py"), str(out)], check=True,
+                       capture_output=True)
+        info = json.loads((out / "addon.json").read_text(encoding="utf-8"))
+        with zipfile.ZipFile(out / "DotFSync-addon.zip") as z:
+            names = set(z.namelist())
+            self.assertIn("DotFSyncWishlist = nil", z.read("DotFSync/Wishlist.lua").decode())
+        self.assertTrue({"DotFSync/Ventana.lua", "DotFSync/Media/logo.tga", "DotFSync/Media/Arte/hyjal.tga"} <= names)
+        actualizar.install_addon(out / "DotFSync-addon.zip", self.addon)
+        self.assertEqual(actualizar.addon_version(self.addon), info["version"])
+        self.assertEqual((self.addon / "Wishlist.lua").read_text(encoding="utf-8"), "mi wishlist")
+        self.assertFalse(list(self.addon.rglob("*.tmp")))
+
+    def test_nothing_is_written_outside_the_addon(self):
+        for bad in ("../fuera.lua", "DotFSync/../../fuera.lua", "Otro/x.lua", "DotFSync/C:/x.lua", "DotFSync"):
+            with self.assertRaises(actualizar.UpdateError):
+                actualizar.install_addon(self.package({"DotFSync/a.lua": "1", bad: "2"}), self.addon)
+        self.assertEqual(sorted(p.name for p in self.addon.iterdir()), ["DotFSync.toc", "Wishlist.lua"])
+
+    def test_a_linked_addon_is_left_alone(self):
+        link = self.root / "enlace"
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(self.addon)], check=True, capture_output=True)
+        self.assertIsNone(actualizar.addon_version(link))
+        self.assertIsNone(actualizar.check_addon(link))
 
 
 if __name__ == "__main__":

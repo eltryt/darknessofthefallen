@@ -18,7 +18,7 @@ from pathlib import Path
 
 from lua_reader import LuaError, loads_start, parse_saved_variables
 
-APP_VERSION = "1.9.0"  # al subirla, GitHub publica el programa nuevo
+APP_VERSION = "1.10.0"  # al subirla, GitHub publica el programa nuevo
 DEFAULT_URL = "https://darknessofthefallen.com/api/dotfsync"
 SV_NAME = "DotFSync.lua"
 RC_NAME = "RCLootCouncil.lua"
@@ -68,7 +68,7 @@ def _write_json(path: Path, data) -> None:
 
 
 def load_config() -> dict:
-    cfg = {"url": DEFAULT_URL, "clave": "", "carpeta": "", "auto": True}
+    cfg = {"url": DEFAULT_URL, "clave": "", "carpeta": "", "auto": True, "arranque": True}
     cfg.update(_read_json(CONFIG_FILE, {}))
     return cfg
 
@@ -427,8 +427,9 @@ def lua_long_string(text: str) -> str:
     return f"[{eq}[\n{text}]{eq}]"
 
 
-def write_wishlist(game_dir: Path, text: str, now: float | None = None) -> Path | None:
-    """Escribe Wishlist.lua en la carpeta del addon. El juego lo lee al entrar o con /reload."""
+def write_wishlist(game_dir: Path, text: str, now: float | None = None, news: dict | None = None) -> Path | None:
+    """Escribe Wishlist.lua en la carpeta del addon. El juego lo lee al entrar o con /reload.
+    news: versiones nuevas sin instalar ({"programa": "1.11.0"}), para que el addon lo recuerde."""
     folder = addon_dir(game_dir)
     if not folder.is_dir():
         return None
@@ -436,7 +437,8 @@ def write_wishlist(game_dir: Path, text: str, now: float | None = None) -> Path 
     body = (
         "-- Escrito por el programa DotFSync con la wishlist de darknessofthefallen.com. No lo edites.\n"
         f"DotFSyncPrograma = {lua_long_string(APP_VERSION)}\n"
-        f"DotFSyncWishlist = {{ bajada = {int(now or time.time())}, texto = {lua_long_string(text)} }}\n"
+        + (f"DotFSyncNovedades = {{ {', '.join(f'{k} = {lua_long_string(v)}' for k, v in news.items())} }}\n" if news else "")
+        + f"DotFSyncWishlist = {{ bajada = {int(now or time.time())}, texto = {lua_long_string(text)} }}\n"
         "DotFSyncRespuestas = {\n"
         + "".join(
             f"\t[ {lua_long_string(k)} ] = {{ r = {lua_long_string(a['r'])}, texto = {lua_long_string(a['texto'])} }},\n"
@@ -450,7 +452,7 @@ def write_wishlist(game_dir: Path, text: str, now: float | None = None) -> Path 
     return target
 
 
-def sync_wishlist(cfg: dict) -> dict:
+def sync_wishlist(cfg: dict, news: dict | None = None) -> dict:
     """Baja la wishlist y la deja en el addon. Devuelve {estado, deseos, archivo}."""
     game = normalize_game_dir(cfg.get("carpeta", ""))
     if not game:
@@ -459,7 +461,7 @@ def sync_wishlist(cfg: dict) -> dict:
         data = fetch_wishlist(cfg)
     except NoWishlist:
         return {"estado": "sin acceso"}
-    written = write_wishlist(game, data.get("text", ""))
+    written = write_wishlist(game, data.get("text", ""), news=news)
     if not written:
         return {"estado": "sin addon"}
     return {"estado": "ok", "deseos": data.get("wishes", 0), "archivo": str(written)}

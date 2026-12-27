@@ -9,7 +9,7 @@ local DEFECTO = {
 	wowhead = true, wowheadOtros = true,
 	altClic = true, tooltip = true, soloBanda = false,
 	compartir = true, compartirTodo = false, recibir = true,
-	bolsas = true, banco = true, oro = true, avisoBanco = true, gargul = true,
+	bolsas = true, banco = true, oro = true, avisoBanco = true, gargul = true, avisoNuevo = true,
 }
 local ESCALAS = { 0.8, 0.9, 1, 1.1, 1.2 }
 
@@ -73,6 +73,8 @@ local COLUMNAS = {
 			{ "raid_hyjal", "En Hyjal Summit", nil, "abrirJefe" },
 			{ "raid_onyxia", "En Onyxia", nil, "abrirJefe" },
 			{ "abrirBotin", "Al despojar", "Solo si cae algo que alguien pide" } },
+		{ titulo = "Actualizaciones",
+			{ "avisoNuevo", "Avisar si hay una versión nueva", "Del addon y del programa, al entrar" } },
 		{ titulo = "Tamaño de la ventana", { escalas = true } },
 	},
 	{

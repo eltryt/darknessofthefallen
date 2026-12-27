@@ -364,8 +364,88 @@ events.ADDON_LOADED = function(name)
 	ns.LimpiarMarcas()
 	ns.LimpiarRecibidos()
 end
+-- El programa deja dicho en Wishlist.lua (DotFSyncNovedades) si hay versiones nuevas sin instalar.
+-- Puede haberse actualizado después de escribirlo: solo cuenta lo que es más nuevo que lo de ahora.
+local function MasNueva(a, b)
+	local x, y = {}, {}
+	for n in tostring(a or ""):gmatch("%d+") do x[#x + 1] = tonumber(n) end
+	for n in tostring(b or ""):gmatch("%d+") do y[#y + 1] = tonumber(n) end
+	if #x == 0 or #y == 0 then return false end
+	for i = 1, math.max(#x, #y) do
+		if (x[i] or 0) ~= (y[i] or 0) then return (x[i] or 0) > (y[i] or 0) end
+	end
+	return false
+end
+ns.MasNueva = MasNueva
+function ns.VersionAddon()
+	local leer = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+	return leer and leer(ADDON, "Version") or ""
+end
+-- Qué hay nuevo y cómo se pone. Del addon también se sabe por los demás (Compartir.lua).
+function ns.Novedades()
+	local n = type(DotFSyncNovedades) == "table" and DotFSyncNovedades or {}
+	local mia, oida = ns.VersionAddon(), DotFSyncOpciones.nueva
+	if oida and not MasNueva(oida, mia) then
+		oida, DotFSyncOpciones.nueva = nil, nil -- ya está puesta
+	end
+	local addon = MasNueva(n.addon, mia) and n.addon or nil
+	if oida and MasNueva(oida, addon or mia) then addon = oida end
+	local programa = MasNueva(n.programa, DotFSyncPrograma) and n.programa
+	if not addon and not programa then return nil end
+	local que = addon and programa and ("Hay versión nueva del addon (%s) y del programa (%s)."):format(addon, programa)
+		or addon and ("Hay una versión nueva del addon: la %s. Tienes la %s."):format(addon, mia)
+		or ("Hay una versión nueva del programa: la %s."):format(programa)
+	-- Los programas anteriores a la 1.10 no saben actualizar el addon
+	local conPrograma = programa or not MasNueva("1.10.0", DotFSyncPrograma or "0")
+	return que, conPrograma and "Abre un momento el programa DotFSync y pulsa «Actualizar»."
+		or "Actualízalo en la app de CurseForge; puede tardar unas horas en salir."
+end
+
+local cartel, avisado, esperando
+function ns.AvisarNovedades()
+	if not ns.Op("avisoNuevo") then return end
+	local texto, como = ns.Novedades()
+	if not texto or texto == avisado then return end
+	-- En mitad de una pelea o de una mazmorra no se tapa nada: se espera
+	if InCombatLockdown() or IsInInstance() then
+		if not esperando then
+			esperando = true
+			C_Timer.After(60, function()
+				esperando = false
+				ns.AvisarNovedades()
+			end)
+		end
+		return
+	end
+	avisado = texto
+	say(texto .. " " .. como)
+	-- El cartel, una vez al día; la línea del chat, cada vez que se entra
+	if time() - (DotFSyncOpciones.avisoDia or 0) < 86400 then return end
+	DotFSyncOpciones.avisoDia = time()
+	if not cartel then
+		local E = ns.E
+		cartel = CreateFrame("Frame", nil, UIParent)
+		cartel:SetSize(400, 130)
+		cartel:SetPoint("TOP", 0, -120)
+		cartel:SetFrameStrata("DIALOG")
+		cartel:EnableMouse(true)
+		E.Caja(cartel, "panel", "linea", 6)
+		local titulo = E.Texto(cartel, 15, "blanco", true, 368)
+		titulo:SetPoint("TOPLEFT", 16, -14)
+		titulo:SetText("Actualiza DotFSync")
+		cartel.texto = E.Texto(cartel, 12, "texto", false, 368)
+		cartel.texto:SetPoint("TOPLEFT", 16, -36)
+		local vale = E.Boton(cartel, "Vale", 100, 26)
+		vale:SetPoint("BOTTOMRIGHT", -16, 12)
+		vale:SetScript("OnClick", function() cartel:Hide() end)
+	end
+	cartel.texto:SetText(texto .. "\n" .. como)
+	cartel:Show()
+end
+
 events.PLAYER_LOGIN = function()
 	if ns.BotonMinimapa then ns.BotonMinimapa() end
+	C_Timer.After(10, ns.AvisarNovedades)
 end
 for event in pairs(events) do pcall(frame.RegisterEvent, frame, event) end
 frame:SetScript("OnEvent", function(_, event, ...) events[event](...) end)

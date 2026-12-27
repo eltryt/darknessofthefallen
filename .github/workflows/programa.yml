@@ -41,8 +41,10 @@ jobs:
       - name: Build
         if: steps.version.outputs.skip != 'true'
         run: |
-          python -m pip install --quiet pyinstaller==6.22.3
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name DotFSync DotFSync.pyw
+          python -m pip install --quiet pyinstaller==6.22.3 pystray==0.19.5 pillow
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name DotFSync \
+            --icon logo.ico --add-data "logo.ico;." --add-data "logo.png;." --hidden-import pystray._win32 DotFSync.pyw
+          python ../../scripts/build-dotfsync-zip.py ../../out
       - name: Publish
         if: steps.version.outputs.skip != 'true'
         env:
@@ -56,6 +58,7 @@ jobs:
           }))
           PY
           cat dist/version.json
-          gh release create "programa-v$VERSION" dist/DotFSync.exe dist/version.json --latest \
+          gh release create "programa-v$VERSION" dist/DotFSync.exe dist/version.json \
+            ../../out/DotFSync-addon.zip ../../out/addon.json --latest \
             --target "$GITHUB_SHA" --title "Programa DotFSync $VERSION" \
             --notes "Guarda DotFSync.exe en la carpeta donde ya lo tienes (junto a config.json) y ábrelo. Desde la 1.8.0 se actualiza solo."

@@ -558,10 +558,10 @@ test('el zip de CurseForge lleva todos los archivos que carga el addon', async (
 		leer('.github/workflows/curseforge.yml'),
 		leer('addons/DotFSync/Botin.lua'),
 	]);
-	const copia = flujo.match(/cp DotFSync\.toc .*/)[0].split(' ');
+	// El zip lo hace scripts/build-dotfsync-zip.py con los .lua del .toc (lo prueba desktop/DotFSync/tests)
+	assert.match(flujo, /python3 scripts\/build-dotfsync-zip\.py out/);
 	for (const archivo of toc.match(/^\w+\.lua/gm).filter((f) => f !== 'Wishlist.lua'))
-		assert.ok(copia.includes(archivo), archivo);
-	assert.match(flujo, /Media\/Fuentes Media\/Jefes/);
+		assert.ok((await leer(`addons/DotFSync/${archivo}`)).length, archivo);
 	const retratos = await readdir(new URL('addons/DotFSync/Media/Jefes/', raiz));
 	for (const [, npc] of botin.matchAll(/npc = (\d+)/g))
 		assert.ok(retratos.includes(`${npc}.tga`), npc);

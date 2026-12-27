@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import queue as queue_mod
+import sys
 import threading
 import time
 import tkinter as tk
@@ -12,6 +13,7 @@ from pathlib import Path
 from tkinter import filedialog, font as tkfont, simpledialog
 
 import actualizar
+import fondo
 import sync_core as core
 
 BG, PANEL, CARD, LINE = "#0c0e15", "#151821", "#11141c", "#303440"
@@ -24,7 +26,10 @@ CLASS_COLORS = {
 }
 WEB_PAGE = "https://darknessofthefallen.com/perfil#inventario"
 WATCH_EVERY_MS = 3000
-UPDATE_EVERY_MS = 6 * 60 * 60 * 1000  # si hay programa nuevo: al abrir y cada 6 horas
+UPDATE_EVERY_MS = 6 * 60 * 60 * 1000  # si hay programa o addon nuevos: al abrir y cada 6 horas
+GAME_EVERY_MS = 5000  # ¿está abierto el WoW?
+ICON_STAYS = 180  # el icono se queda un rato tras cerrar el juego o la ventana
+REMIND_EVERY = 24 * 60 * 60  # tras un «Luego», el aviso en pantalla vuelve al día siguiente
 WISHLIST_EVERY_MS = 15 * 60 * 1000  # la wishlist se baja al abrir, al enviar y cada 15 min
 
 
@@ -41,8 +46,15 @@ def when(stamp: float | None) -> str:
 
 
 class App:
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: tk.Tk, single: fondo.Single | None = None, hidden: bool = False):
         self.root = root
+        self.single = single
+        self.hidden = False
+        self.tray: fondo.Tray | None = None
+        self.popup: tk.Toplevel | None = None
+        self.remind_at = 0.0
+        self.playing = False
+        self.icon_until = 0.0
         self.cfg = core.load_config()
         self.state = core.load_state()
         self.events: queue_mod.Queue = queue_mod.Queue()
@@ -51,10 +63,12 @@ class App:
         self.retry_at: float | None = None
         self.retry_job = None
         self.last_error = ""
+        self.told_error = ""
         self.seen = None
         self.stable = None
         self.exe = actualizar.exe_path()
         self.update: dict | None = None  # la versión nueva publicada
+        self.addon_update: dict | None = None  # y la del addon
         self.updating = False
 
         if not core.normalize_game_dir(self.cfg.get("carpeta", "")):
@@ -64,9 +78,13 @@ class App:
                 core.save_config(self.cfg)
 
         root.title("DotFSync")
+        try:
+            root.iconbitmap(default=str(fondo.resource("logo.ico")))
+        except tk.TclError:
+            pass
         root.configure(bg=BG)
-        root.geometry("600x700")
-        root.minsize(520, 600)
+        root.geometry("600x740")
+        root.minsize(520, 640)
         base = tkfont.nametofont("TkDefaultFont")
         base.configure(family="Segoe UI", size=10)
         self.f_title = tkfont.Font(family="Segoe UI Semibold", size=17)
@@ -83,7 +101,126 @@ class App:
         root.after(1500, self.wishlist_loop)
         if self.exe:
             root.after(3000, self.clean_old)
-            root.after(2500, self.update_loop)
+            root.after(500, self.update_loop)  # antes que la wishlist: el addon recuerda lo que haya
+        if single:
+            single.listen(lambda: self.events.put(("mostrar", None)))
+        self.start_background(hidden)
+
+    # --- en segundo plano -----------------------------------------------------------------
+    def start_background(self, hidden):
+        """Icono junto al reloj y arranque con Windows. Sin icono, la ventana se cierra como siempre."""
+        if self.exe:
+            fondo.set_startup(self.exe, bool(self.cfg.get("arranque", True)))
+        try:
+            self.tray = fondo.Tray(self.events.put, "DotFSync")
+        except Exception:  # noqa: BLE001 - sin icono no se puede esconder: quedaría inalcanzable
+            self.tray = None
+            self.root.deiconify()
+            return
+        self.root.protocol("WM_DELETE_WINDOW", self.hide)
+        self.root.bind("<Unmap>", self.on_minimize)
+        if hidden and self.cfg.get("clave") and core.normalize_game_dir(self.cfg.get("carpeta", "")):
+            self.root.withdraw()
+            self.hidden = True
+        else:
+            self.root.deiconify()  # falta la clave o la carpeta: hay que verlo
+        before = self.state.get("version")
+        if before != core.APP_VERSION:
+            self.state["version"] = core.APP_VERSION
+            core.save_state(self.state)
+            if before and self.hidden:
+                self.root.after(1500, lambda: self.notify(f"Actualizado a la {core.APP_VERSION}."))
+        self.render()
+        self.follow_game()
+
+    def follow_game(self):
+        """Con el WoW aparece el icono y se baja la wishlist; al cerrarlo se sube lo último y desaparece.
+        Windows no sabe abrir un programa cuando se abre otro: por eso este espera dormido."""
+        playing = fondo.game_running()
+        if playing and not self.playing and self.cfg.get("clave"):
+            self.fetch_wishlist()  # el juego la lee al entrar con el personaje
+        if self.playing and not playing:
+            self.icon_until = time.time() + ICON_STAYS
+            self.root.after(20_000, self.remind)  # ya no molesta
+        self.playing = playing
+        self.tray.show(playing or not self.hidden or self.busy or time.time() < self.icon_until)
+        self.root.after(GAME_EVERY_MS, self.follow_game)
+
+    def notify(self, text):
+        if self.tray and self.hidden:
+            self.icon_until = max(self.icon_until, time.time() + ICON_STAYS)
+            self.tray.notify(text)
+
+    def on_minimize(self, event):
+        if event.widget is self.root and self.root.state() == "iconic":
+            self.hide()
+
+    def hide(self):
+        """Ni en la barra de tareas ni al cambiar de ventana con Alt + Tab: solo el icono."""
+        self.root.withdraw()
+        self.hidden = True
+        self.icon_until = time.time() + ICON_STAYS
+        if not self.state.get("avisado_escondido"):
+            self.state["avisado_escondido"] = True
+            core.save_state(self.state)
+            self.notify("Sigo funcionando escondido. Mientras juegas, mi icono está aquí, junto al reloj. Para cerrarme: clic derecho › Salir.")
+
+    def show(self):
+        self.hidden = False
+        self.close_popup()
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def quit(self):
+        if self.tray:
+            self.tray.stop()
+        self.root.destroy()
+
+    def toggle_startup(self):
+        on = bool(self.startup.get())
+        self.cfg["arranque"] = on
+        core.save_config(self.cfg)
+        if self.exe and not fondo.set_startup(self.exe, on) and on:
+            self.last_error = ("No se pudo apuntar en el arranque de Windows. Si has abierto el programa desde un zip, "
+                               "sácalo antes a una carpeta.")
+            self.render()
+
+    # --- aviso en pantalla ----------------------------------------------------------------
+    def close_popup(self):
+        if self.popup:
+            self.popup.destroy()
+            self.popup = None
+
+    def later(self):
+        self.remind_at = time.time() + REMIND_EVERY
+        self.close_popup()
+
+    def remind(self):
+        """Con la ventana escondida, un aviso en la esquina. Nunca encima del juego: ahí lo dice el addon."""
+        if self.popup or self.updating or not self.hidden or not self.news() or time.time() < self.remind_at:
+            return
+        if fondo.game_in_front():
+            self.root.after(60_000, self.remind)
+            return
+        w = self.popup = tk.Toplevel(self.root, bg=GOLD, padx=1, pady=1)
+        w.withdraw()
+        w.overrideredirect(True)
+        w.attributes("-topmost", True)
+        box = tk.Frame(w, bg=PANEL, padx=18, pady=14)
+        box.pack()
+        self.label(box, "Actualización de DotFSync", font=self.f_big).pack(fill="x")
+        self.label(box, self.update_text(), fg=MUTED, wraplength=320).pack(fill="x", pady=(4, 12))
+        buttons = tk.Frame(box, bg=PANEL)
+        buttons.pack(fill="x")
+        tk.Button(buttons, text="Actualizar", command=self.install_update, bg=GOLD, fg=GOLD_INK,
+                  activebackground="#dcb874", activeforeground=GOLD_INK, relief="flat", font=self.f_bold,
+                  cursor="hand2", padx=16, pady=5).pack(side="left")
+        self.button(buttons, "Luego", self.later).pack(side="left", padx=(8, 0))
+        w.update_idletasks()
+        right, bottom = fondo.work_area()
+        w.geometry(f"+{right - w.winfo_reqwidth() - 16}+{bottom - w.winfo_reqheight() - 16}")
+        w.deiconify()
 
     # --- interfaz -----------------------------------------------------------------------
     def label(self, parent, text, **kw):
@@ -161,7 +298,15 @@ class App:
             activebackground=BG, activeforeground=INK, selectcolor=PANEL, anchor="w",
             text="Envío automático · sube los datos cuando el juego guarda (al hacer /reload o salir)",
             wraplength=540, justify="left",
-        ).pack(fill="x", pady=(0, 10))
+        ).pack(fill="x")
+        self.startup = tk.BooleanVar(value=bool(self.cfg.get("arranque", True)))
+        tk.Checkbutton(
+            self.bottom, variable=self.startup, command=self.toggle_startup, bg=BG, fg=INK,
+            activebackground=BG, activeforeground=INK, selectcolor=PANEL, anchor="w", wraplength=540, justify="left",
+            text="Listo siempre: espera escondido desde que enciendes el ordenador y sale con el WoW",
+        ).pack(fill="x")
+        self.label(self.bottom, "Al cerrar esta ventana sigue escondido: su icono sale junto al reloj mientras tienes el WoW abierto.",
+                   fg=MUTED, font=self.f_small).pack(fill="x", padx=(24, 0), pady=(0, 10))
         buttons = tk.Frame(self.bottom, bg=BG)
         buttons.pack(fill="x")
         self.send_button = tk.Button(
@@ -188,6 +333,8 @@ class App:
 
     # --- estado -------------------------------------------------------------------------
     def set_chip(self, text, fg, bg):
+        if self.tray:
+            self.tray.title(f"DotFSync · {text}")
         self.chip.configure(text=f"●  {text}", fg=fg, bg=bg)
 
     def render(self):
@@ -325,10 +472,32 @@ class App:
             self.root.after(3000, lambda: self.clean_old(tries - 1))
 
     def update_loop(self):
-        if not self.update:
-            threading.Thread(
-                target=lambda: self.events.put(("version", actualizar.check(core.APP_VERSION))), daemon=True).start()
+        folder = self.addon_folder()
+
+        def work():
+            self.events.put(("version", (
+                actualizar.check(core.APP_VERSION), actualizar.check_addon(folder) if folder else None)))
+
+        if not self.updating:
+            threading.Thread(target=work, daemon=True).start()
         self.root.after(UPDATE_EVERY_MS, self.update_loop)
+
+    def addon_folder(self) -> Path | None:
+        game = core.normalize_game_dir(self.cfg.get("carpeta", ""))
+        return core.addon_dir(game) if game else None
+
+    def news(self) -> dict:
+        """Lo que hay nuevo sin instalar; el addon también lo recuerda en el juego."""
+        found = {"programa": self.update, "addon": self.addon_update}
+        return {k: v["version"] for k, v in found.items() if v}
+
+    def update_text(self) -> str:
+        news = self.news()
+        if len(news) == 2:
+            return f"Hay versión nueva del programa ({news['programa']}) y del addon ({news['addon']})."
+        if "addon" in news:
+            return f"Hay una versión nueva del addon: la {news['addon']}."
+        return f"Hay una versión nueva del programa: la {news['programa']}."
 
     def show_update(self, text, button="Actualizar", enabled=True):
         self.update_note.configure(text=text)
@@ -337,20 +506,27 @@ class App:
             self.update_bar.pack(fill="x", pady=(14, 0), after=self.head)
 
     def install_update(self):
-        if self.updating or not self.update:
+        if self.updating or not self.news():
             return
         self.updating = True
-        info, exe = self.update, self.exe
+        self.close_popup()
+        info, addon, folder, exe = self.update, self.addon_update, self.addon_folder(), self.exe
         self.update_note.configure(fg=INK)
-        self.show_update(f"Bajando la {info['version']}…", "0 %", enabled=False)
+        self.show_update("Bajando…", "0 %", enabled=False)
 
         def work():
             try:
                 # Si entretanto salió otra, la última
-                self.update = actualizar.check(core.APP_VERSION) or info
-                new = actualizar.download(
-                    self.update, exe, core.APP_VERSION, lambda done: self.events.put(("bajando", done)))
-                self.events.put(("bajada", new))
+                if addon and folder:
+                    latest = actualizar.check_addon(folder) or addon
+                    package = actualizar.download(latest, exe, core.APP_VERSION, name=actualizar.ADDON_ZIP)
+                    actualizar.install_addon(package, folder)
+                    self.events.put(("addon puesto", latest["version"]))
+                if info:
+                    latest = actualizar.check(core.APP_VERSION) or info
+                    new = actualizar.download(latest, exe, core.APP_VERSION, lambda done: self.events.put(
+                        ("bajando", min(100, done * 100 // latest["bytes"]))))
+                    self.events.put(("bajada", new))
             except Exception as e:  # noqa: BLE001 - se enseña en la ventana
                 self.events.put(("no actualizado", e))
 
@@ -366,19 +542,37 @@ class App:
             self.events.put(("no actualizado", e))
             return
         try:
-            actualizar.relaunch(self.exe)
+            if self.single:
+                self.single.release()
+            actualizar.relaunch(self.exe, *([fondo.HIDDEN] if self.hidden else []))
         except OSError:
             self.show_update("Actualizado. Cierra el programa y vuelve a abrirlo.", "Hecho", enabled=False)
             return
-        self.root.destroy()
+        self.quit()
 
     def on_update(self, kind, data):
         if kind == "version":
-            if data and not self.updating:
-                self.update = data
-                self.show_update(f"Hay una versión nueva de DotFSync: la {data['version']}.")
+            if self.updating:
+                return
+            before = self.news()
+            self.update, self.addon_update = data[0] or self.update, data[1]
+            if self.news():
+                self.show_update(self.update_text())
+                self.remind()
+            elif self.update_bar.winfo_manager():
+                self.update_bar.pack_forget()  # el addon ya se actualizó por otro lado
+            if self.news() != before and self.cfg.get("clave"):
+                self.fetch_wishlist()  # para que el addon lo recuerde (o deje de hacerlo)
+        elif kind == "addon puesto":
+            self.addon_update = None
+            text = f"Addon actualizado a la {data}. Si tienes el juego abierto, ciérralo del todo y vuelve a entrar."
+            self.notify(text)
+            if not self.update:
+                self.updating = False
+                self.show_update(text, "Hecho", enabled=False)
+            self.fetch_wishlist()
         elif kind == "bajando":
-            self.update_button.configure(text=f"{min(100, data * 100 // self.update['bytes'])} %")
+            self.update_button.configure(text=f"{data} %")
         elif kind == "bajada":
             self.show_update("Cambiando el programa: se vuelve a abrir solo.", "100 %", enabled=False)
             self.root.after(100, lambda: self.finish_update(data))
@@ -386,6 +580,7 @@ class App:
             self.updating = False
             self.update_note.configure(fg=ERR)
             self.show_update(str(data), "Reintentar")
+            self.notify(str(data))
 
     # --- botín del RCLootCouncil ----------------------------------------------------------
     def loot_text(self):
@@ -410,11 +605,11 @@ class App:
         return f"{n} deseos · {when(at)}" if at else "—"
 
     def fetch_wishlist(self):
-        cfg = dict(self.cfg)
+        cfg, news = dict(self.cfg), self.news()
 
         def work():
             try:
-                result = core.sync_wishlist(cfg)
+                result = core.sync_wishlist(cfg, news)
             except core.UploadError as e:
                 result = {"estado": "error", "error": str(e)}
             except Exception as e:  # noqa: BLE001 - se enseña en la ventana
@@ -424,7 +619,8 @@ class App:
         threading.Thread(target=work, daemon=True).start()
 
     def wishlist_loop(self):
-        if self.cfg.get("clave"):
+        if self.cfg.get("clave") and (self.playing or not self.hidden or not self.state.get("wishlist_bajada")
+                                      or time.time() - self.state["wishlist_bajada"] > 3600):
             self.fetch_wishlist()
         self.root.after(WISHLIST_EVERY_MS, self.wishlist_loop)
 
@@ -458,7 +654,13 @@ class App:
         try:
             while True:
                 kind, data = self.events.get_nowait()
-                if kind in ("version", "bajando", "bajada", "no actualizado"):
+                if kind == "salir":
+                    self.quit()
+                    return
+                if kind in ("mostrar", "enviar"):
+                    self.show() if kind == "mostrar" else self.send()
+                    continue
+                if kind in ("version", "addon puesto", "bajando", "bajada", "no actualizado"):
                     self.on_update(kind, data)
                     continue
                 if kind == "wishlist":
@@ -472,7 +674,7 @@ class App:
                 self.busy = False
                 if kind == "ok":
                     self.attempt = 0
-                    self.last_error = ""
+                    self.last_error = self.told_error = ""
                     now = time.time()
                     self.state["ultimo_envio"] = now
                     if data.get("botin"):
@@ -495,6 +697,10 @@ class App:
                         self.schedule_retry(core.next_delay(self.attempt), self.last_error)
                     else:
                         self.render()
+                        # Escondido nadie ve el error: se dice una vez
+                        if self.tray and self.hidden and self.last_error != self.told_error:
+                            self.told_error = self.last_error
+                            self.notify(self.last_error)
         except queue_mod.Empty:
             pass
         if self.retry_at:
@@ -525,8 +731,15 @@ class App:
 
 
 def main():
+    hidden = fondo.HIDDEN in sys.argv
+    single = fondo.Single()
+    if not single.first:  # ya está abierto: se enseña ese
+        if not hidden:
+            single.show_other()
+        return
     root = tk.Tk()
-    App(root)
+    root.withdraw()  # App la enseña si toca
+    App(root, single, hidden)
     root.mainloop()
 
 
