@@ -246,7 +246,8 @@ function ns.ComoSubir()
 		if e and e.inicio >= ns.UltimaMarca(clave) then
 			return "se lo has pasado a " .. e.a .. "; sube a la web cuando haga /reload."
 		end
-		return "se pasa solo a un oficial de botín con el programa cuando coincidáis."
+		return ns.Op("compartir") and "se pasa sola entre los addons de la hermandad hasta que la recibe un oficial con el programa."
+			or "se pasa solo a un oficial de botín con el programa cuando coincidáis."
 	end
 	if DotFSyncWishlist then return "para subirlo, actualiza el programa DotFSync a la versión 1.2.0." end
 	return "para subirlo a la web necesitas el programa DotFSync con tu clave (Mi perfil › Inventario)."

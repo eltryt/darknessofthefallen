@@ -25,7 +25,7 @@ local FRESCO = 60 -- solo se escribe a un receptor recién oído: a uno desconec
 local PREGUNTA = 300 -- y si no se oye a ninguno, se pregunta cada 5 minutos
 local ESPERA = 240 -- sin respuesta en este tiempo, se vuelve a intentar
 local CADUCA = 14 * 86400
-local MAX_RECIBIDOS = 40
+local MAX_RECIBIDOS = 50 -- la web no admite más por envío
 local RANGO = 2 -- GM, Oficial Banco y Oficial: los rangos del juego se cuentan desde 0
 local FUTURO = 2 * 86400 -- una wishlist con fecha de más adelante es falsa
 
@@ -166,14 +166,15 @@ local function Objetos(l, letra, lista)
 	end
 end
 -- El texto que se manda, y su firma (sin la hora, para no repetir lo mismo).
-local function Empaquetar()
+-- copia: la que se quedan todos (Copias.lua), nunca con bolsas, banco ni oro.
+local function Empaquetar(copia)
 	local clave, nombre, reino = MiClave()
 	local c = clave and ns.Registro()
 	if not c or not c.capturado then return nil end
 	local l = {}
 	for _, p in ipairs(c.profesiones or {}) do l[#l + 1] = Fila("F", p.id, p.nombre, p.nivel, p.max) end
 	Objetos(l, "E", c.equipo)
-	if ns.Op("compartirTodo") then
+	if ns.Op("compartirTodo") and not copia then
 		if c.oro then l[#l + 1] = Fila("O", c.oro) end
 		if c.bolsasFecha then
 			l[#l + 1] = Fila("b", "")
@@ -272,6 +273,7 @@ end
 
 local programado
 function ns.AlMarcar()
+	ns.CopiarMarca()
 	if programado or not SoyEmisor() then return end
 	programado = true
 	C_Timer.After(20, function()
@@ -349,26 +351,38 @@ local function EsSuyo(nombre, quien)
 	return a ~= "" and (a == b or (not b:find(" ") and a:match("^(%S+)") == b))
 end
 
+-- t: de cuándo es. Se guarda para el programa, y sus marcas de ahora sustituyen a las de antes.
+local function GuardarRecibido(clave, c, marcas, t)
+	local db = DotFSyncDB
+	db.recibidos = db.recibidos or {}
+	c.t, c.conMarcas = t, #marcas > 0 or nil
+	db.recibidos[clave] = c
+	-- Si no caben, sobra la más vieja de las que no traen marcas
+	local n, vieja, menor = 0, nil, nil
+	for k, r in pairs(db.recibidos) do
+		n = n + 1
+		local peso = (r.t or r.recibido or 0) + (r.conMarcas and CADUCA * 10 or 0)
+		if not menor or peso < menor then vieja, menor = k, peso end
+	end
+	if n > MAX_RECIBIDOS then db.recibidos[vieja] = nil else vieja = nil end
+	if vieja == clave then return end
+	local quedan = {}
+	for _, m in ipairs(db.marcasRecibidas or {}) do if m.clave ~= clave and m.clave ~= vieja then quedan[#quedan + 1] = m end end
+	for _, m in ipairs(marcas) do
+		m.clave, m.personaje = clave, c.nombre
+		quedan[#quedan + 1] = m
+	end
+	db.marcasRecibidas = quedan
+	ns.Pintar()
+end
+
 local function RecibirDatos(k, quien, texto)
 	local d = SoyReceptor()
 	if not d or not deHermandad[k] then return end
 	local c, marcas = Desempaquetar(texto, quien)
 	if not c or c.reino == "" or not EsSuyo(c.nombre, quien) then return end
 	local clave = c.reino .. "-" .. c.nombre
-	local db = DotFSyncDB
-	db.recibidos = db.recibidos or {}
-	local n = 0
-	for _ in pairs(db.recibidos) do n = n + 1 end
-	if not db.recibidos[clave] and n >= MAX_RECIBIDOS then return end
-	db.recibidos[clave] = c
-	-- Sus marcas de ahora sustituyen a las que mandó antes
-	local quedan = {}
-	for _, m in ipairs(db.marcasRecibidas or {}) do if m.clave ~= clave then quedan[#quedan + 1] = m end end
-	for _, m in ipairs(marcas) do
-		m.clave, m.personaje = clave, c.nombre
-		quedan[#quedan + 1] = m
-	end
-	db.marcasRecibidas = quedan
+	GuardarRecibido(clave, c, marcas, GetServerTime())
 
 	-- La respuesta: su parte de la wishlist y lo que la web dijo de sus marcas
 	local yo = Clave(c.nombre)
@@ -393,8 +407,13 @@ local function RecibirDatos(k, quien, texto)
 		if s then l[#l + 1] = Fila("S", m.id, m.t, s.r, s.texto) end
 	end
 	Mandar("R", table.concat(l, "~"), quien)
-	ns.Pintar()
 end
+
+-- Lo que usa Copias.lua
+ns.Entre = {
+	Empaquetar = Empaquetar, Desempaquetar = Desempaquetar, GuardarRecibido = GuardarRecibido,
+	Trocear = Trocear, Juntar = Juntar, Encolar = Encolar, Ocupada = function() return cola[1] ~= nil or Bloqueado() end,
+}
 
 -- Lo recibido hace tiempo ya se subió: no se guarda para siempre.
 function ns.LimpiarRecibidos()
@@ -459,6 +478,8 @@ local function AlOir(texto, canal, quien)
 		elseif texto == "Q" and SoyReceptor() and not saludoPendiente and GetTime() - ultimoSaludo > 45 then
 			saludoPendiente = true
 			C_Timer.After(math.random(1, 5), Saludar)
+		else
+			ns.OirCopias(k, quien, texto)
 		end
 	elseif canal == "WHISPER" then
 		local tipo, tx, i, n, trozo = texto:match("^([DR]);(%w+);(%d+);(%d+);(.*)$")
@@ -577,6 +598,10 @@ function ns.TextoCompartir(hace)
 		local e = DotFSyncDB and DotFSyncDB.envios and DotFSyncDB.envios[MiClave() or ""]
 		l[#l + 1] = "No tienes el programa: tu equipo, tus profesiones y tus marcas se pasan solos a un oficial de botín conectado que lo tenga."
 		l[#l + 1] = e and ("Último envío: a %s, %s."):format(e.a, hace(e.t)) or "Todavía no has coincidido con ninguno."
+	end
+	local n = ns.Op("llevar") and ns.CuantasCopias() or 0
+	if n > 0 then
+		l[#l + 1] = ("Guardas los cambios de %d %s para quien no estaba."):format(n, n == 1 and "personaje" or "personajes")
 	end
 	return l
 end

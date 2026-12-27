@@ -8,7 +8,7 @@ local DEFECTO = {
 	abrirBotin = true,
 	wowhead = true, wowheadOtros = true,
 	altClic = true, tooltip = true, soloBanda = false,
-	compartir = true, compartirTodo = false, recibir = true,
+	compartir = true, compartirTodo = false, recibir = true, llevar = true,
 	bolsas = true, banco = true, oro = true, avisoBanco = true, gargul = true, avisoNuevo = true,
 }
 local ESCALAS = { 0.8, 0.9, 1, 1.1, 1.2 }
@@ -36,6 +36,8 @@ local ALCAMBIAR = {
 	banco = function(si) if not si then Olvidar("banco", "bancoFecha") end end,
 	oro = function(si) if not si then Olvidar("oro") end end,
 	gargul = function(si) if not si and DotFSyncDB then DotFSyncDB.entregas = nil end end,
+	compartir = function(si) if not si then ns.OlvidarCopias(true) end end,
+	llevar = function(si) if not si then ns.OlvidarCopias() end end,
 }
 function ns.Poner(clave, si)
 	si = si and true or false
@@ -97,8 +99,9 @@ local COLUMNAS = {
 			{ "avisoBanco", "Avisar en el chat al leer el banco" },
 			{ nota = "Lo que apagues se borra de Mi perfil › Inventario." } },
 		{ titulo = "Pasar datos entre addons",
-			{ "compartir", "Pasar los míos a un oficial de botín", "Sin programa: equipo, profesiones y marcas" },
-			{ "compartirTodo", "También bolsas, banco y oro", nil, "compartir" },
+			{ "compartir", "Pasar los míos", "Equipo, profesiones y marcas" },
+			{ "compartirTodo", "También bolsas, banco y oro", "Solo a un oficial de botín, nunca a los demás", "compartir" },
+			{ "llevar", "Guardar y pasar los de los demás", "Para quien no estaba. No se enseñan" },
 			{ "recibir", "Recibir los de la hermandad", "Con programa y si eres oficial de botín" } },
 	},
 }

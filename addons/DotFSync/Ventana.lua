@@ -1744,6 +1744,7 @@ local function PintarSync(s, d, motivo)
 	elseif emisor then
 		Poner(4, "bien", "enviando", "Pasas tus datos", table.concat(l, "\n"))
 	else
+		if not ns.SoyReceptor() then return Poner(4, "bien", "guardando", "Copias de los demás", table.concat(l, "\n")) end
 		Poner(4, "bien", "recibiendo", recibidos .. (recibidos == 1 and " personaje" or " personajes"), table.concat(l, "\n"))
 	end
 end
