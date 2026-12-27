@@ -19,7 +19,13 @@ function ns.Avisar(msg) DEFAULT_CHAT_FRAME:AddMessage(ns.ACENTO .. "DotFSync|r: 
 
 -- Los nombres antiguos (GetItemInfo, SendChatMessage, ChatEdit_InsertLink) solo existen si el juego
 -- tiene encendida la opción loadDeprecationFallbacks, y no todos la tienen: siempre estos.
-ns.InfoObjeto = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+-- A medio cargar, el juego puede dar el nombre vacío («») en vez de nada: cuenta como que aún no lo sabe.
+local PedirInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+function ns.InfoObjeto(id)
+	local nombre, enlace, calidad = PedirInfo(id)
+	if nombre == "" then return nil end
+	return nombre, enlace, calidad
+end
 ns.Decir = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 function ns.Enlazar(id)
 	local _, enlace = ns.InfoObjeto(id)
@@ -342,16 +348,24 @@ function ns.Icono(id)
 	return icon or 134400 -- interrogación
 end
 
-function ns.Nombre(id)
+-- Nombre y calidad. Aún sin cargar en el juego: los de las tablas de botín o de la wishlist
+local function NombreCalidad(id)
 	local nombre, _, calidad = ns.InfoObjeto(id)
-	if not nombre then
-		-- Aún no está en la caché del juego: el nombre de las tablas de botín o de la wishlist
-		local d, info = ns.Datos(), ns.DelBotin(id)
-		nombre = info and info.nombre or (d and d.objetos[id] and d.objetos[id].nombre) or ("Objeto " .. id)
-		calidad = info and info.calidad or 4
-	end
+	if nombre then return nombre, calidad end
+	local d, info = ns.Datos(), ns.DelBotin(id)
+	return info and info.nombre or (d and d.objetos[id] and d.objetos[id].nombre) or ("Objeto " .. id), info and info.calidad or 4
+end
+function ns.Nombre(id)
+	local nombre, calidad = NombreCalidad(id)
 	local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[calidad or 1]
 	return (c and c.hex or "|cffffffff") .. nombre .. "|r"
+end
+-- Para el marco de su icono
+function ns.ColorCalidad(id)
+	local _, calidad = NombreCalidad(id or 0)
+	local c = id and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[calidad or 1]
+	if not c or not c.r then return 0.32, 0.29, 0.33 end
+	return c.r * 0.75, c.g * 0.75, c.b * 0.75
 end
 
 -- ---------------------------------------------------------------------------------------
