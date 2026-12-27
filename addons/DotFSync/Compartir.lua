@@ -409,6 +409,12 @@ local function RecibirDatos(k, quien, texto)
 	Mandar("R", table.concat(l, "~"), quien)
 end
 
+-- Copias.lua las cambia por las suyas. Con el juego abierto al actualizar, un /reload todavía no la carga.
+function ns.CopiarMarca() end
+function ns.OirCopias() end
+function ns.OlvidarCopias() end
+function ns.CuantasCopias() return 0 end
+
 -- Lo que usa Copias.lua
 ns.Entre = {
 	Empaquetar = Empaquetar, Desempaquetar = Desempaquetar, GuardarRecibido = GuardarRecibido,
