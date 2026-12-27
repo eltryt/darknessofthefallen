@@ -215,6 +215,17 @@ export class Guild extends DurableObject {
 			end(body) {
 				response = new Response(request.method === 'HEAD' ? null : body, { status, headers });
 			},
+			// Each piece is produced only when the previous one has left.
+			stream(pieces) {
+				const body = new ReadableStream({
+					pull(controller) {
+						const { value, done } = pieces.next();
+						if (done) controller.close();
+						else controller.enqueue(value);
+					},
+				});
+				response = new Response(body, { status, headers });
+			},
 		};
 		const start = this.db.rowsRead || 0;
 		await this.app(req, res);

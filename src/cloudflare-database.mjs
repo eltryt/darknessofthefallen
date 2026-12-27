@@ -63,6 +63,12 @@ export function durableDatabase(
 				all(...parameters) {
 					return read(execute(sql, parameters));
 				},
+				// Row by row, for reads too big to hold in memory
+				*iterate(...parameters) {
+					const cursor = execute(sql, parameters);
+					yield* cursor;
+					db.rowsRead += cursor.rowsRead || 0;
+				},
 				get(...parameters) {
 					return read(execute(sql, parameters))[0];
 				},

@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { audit } from './database-core.mjs';
 import { HttpError } from './domain.mjs';
-import { exportRecovery, restoreRecovery } from './recovery.mjs';
+import { recoveryPieces, restoreRecovery } from './recovery.mjs';
 
 const MAX_RESTORE_BYTES = 64 * 1024 * 1024;
 const digest = (value) => createHash('sha256').update(String(value)).digest();
@@ -36,15 +36,15 @@ async function snapshotBody(req) {
 
 // Machine-only routes for the scheduled off-site copy and disaster recovery.
 // They use a dedicated token instead of a Discord session and never exist without it.
-export async function backupApi({ db, req, path, method, env, send, throttle }) {
+export async function backupApi({ db, req, path, method, env, send, sendPieces, throttle }) {
 	if (path !== '/api/backup' && path !== '/api/restore') return false;
 	if (!backupReady(env)) throw new HttpError(404, 'Endpoint no encontrado.');
 	throttle(req, 'backup', 10);
 	if (!backupAuthorized(req, env)) throw new HttpError(401, 'Token de copia no válido.');
 	if (path === '/api/backup' && method === 'GET') {
-		const data = exportRecovery(db);
+		const pieces = recoveryPieces(db);
 		audit(db, 'system:backup', 'data.exported', 'guild', { automatic: true });
-		send(200, data);
+		sendPieces(pieces);
 		return true;
 	}
 	if (path === '/api/restore' && method === 'POST') {

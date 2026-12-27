@@ -8,7 +8,13 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../src/db.mjs';
-import { exportRecovery, restoreRecovery, recoveryTables } from '../src/recovery.mjs';
+import {
+	exportRecovery,
+	recoveryPieces,
+	restoreRecovery,
+	recoveryTables,
+	validateRecovery,
+} from '../src/recovery.mjs';
 
 function seed(db) {
 	db.exec(`INSERT INTO users VALUES('leader','Líder','leader','2026-10-11');
@@ -261,6 +267,28 @@ test('armory rows survive a full backup and restore', () => {
 		assert.equal(report.counts.bis_entries, 1);
 		assert.equal(report.counts.character_officer_notes, 1);
 		assert.equal(report.counts.guide_providers, 3);
+	} finally {
+		source.close();
+		target.close();
+	}
+});
+
+test('a big copy leaves in small pieces and still verifies and restores', () => {
+	const source = openDatabase(':memory:'),
+		target = openDatabase(':memory:');
+	try {
+		seed(source);
+		const insert = source.prepare(
+			"INSERT INTO audit(actor_id,action,target,changes,created_at) VALUES('leader','test','guild',?,'2026-12-27')",
+		);
+		for (let i = 0; i < 3000; i++) insert.run(JSON.stringify({ i, note: 'Ñandú 🐉 '.repeat(50) }));
+		const pieces = [...recoveryPieces(source)];
+		assert.ok(pieces.length > 3);
+		assert.ok(pieces.every((p) => p.length < 1024 * 1024));
+		const snapshot = JSON.parse(Buffer.concat(pieces).toString('utf8'));
+		validateRecovery(snapshot);
+		assert.deepEqual(Object.keys(snapshot), Object.keys(exportRecovery(source)));
+		assert.equal(restoreRecovery(target, snapshot).counts.audit, snapshot.audit.length);
 	} finally {
 		source.close();
 		target.close();

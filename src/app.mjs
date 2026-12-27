@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { manualRosterApi } from './manual-roster.mjs';
 import { seoPages, seoHtml, sitemap, INDEXNOW_KEY, announce } from './seo.mjs';
 import { iconAssets } from '../public/icon-assets.js';
@@ -10,7 +11,7 @@ import { gmCasesApi } from './gm-cases.mjs';
 import { canPlan, rosterPlannerApi } from './roster-planner.mjs';
 import { plannerCallupApi } from './planner-callup.mjs';
 import { raidGuidesApi, MAX_UPLOAD_BYTES } from './raid-guides.mjs';
-import { exportRecovery } from './recovery.mjs';
+import { recoveryPieces } from './recovery.mjs';
 import { backupApi } from './backup-api.mjs';
 import { raidsFeedApi } from './raids-feed-api.mjs';
 import { dotfsyncTokenApi, dotfsyncRead } from './dotfsync-api.mjs';
@@ -428,6 +429,16 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 			});
 			res.end(JSON.stringify(data));
 		};
+		// JSON too big to hold as one text: `pieces` yields its bytes in order.
+		const sendPieces = (pieces, extra = {}) => {
+			res.writeHead(200, {
+				...headers,
+				'Content-Type': 'application/json; charset=utf-8',
+				...extra,
+			});
+			if (res.stream) res.stream(pieces);
+			else Readable.from(pieces).pipe(res);
+		};
 		try {
 			const url = new URL(req.url, env.APP_ORIGIN),
 				path = url.pathname,
@@ -463,7 +474,7 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 			const readCatalog = async () =>
 				JSON.parse(Buffer.from(await readAsset('catalog/raids.json')).toString('utf8'));
 			// Token-authenticated, so it runs before cookie sessions and the browser-origin check.
-			if (await backupApi({ db, req, path, method, env, send, throttle })) return;
+			if (await backupApi({ db, req, path, method, env, send, sendPieces, throttle })) return;
 			if (await raidsFeedApi({ db, req, path, method, env, send, throttle })) return;
 			if (
 				await dotfsyncTokenApi({
@@ -1330,9 +1341,9 @@ export function createApp(db, env, { readAsset = readLocalAsset, discordFetch = 
 			}
 			if (path === '/api/export' && method === 'GET') {
 				requirePermission('backup.export');
-				const data = exportRecovery(db);
+				const pieces = recoveryPieces(db);
 				audit(db, user.id, 'data.exported', 'guild', {});
-				return send(200, data, {
+				return sendPieces(pieces, {
 					'Content-Disposition': 'attachment; filename="darkness-export.json"',
 				});
 			}

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { transaction } from './database-core.mjs';
 
 // Ordered by foreign-key dependencies. Authentication material is never exported.
@@ -118,19 +119,51 @@ const content = (s) => ({
 	settings: s.settings,
 	...Object.fromEntries(tablesFor(s.databaseVersion).map((t) => [t, s[t]])),
 });
-export function exportRecovery(db) {
-	return transaction(db, () => {
-		const snapshot = {
-			schemaVersion: 2,
-			databaseVersion: 27,
-			exportedAt: new Date().toISOString(),
-			settings: JSON.parse(db.prepare('SELECT data FROM settings WHERE id=1').get().data),
-		};
-		for (const table of recoveryTables)
-			snapshot[table] = db.prepare(`SELECT * FROM ${table}`).all();
-		snapshot.integrity = { algorithm: 'sha256', digest: digest(content(snapshot)) };
-		return snapshot;
+// The copy as JSON text, piece by piece and never all at once: the integrity digest covers
+// exactly the text of content(), so it is computed on the way.
+const PIECE = 256 * 1024;
+function* recoveryText(db) {
+	const hash = createHash('sha256');
+	const head = JSON.stringify({
+		schemaVersion: 2,
+		databaseVersion: 27,
+		exportedAt: new Date().toISOString(),
+		settings: JSON.parse(db.prepare('SELECT data FROM settings WHERE id=1').get().data),
 	});
+	let piece = head.slice(0, -1);
+	for (const table of recoveryTables) {
+		piece += `,${JSON.stringify(table)}:[`;
+		let first = true;
+		for (const row of db.prepare(`SELECT * FROM ${table}`).iterate()) {
+			piece += (first ? '' : ',') + JSON.stringify(row);
+			first = false;
+			if (piece.length >= PIECE) {
+				hash.update(piece);
+				yield piece;
+				piece = '';
+			}
+		}
+		piece += ']';
+	}
+	hash.update(piece + '}');
+	const integrity = { algorithm: 'sha256', digest: hash.digest('hex') };
+	yield `${piece},"integrity":${JSON.stringify(integrity)}}`;
+}
+export function exportRecovery(db) {
+	return JSON.parse(transaction(db, () => [...recoveryText(db)].join('')));
+}
+// For the web: the Durable Object has 128 MB, and the whole copy no longer fits as rows plus
+// text (it stopped the daily copy on 2026-12-23). It is read at one moment, kept compressed,
+// and each piece is only expanded when it is about to be sent.
+export function recoveryPieces(db) {
+	const pieces = transaction(db, () => {
+		const list = [];
+		for (const piece of recoveryText(db)) list.push(gzipSync(piece));
+		return list;
+	});
+	return (function* () {
+		while (pieces.length) yield gunzipSync(pieces.shift());
+	})();
 }
 export function validateRecovery(snapshot) {
 	if (
