@@ -134,6 +134,26 @@ local function Leer(texto)
 	return d
 end
 
+-- ¿La que bajó el programa es la de todos?
+function ns.EnteraPropia()
+	local w = DotFSyncWishlist
+	return type(w) == "table" and type(w.texto) == "string" and not w.texto:match("^%s*DWISH;[^\n]*;mia%s*\n") or false
+end
+-- La entera que pasó otro oficial, con lo mío al día si lo mío es más nuevo.
+local function ConLoMio(entera, mia)
+	local function Fecha(texto) return tonumber(texto:match("^%s*DWISH;1;[^;\n]*;(%d+)")) or 0 end
+	local yo = mia and mia:match("\nR;[^;\n]*;[^;\n]*;[^;\n]*;[^;\n]*;([^;\r\n]+)")
+	if not yo or Fecha(mia) <= Fecha(entera) then return entera end
+	local l = {}
+	local function EsMia(linea)
+		local c = Campos(linea)
+		return (c[1] == "W" and c[8] == yo) or (c[1] == "H" and c[3] == yo)
+	end
+	for linea in entera:gmatch("[^\r\n]+") do if not EsMia(linea) then l[#l + 1] = linea end end
+	for linea in mia:gmatch("[^\r\n]+") do if EsMia(linea) then l[#l + 1] = linea end end
+	return table.concat(l, "\n")
+end
+
 local datos, motivo
 -- La wishlist, o nil y el motivo (para la ventana).
 function ns.Datos()
@@ -144,12 +164,14 @@ function ns.Datos()
 		local nombre, reino = ns.Identidad()
 		w = DotFSyncDB and DotFSyncDB.prestadas and DotFSyncDB.prestadas[(reino or "") .. "-" .. (nombre or "")]
 	end
+	local e = not ns.EnteraPropia() and ns.MiEntera and ns.MiEntera()
+	if e then w = { texto = ConLoMio(e.texto, type(w) == "table" and w.texto or nil), bajada = e.bajada, de = e.de } end
 	if type(w) ~= "table" or type(w.texto) ~= "string" then
 		motivo = "sin archivo"
 		return nil, motivo
 	end
 	datos, motivo = Leer(w.texto)
-	if datos then datos.bajada = tonumber(w.bajada) end
+	if datos then datos.bajada, datos.de = tonumber(w.bajada), e and w.de or nil end
 	return datos, motivo
 end
 

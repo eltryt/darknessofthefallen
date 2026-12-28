@@ -1706,9 +1706,14 @@ local function PintarSync(s, d, motivo)
 	if d then
 		local n = 0
 		for _ in pairs(d.porJugador) do n = n + 1 end
-		Poner(1, "bien", (DotFSyncWishlist and "bajada " or "recibida ") .. Hace(d.bajada), d.nDeseos .. (d.nDeseos == 1 and " deseo" or " deseos"),
+		Poner(1, "bien", (DotFSyncWishlist and not d.de and "bajada " or "recibida ") .. Hace(d.bajada), d.nDeseos .. (d.nDeseos == 1 and " deseo" or " deseos"),
 			("De %d %s. Datos de la web del %s."):format(n, n == 1 and "jugador" or "jugadores", d.fecha or "?") .. "\n"
-				.. (DotFSyncWishlist and "El programa la vuelve a bajar cada 15 minutos; el juego la lee al hacer /reload." or "Te la pasó el addon de un oficial."))
+				.. (d.de and "Te la pasó el addon de " .. d.de .. " porque eres oficial; se renueva sola."
+					or d.mia and ns.QuieroEntera() and "Es solo la tuya. La de todos te llegará del addon de otro oficial que tenga el programa, cuando coincidáis."
+					or DotFSyncWishlist and "El programa la vuelve a bajar cada 15 minutos; el juego la lee al hacer /reload." or "Te la pasó el addon de un oficial."))
+	elseif motivo == "sin archivo" and ns.QuieroEntera() then
+		Poner(1, "aviso", "esperando", "Sin wishlist", "Eres oficial: la de todos te llegará del addon de otro oficial que tenga el programa, cuando coincidáis. Tarda unos minutos.\n"
+			.. "Con el programa DotFSync y tu clave la tendrías siempre al día.")
 	elseif motivo == "sin archivo" then
 		Poner(1, "aviso", "falta", "Sin wishlist", "Genera tu clave en la web (Mi perfil › Inventario), pégala en el programa DotFSync con «Clave…» y haz /reload.\n"
 			.. "Verás la tuya; la de todos, solo los rangos que la ven en la web (oficiales de botín, líderes de raid y más).")

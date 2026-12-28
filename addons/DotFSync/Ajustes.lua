@@ -8,7 +8,7 @@ local DEFECTO = {
 	abrirBotin = true,
 	wowhead = true, wowheadOtros = true,
 	altClic = true, tooltip = true, soloBanda = false,
-	compartir = true, compartirTodo = false, recibir = true, llevar = true,
+	compartir = true, compartirTodo = false, recibir = true, llevar = true, entera = true,
 	bolsas = true, banco = true, oro = true, avisoBanco = true, gargul = true, avisoNuevo = true,
 }
 local ESCALAS = { 0.8, 0.9, 1, 1.1, 1.2 }
@@ -102,7 +102,8 @@ local COLUMNAS = {
 			{ "compartir", "Pasar los míos", "Equipo, profesiones y marcas" },
 			{ "compartirTodo", "También bolsas, banco y oro", "Solo a un oficial de botín, nunca a los demás", "compartir" },
 			{ "llevar", "Guardar y pasar los de los demás", "Para quien no estaba. No se enseñan" },
-			{ "recibir", "Recibir los de la hermandad", "Con programa y si eres oficial de botín" } },
+			{ "recibir", "Recibir los de la hermandad", "Con programa y si eres oficial de botín" },
+			{ "entera", "La wishlist de todos, entre oficiales", "Se pasa a los oficiales sin programa" } },
 	},
 }
 local ANCHO, HUECO, MARGEN = 341, 12, 16

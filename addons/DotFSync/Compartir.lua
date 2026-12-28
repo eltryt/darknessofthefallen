@@ -11,6 +11,8 @@
 --   HERMANDAD  V;<versión>         la versión de mi addon: al entrar, y a quien dice una más vieja
 --   SUSURRO    D;<tx>;<i>;<n>;…    los datos del emisor, en trozos
 --   SUSURRO    R;<tx>;<i>;<n>;…    la respuesta del receptor, en trozos
+--   SUSURRO    F;<t>               «soy oficial y mi wishlist entera es de t (0: no tengo)»
+--   SUSURRO    W;<tx>;<i>;<n>;…    la wishlist entera, comprimida: solo a quien tiene rango de oficial
 -- Quién manda cada mensaje lo dice el juego, no el mensaje: nadie puede hacerse pasar por otro.
 -- El emisor solo se fía de un receptor con rango de oficial en la hermandad, y solo acepta la
 -- respuesta de uno al que le ha mandado sus datos.
@@ -27,6 +29,9 @@ local ESPERA = 240 -- sin respuesta en este tiempo, se vuelve a intentar
 local CADUCA = 14 * 86400
 local MAX_RECIBIDOS = 50 -- la web no admite más por envío
 local RANGO = 2 -- GM, Oficial Banco y Oficial: los rangos del juego se cuentan desde 0
+local MAX_ENTERA = 500 -- trozos de la wishlist entera (unos 120 con 1.400 deseos)
+local RENOVAR = 1800 -- la entera ocupa minutos: solo se vuelve a pedir si es media hora más nueva
+local ESPERA_ENTERA = 600
 local FUTURO = 2 * 86400 -- una wishlist con fecha de más adelante es falsa
 
 local Clave = ns.Clave
@@ -66,6 +71,7 @@ end
 -- Cola de envío
 -- ---------------------------------------------------------------------------------------
 local cola, bombeando = {}, false
+local fondo = {} -- la wishlist entera: sale cuando no hay nada más que mandar
 local function Bloqueado()
 	local en = C_ChatInfo.InChatMessagingLockdown
 	return (en and en()) or (IsEncounterInProgress and IsEncounterInProgress())
@@ -77,7 +83,8 @@ local REINTENTAR = {
 	[RESULTADO.AddOnMessageLockdown or 11] = true,
 }
 local function Bombear()
-	local m = cola[1]
+	local lista = cola[1] and cola or fondo
+	local m = lista[1]
 	if not m then
 		bombeando = false
 		return
@@ -90,17 +97,18 @@ local function Bombear()
 		if ok and REINTENTAR[r] then
 			pausa = 5
 		else
-			table.remove(cola, 1)
+			table.remove(lista, 1)
 			-- Si el otro se ha desconectado, el resto de sus trozos sobra
 			if m.tx and (not ok or r == false or (type(r) == "number" and r ~= 0)) then
-				for i = #cola, 1, -1 do if cola[i].tx == m.tx then table.remove(cola, i) end end
+				for i = #lista, 1, -1 do if lista[i].tx == m.tx then table.remove(lista, i) end end
 			end
 		end
 	end
 	C_Timer.After(pausa, Bombear)
 end
-local function Encolar(texto, canal, destino, tx)
-	cola[#cola + 1] = { texto = texto, canal = canal, destino = destino, tx = tx }
+local function Encolar(texto, canal, destino, tx, lista)
+	lista = lista or cola
+	lista[#lista + 1] = { texto = texto, canal = canal, destino = destino, tx = tx }
 	if not bombeando then
 		bombeando = true
 		C_Timer.After(0.1, Bombear)
@@ -122,12 +130,12 @@ local function Trocear(texto)
 	end
 	return l
 end
-local function Mandar(tipo, texto, destino)
+local function Mandar(tipo, texto, destino, lista)
 	local l = Trocear(texto)
-	if #l == 0 or #l > MAX_TROZOS then return false end
+	if #l == 0 or #l > (lista == fondo and MAX_ENTERA or MAX_TROZOS) then return false end
 	local tx = tipo .. math.random(1, 99999)
 	for i, trozo in ipairs(l) do
-		Encolar(table.concat({ tipo, tx, i, #l, trozo }, ";"), "WHISPER", destino, tx)
+		Encolar(table.concat({ tipo, tx, i, #l, trozo }, ";"), "WHISPER", destino, tx, lista)
 	end
 	return true
 end
@@ -136,7 +144,7 @@ local partes = {}
 -- El texto entero cuando llega el último trozo.
 local function Juntar(quien, tipo, tx, i, n, trozo)
 	i, n = tonumber(i), tonumber(n)
-	if not i or not n or i < 1 or i > n or n > MAX_TROZOS then return nil end
+	if not i or not n or i < 1 or i > n or n > (tipo == "W" and MAX_ENTERA or MAX_TROZOS) then return nil end
 	local k = tipo .. quien
 	local p = partes[k]
 	if not p or p.tx ~= tx or p.n ~= n then
@@ -409,6 +417,90 @@ local function RecibirDatos(k, quien, texto)
 	Mandar("R", table.concat(l, "~"), quien)
 end
 
+-- ---------------------------------------------------------------------------------------
+-- La wishlist entera, para los oficiales que no la bajan con el programa
+-- ---------------------------------------------------------------------------------------
+local pedida -- { k, t }: a quién se la he pedido
+local fallidos = {} -- a quién se la pedí y no contestó (su addon es más viejo): el último de la lista
+local ultimaPreguntaEntera = -PREGUNTA
+
+local function Codigo() return C_EncodingUtil and C_EncodingUtil.CompressString and C_EncodingUtil.EncodeBase64 and C_EncodingUtil end
+-- La que me pasaron con este personaje, o nil.
+local function MiEntera()
+	local e = DotFSyncDB and DotFSyncDB.entera
+	return e and e.para == MiClave() and e or nil
+end
+-- La necesita un oficial cuyo programa no la baja entera (no lo tiene, o su clave solo ve lo suyo).
+local function QuieroEntera()
+	if not ns.Op("entera") or not IsInGuild() or not Codigo() or ns.EnteraPropia() then return false end
+	return EsOficial(Clave((ns.Identidad())))
+end
+ns.QuieroEntera, ns.MiEntera = QuieroEntera, MiEntera
+
+local function PedirEntera()
+	if Bloqueado() then return end
+	local e = MiEntera()
+	if not QuieroEntera() then
+		-- Quien deja de ser oficial (y no es que falte la lista de la hermandad) deja de tenerla
+		if e and not ns.EnteraPropia() and (not IsInGuild() or (GetNumGuildMembers() or 0) > 0) then
+			DotFSyncDB.entera = nil
+			ns.Refrescar()
+			ns.Pintar()
+		end
+		return
+	end
+	if pedida then
+		if GetTime() - pedida.t < ESPERA_ENTERA then return end
+		fallidos[pedida.k] = true
+		pedida = nil
+	end
+	local tengo, mejor = e and e.t or 0, nil
+	local oida = false
+	for k, r in pairs(receptores) do
+		if GetTime() - r.t < FRESCO and EsOficial(k) then
+			oida = true
+			local otro = mejor and receptores[mejor]
+			if r.web > tengo + (e and RENOVAR or 0)
+				and (not otro or (fallidos[mejor] and not fallidos[k]) or (fallidos[mejor] == fallidos[k] and r.web > otro.web)) then
+				mejor = k
+			end
+		end
+	end
+	if mejor then
+		pedida = { k = mejor, t = GetTime() }
+		Encolar("F;" .. tengo, "WHISPER", receptores[mejor].quien)
+	elseif not e and not oida and GetTime() - math.max(ultimaPreguntaEntera, ultimaPregunta) > PREGUNTA then
+		ultimaPreguntaEntera = GetTime()
+		Encolar("Q", "GUILD")
+	end
+end
+
+-- Un oficial me la pide. El rango lo dice la lista de la hermandad, no el mensaje.
+local function DarEntera(k, quien, tiene)
+	local d, U = SoyReceptor(), Codigo()
+	if not d or not U or not ns.Op("entera") or not EsOficial(k) or (d.t or 0) <= tiene then return end
+	for _, m in ipairs(fondo) do if m.destino == quien then return end end
+	local texto = DotFSyncWishlist.texto:gsub("\r", ""):gsub("^(%s*DWISH;1;[^\n]-);pasa", "%1", 1)
+	Mandar("W", U.EncodeBase64(U.CompressString(texto, 0)), quien, fondo) -- 0: Deflate
+end
+
+local function RecibirEntera(k, quien, codigo)
+	if not pedida or pedida.k ~= k then return end
+	pedida = nil
+	local U = Codigo()
+	local bien, texto = pcall(function() return U.DecompressString(U.DecodeBase64(codigo), 0) end)
+	if not bien or type(texto) ~= "string" or not QuieroEntera() then return end
+	local t = tonumber(texto:match("^%s*DWISH;1;[^;\n]*;(%d+)%s*\n"))
+	local antes = MiEntera()
+	if not t or t > time() + FUTURO or (antes and antes.t >= t) then return end
+	DotFSyncDB = DotFSyncDB or {}
+	DotFSyncDB.entera = { para = MiClave(), t = t, texto = texto, bajada = time(), de = quien }
+	fallidos[k] = nil
+	ns.Refrescar()
+	ns.Pintar()
+	if not antes then ns.Avisar("ya tienes la wishlist de toda la hermandad: te la ha pasado " .. quien .. ". Ábrela con /dotf") end
+end
+
 -- Copias.lua las cambia por las suyas. Con el juego abierto al actualizar, un /reload todavía no la carga.
 function ns.CopiarMarca() end
 function ns.OirCopias() end
@@ -432,6 +524,7 @@ function ns.LimpiarRecibidos()
 	for clave, p in pairs(db.prestadas or {}) do
 		if (p.t or 0) > time() + FUTURO then db.prestadas[clave] = nil end
 	end
+	if db.entera and ((db.entera.t or 0) > time() + FUTURO or time() - (db.entera.bajada or 0) > CADUCA) then db.entera = nil end
 	local quedan = {}
 	for _, m in ipairs(db.marcasRecibidas or {}) do
 		if db.recibidos and db.recibidos[m.clave] then quedan[#quedan + 1] = m end
@@ -481,6 +574,7 @@ local function AlOir(texto, canal, quien)
 			receptores[k] = { quien = quien, t = GetTime(), web = tonumber(web) }
 			-- Cada uno espera un poco distinto, para no escribir todos a la vez al receptor
 			if SoyEmisor() then C_Timer.After(math.random(2, 25), Considerar) end
+			C_Timer.After(math.random(3, 25), PedirEntera)
 		elseif texto == "Q" and SoyReceptor() and not saludoPendiente and GetTime() - ultimoSaludo > 45 then
 			saludoPendiente = true
 			C_Timer.After(math.random(1, 5), Saludar)
@@ -488,13 +582,21 @@ local function AlOir(texto, canal, quien)
 			ns.OirCopias(k, quien, texto)
 		end
 	elseif canal == "WHISPER" then
-		local tipo, tx, i, n, trozo = texto:match("^([DR]);(%w+);(%d+);(%d+);(.*)$")
+		local tiene = texto:match("^F;(%d+)$")
+		if tiene then return DarEntera(k, quien, tonumber(tiene)) end
+		local tipo, tx, i, n, trozo = texto:match("^([DRW]);(%w+);(%d+);(%d+);(.*)$")
 		if not tipo then return end
 		if tipo == "D" and not (deHermandad[k] and SoyReceptor()) then return end
 		if tipo == "R" and not mandados[k] then return end
+		if tipo == "W" then
+			if not pedida or pedida.k ~= k then return end
+			pedida.t = GetTime() -- está llegando
+		end
 		local entero = Juntar(k, tipo, tx, i, n, trozo)
 		if not entero then return end
-		if tipo == "D" then RecibirDatos(k, quien, entero) else RecibirRespuesta(k, quien, entero) end
+		if tipo == "D" then RecibirDatos(k, quien, entero)
+		elseif tipo == "W" then RecibirEntera(k, quien, entero)
+		else RecibirRespuesta(k, quien, entero) end
 	end
 end
 
@@ -513,6 +615,7 @@ f:SetScript("OnEvent", function(_, evento, prefijo, texto, canal, quien)
 				if GetTime() - ultimoSaludo >= SALUDO then Saludar() end
 			else
 				Considerar()
+				PedirEntera()
 			end
 		end)
 		return
