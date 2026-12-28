@@ -76,7 +76,7 @@ test('the catalogue has the three Forever raids, every boss with loot', () => {
 		[
 			['onyxia', 'Guarida de Onyxia', 40, 1],
 			['hyjal', 'Cima Hyjal', 20, 14],
-			['barrow', 'Cavernas del Túmulo', 10, 11],
+			['barrow', 'Cavernas del Túmulo', 10, 10],
 		],
 	);
 	assert.deepEqual(
@@ -290,9 +290,10 @@ test('the wishes of the items whose boss changed on 23 December follow the catal
 			['Legplates of Predatory Instinct', 'Cima Hyjal', 'Tracker Stillwind'],
 			["Wild God's Blessing", 'Cima Hyjal', 'Council of Thorns'],
 			['Final Bloom Spaulders', 'Cima Hyjal', 'Council of Thorns'],
-			// Already right, or not one of them: untouched.
-			['Final Bloom Spaulders', 'Cima Hyjal', 'The Wild King'],
+			// Moved by the next migration (27 December).
 			['Hood of Fractured Halls', 'Cavernas del Túmulo', unplaced],
+			// Already right: untouched.
+			['Final Bloom Spaulders', 'Cima Hyjal', 'The Wild King'],
 		];
 	db.prepare("INSERT INTO users VALUES('u1','Zalgo','raider','2026-12-01')").run();
 	wishes.forEach(([item, raid, boss], i) =>
@@ -300,10 +301,9 @@ test('the wishes of the items whose boss changed on 23 December follow the catal
 			.prepare('INSERT INTO wishlists VALUES(?,?,?)')
 			.run('w' + i, 'u1', JSON.stringify({ item, raid, boss, priority: 2, notes: 'n' + i })),
 	);
-	db.prepare('DELETE FROM schema_migrations WHERE version=40').run();
-	db.exec(
-		readFileSync(new URL('../migrations/040_wishlist_boss_moves.sql', import.meta.url), 'utf8'),
-	);
+	db.prepare('DELETE FROM schema_migrations WHERE version>=40').run();
+	for (const file of ['040_wishlist_boss_moves', '041_hood_of_fractured_halls'])
+		db.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), 'utf8'));
 	wishes.forEach(([item], i) => {
 		const data = JSON.parse(db.prepare('SELECT data FROM wishlists WHERE id=?').get('w' + i).data);
 		const raid = catalog.raids.find((r) => r.name === data.raid);
@@ -317,6 +317,6 @@ test('the wishes of the items whose boss changed on 23 December follow the catal
 	});
 	assert.equal(
 		db.prepare("SELECT COUNT(*) n FROM audit WHERE action='wishlist.boss_moved'").get().n,
-		6,
+		7,
 	);
 });

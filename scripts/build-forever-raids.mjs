@@ -72,13 +72,14 @@ export const foreverRaids = [
 			'Elder Tangleclaw',
 			'Well of Sorrow',
 		],
-		// Drops neither guide lists yet, taken from the «Dropped by» of Wowhead's item page.
-		extra: { Umbrinoth: [278685] },
+		// Drops neither guide lists yet: 278685 from the «Dropped by» of Wowhead's item page; the
+		// other three from the drop tables of the lewt addon and Forever Stacks (27 Dec 2026).
+		extra: { Umbrinoth: [278685, 278972, 278948, 278974] },
 		// Loot of the last four bosses that drops already but nobody has tied to its boss yet
 		// (Wowhead news 384265, 16 Dec 2026). Listed apart until Method or Wowhead place it.
 		unplaced: [
 			278944, 278665, 278671, 278670, 278957, 278980, 279499, 278945, 278940, 278976, 278971,
-			278556, 279503, 278608, 278972, 278978, 278979,
+			278556, 279503, 278608, 278978, 278979,
 		],
 	},
 ];

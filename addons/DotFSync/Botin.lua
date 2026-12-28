@@ -113,6 +113,7 @@ ns.BOTIN = {
 			{ 278957, "Buriza-Do Kyanon", 4, "A distancia · Ballesta" },
 		} },
 		{ id = "barrow-umbrinoth", nombre = "Umbrinoth", enc = 3488, npc = 259913, objetos = {
+			{ 278972, "Hood of Fractured Halls", 4, "Cabeza · Cuero" },
 			{ 278913, "Umbrinoth's Heart", 4, "Cuello · +12 aguante" },
 			{ 278946, "Deepburn Mantle", 4, "Hombro · Tela" },
 			{ 278922, "Legion Commander Mantle", 4, "Hombro · Tela" },
@@ -123,6 +124,7 @@ ns.BOTIN = {
 			{ 278608, "Demonhide Harness", 4, "Pecho · Cuero" },
 			{ 278956, "Doomseer Breastplate", 4, "Pecho · Placas" },
 			{ 278973, "Warhide Vest", 4, "Pecho · Malla" },
+			{ 278948, "Destructive Bindings", 4, "Muñeca · Cuero" },
 			{ 278923, "Grips of Tortured Worlds", 4, "Manos · Tela" },
 			{ 278924, "Mooncrusher Handguards", 4, "Manos · Cuero" },
 			{ 278655, "Felclaw Gauntlets", 4, "Manos · Malla" },
@@ -132,14 +134,12 @@ ns.BOTIN = {
 			{ 278926, "Fallen World Girdle", 4, "Cintura · Placas" },
 			{ 278989, "Worldbreaker Belt", 4, "Cintura · Placas" },
 			{ 278970, "Legwraps of Gathering Flame", 4, "Piernas · Tela" },
+			{ 278974, "Dreadbound Sabatons", 4, "Pies · Placas" },
 			{ 278990, "Left Tusk of Umbrinoth", 4, "Alhaja · Necesitas ser de nivel 60" },
 			{ 280573, "Right Tusk of Umbrinoth", 4, "Alhaja · Necesitas ser de nivel 60" },
 			{ 278678, "Drazhuul, Harvester of Empires", 4, "Dos manos · Arma de asta" },
 			{ 278985, "Felbrand", 4, "Mano principal · Espada" },
 			{ 278685, "Armplates of Dominion", 4, "Muñeca · Placas" },
-		} },
-		{ id = "barrow-sin-jefe", nombre = "Últimos jefes (jefe por confirmar)", objetos = {
-			{ 278972, "Hood of Fractured Halls", 4, "Cabeza · Cuero" },
 		} },
 		{ id = "barrow-bichos-de-la-banda", nombre = "Bichos de la banda", objetos = {
 			{ 279511, "Rootsilk Cuffs", 4, "Muñeca · Tela" },
