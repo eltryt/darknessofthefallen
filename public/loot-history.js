@@ -27,10 +27,13 @@ const nightLabel = (key) =>
 
 export async function mountLootHistory(host, ctx, rows, { onChange }) {
 	const { api, esc, toast, permitted } = ctx;
-	const [ids, catalog, roster] = await Promise.all([
+	const canVoid = permitted('loot.manage'),
+		canDelete = permitted('loot.delete');
+	const [ids, catalog, roster, passes] = await Promise.all([
 		loadItemNames(),
 		loadRaidCatalog().catch(() => ({ raids: [] })),
 		api('/api/roster').catch(() => []),
+		canVoid ? api('/api/loot/pases').catch(() => []) : [],
 	]);
 	const info = new Map();
 	for (const raid of catalog.raids)
@@ -55,9 +58,6 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 		classOf.get(fold(String(d.recipientName).split(' ')[0])) ||
 		'';
 	const firstName = (d) => String(d.recipientName || '').split(' ')[0];
-	const canVoid = permitted('loot.manage'),
-		canDelete = permitted('loot.delete');
-
 	const state = { view: 'night', q: '', raid: '' };
 	const raidsIn = [...new Set(rows.map((r) => r.data.raidTitle).filter(Boolean))].sort();
 	const visible = () =>
@@ -208,9 +208,65 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 		</div>`;
 	};
 
+	// Trades the DotFSync addon saw: whoever has the item in the history gave it to somebody else.
+	const when = (iso) =>
+		new Intl.DateTimeFormat('es-ES', {
+			weekday: 'short',
+			day: 'numeric',
+			month: 'short',
+			hour: '2-digit',
+			minute: '2-digit',
+			timeZone: 'Europe/Madrid',
+		}).format(new Date(iso));
+	const who = (name) => {
+		const first = name.split(' ')[0];
+		return `<span class="lh-who" data-class="${esc(classOf.get(fold(first)) || '')}">${esc(name)}</span>`;
+	};
+	const passesView = () =>
+		passes.length
+			? /* HTML */ `<section class="lh-passes" aria-labelledby="lh-passes-title">
+					<h4 id="lh-passes-title">Cambios de manos por confirmar</h4>
+					<p>
+						El addon DotFSync ha visto estos intercambios. Al confirmar, el objeto pasa al historial
+						de quien lo tiene ahora y se corrigen las dos wishlists.
+					</p>
+					<ul>
+						${passes
+							.map(
+								(p) =>
+									/* HTML */ `<li class="${quality(p.item)}">
+										${icon(p.item, 32)}
+										<span class="lh-item">
+											<span class="wb-name">${itemLink(p.item, ids, esc)}</span>
+											<small
+												>${esc(when(p.tradedAt))} · lo apuntó el addon de ${esc(p.toldBy)}</small
+											>
+										</span>
+										<span class="lh-hands">${who(p.from)} se lo pasó a ${who(p.to)}</span>
+										<span class="lh-pass-buttons">
+											<button type="button" data-pass="${esc(p.id)}" data-action="confirmar">
+												Confirmar
+											</button>
+											<button
+												type="button"
+												class="secondary"
+												data-pass="${esc(p.id)}"
+												data-action="descartar"
+											>
+												Descartar
+											</button>
+										</span>
+									</li>`,
+							)
+							.join('')}
+					</ul>
+				</section>`
+			: '';
+
 	const render = () => {
 		const list = visible();
 		host.innerHTML = /* HTML */ `<div class="lh">
+			${passesView()}
 			<div class="lh-tools">
 				<div class="wb-views" role="group" aria-label="Cómo ver el historial">
 					<button
@@ -271,6 +327,25 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 		host.querySelector('[data-raid]').onchange = (e) => ((state.raid = e.target.value), render());
 	};
 	host.onclick = async (e) => {
+		const pass = e.target.closest('[data-pass]');
+		if (pass) {
+			const p = passes.find((x) => x.id === pass.dataset.pass),
+				buttons = [...pass.parentElement.querySelectorAll('button')];
+			buttons.forEach((b) => (b.disabled = true));
+			try {
+				await api('/api/loot/pases/' + p.id, 'POST', { action: pass.dataset.action });
+				toast(
+					pass.dataset.action === 'confirmar'
+						? `${p.item}: ahora consta como de ${p.to}`
+						: 'Descartado: el historial no cambia',
+				);
+				await onChange();
+			} catch (error) {
+				buttons.forEach((b) => (b.disabled = false));
+				toast(error.message);
+			}
+			return;
+		}
 		const del = e.target.closest('[data-delete-loot]'),
 			voidButton = e.target.closest('[data-void]'),
 			button = del || voidButton;

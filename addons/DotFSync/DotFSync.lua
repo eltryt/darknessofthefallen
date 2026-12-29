@@ -12,6 +12,7 @@
 --       banco = { ... }, bancoFecha (nil hasta abrir el banco una vez) },
 --   },
 --   marcas = { {clave, personaje, id, e, p, jefe, nota, mano, t} }, -- wishlist marcada en el juego (Marcas.lua)
+--       pases = { {id, nombre, otro, dio, t} } -- objetos dados o recibidos en un intercambio (Compartir.lua)
 --   recibidos = { como personajes }, marcasRecibidas = { como marcas }, -- de otros miembros (Compartir.lua)
 --   envios, prestadas -- lo que este jugador pasó a otro y lo que le contestó, si no tiene el programa
 -- }
@@ -230,8 +231,8 @@ local function rulesetName()
 	if on(rule.HardcoreRuleset) then return "HC" end
 	return "PvE"
 end
-local function playerIdentity()
-	local name, surname = UnitName("player")
+local function playerIdentity(unit)
+	local name, surname = UnitName(unit or "player")
 	if RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled() then
 		local sep = Constants and Constants.CharacterNameSeparatorConsts
 			and Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR or " "
@@ -363,6 +364,7 @@ events.ADDON_LOADED = function(name)
 	GuardarCopia()
 	ns.LimpiarMarcas()
 	ns.LimpiarRecibidos()
+	ns.LimpiarPases()
 end
 -- El programa deja dicho en Wishlist.lua (DotFSyncNovedades) si hay versiones nuevas sin instalar.
 -- Puede haberse actualizado después de escribirlo: solo cuenta lo que es más nuevo que lo de ahora.

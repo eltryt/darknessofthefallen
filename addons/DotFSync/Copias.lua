@@ -124,6 +124,7 @@ local function Aplicar(clave)
 	local r = DotFSyncDB.recibidos and DotFSyncDB.recibidos[clave]
 	if r and (r.t or r.recibido or 0) >= c.t then return end
 	local char, marcas = C.Desempaquetar(c.texto, c.de)
+	if char then char.pases = nil end -- un pase solo vale si lo cuenta uno de los dos
 	if char then C.GuardarRecibido(clave, char, marcas, c.t) end
 end
 

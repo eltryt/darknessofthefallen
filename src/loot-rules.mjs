@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { audit, transaction } from './database-core.mjs';
 import { countsAsLoot, handOf, hasBothHands } from '../public/wish-states.js';
 import { HttpError, text, choice, can } from './domain.mjs';
+import { passesApi } from './loot-passes.mjs';
 import { dmReady, discord, NO_REPLY } from './raid-lineup.mjs';
 
 // Raid rules of 22/11/2026 (Normas de raid): the wishlist opens for a few days at the
@@ -182,6 +183,30 @@ export function markWishObtained(db, actorId, characterId, item) {
 		marked++;
 	}
 	return marked;
+}
+
+// The item changed hands after all: as many of the character's rows for it go back to pending as
+// copies they no longer have (the off hand first). Runs inside the caller's transaction.
+export function unmarkWishObtained(db, actorId, characterId, item) {
+	const key = norm(item);
+	const left = db
+		.prepare("SELECT data FROM loot WHERE json_extract(data,'$.recipientCharacterId')=?")
+		.all(characterId)
+		.map((row) => JSON.parse(row.data))
+		.filter((d) => norm(d.item) === key && countsAsLoot(d)).length;
+	const rows = db
+		.prepare("SELECT * FROM wishlists WHERE json_extract(data,'$.characterId')=?")
+		.all(characterId)
+		.map((row) => ({ ...row, data: JSON.parse(row.data) }))
+		.filter((row) => norm(row.data.item) === key && row.data.obtained)
+		.sort((a, b) => handOf(a.data).localeCompare(handOf(b.data)));
+	for (const row of rows.slice(left)) {
+		const before = row.data,
+			after = { ...before, obtained: false };
+		db.prepare('UPDATE wishlists SET data=? WHERE id=?').run(JSON.stringify(after), row.id);
+		audit(db, actorId, 'wishlist.unobtained', row.id, { before, after });
+		recordWishChange(db, { actorId, entryId: row.id, ownerId: row.user_id, before, after });
+	}
 }
 
 // RCLootCouncil → web: the CSV of the addon's «Exportar» in the loot history (or its TSV).
@@ -576,6 +601,8 @@ export async function lootRulesApi({
 }) {
 	const log = (action, target, before, after) =>
 		audit(db, user.id, action, target, { before, after });
+
+	if (await passesApi({ db, user, path, method, body, send, requirePermission })) return true;
 
 	// Panel → Botín: an officer pastes the RCLootCouncil export. Each award becomes a loot
 	// record (an award already imported, by its RC id, is skipped) and the winner's wishlist

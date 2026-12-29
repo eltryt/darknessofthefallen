@@ -219,5 +219,9 @@ export function openDatabase(path = 'data/guild.sqlite') {
 				),
 			),
 		);
+	if (!db.prepare('SELECT version FROM schema_migrations WHERE version=42').get())
+		transaction(db, () =>
+			db.exec(readFileSync(new URL('../migrations/042_loot_passes.sql', import.meta.url), 'utf8')),
+		);
 	return db;
 }

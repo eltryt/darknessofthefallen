@@ -3,6 +3,7 @@ import { HttpError, can } from './domain.mjs';
 import { transaction } from './database-core.mjs';
 import { attendance } from './operations.mjs';
 import { importAwards } from './loot-rules.mjs';
+import { cleanPasses, savePasses } from './loot-passes.mjs';
 import { applyMarks, cleanMarks } from './wish-marks.mjs';
 import { buildAddonExport } from '../public/addon-export.js';
 
@@ -369,6 +370,13 @@ export async function dotfsyncTokenApi({
 			...applyMarks(db, relayedMarks, catalog, null, who.user?.id ?? 'shared-key'),
 		);
 	}
+	// Loot traded to somebody else (addon 1.15.0). Each side tells only its own trades.
+	const mine = who.user && ownNames(db, who.user.id);
+	const passes = [
+		...cleanPasses(payload).filter((p) => !mine || mine.has(p.name.toLowerCase())),
+		...(mayRelay ? cleanPasses(payload.recibidos) : []),
+	];
+	if (passes.length) savePasses(db, passes, await readCatalog().catch(() => ({ raids: [] })));
 	// repartos: the program may send the RCLootCouncil history too (LOOT_PATH).
 	send(200, { ok: true, saved, older, others, marcas, relayed, repartos: mayImport }, noStore);
 	return true;

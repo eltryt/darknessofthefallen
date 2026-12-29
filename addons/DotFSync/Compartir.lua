@@ -9,7 +9,7 @@
 --   HERMANDAD  H;<t>               «yo recibo; mi wishlist de la web es de t»
 --   HERMANDAD  S                   «te voy a mandar datos» (prueba que es de la hermandad)
 --   HERMANDAD  V;<versión>         la versión de mi addon: al entrar, y a quien dice una más vieja
---   SUSURRO    D;<tx>;<i>;<n>;…    los datos del emisor, en trozos
+--   SUSURRO    D;<tx>;<i>;<n>;…    los datos del emisor, en trozos (y el botín que ha dado o recibido al comerciar)
 --   SUSURRO    R;<tx>;<i>;<n>;…    la respuesta del receptor, en trozos
 --   SUSURRO    F;<t>               «soy oficial y mi wishlist entera es de t (0: no tengo)»
 --   SUSURRO    W;<tx>;<i>;<n>;…    la wishlist entera, comprimida: solo a quien tiene rango de oficial
@@ -32,6 +32,7 @@ local RANGO = 2 -- GM, Oficial Banco y Oficial: los rangos del juego se cuentan 
 local MAX_ENTERA = 500 -- trozos de la wishlist entera (unos 120 con 1.400 deseos)
 local RENOVAR = 1800 -- la entera ocupa minutos: solo se vuelve a pedir si es media hora más nueva
 local ESPERA_ENTERA = 600
+local MAX_PASES = 40
 local FUTURO = 2 * 86400 -- una wishlist con fecha de más adelante es falsa
 
 local Clave = ns.Clave
@@ -196,11 +197,20 @@ local function Empaquetar(copia)
 	for _, m in ipairs(ns.MarcasSinRespuesta(clave)) do
 		l[#l + 1] = Fila("M", m.id, m.e, m.p, m.jefe, m.t, m.nota and "n" .. m.nota, m.mano) -- la «n»: también una nota borrada cuenta
 	end
+	if not copia and ns.Op("pases") then
+		for _, x in ipairs(c.pases or {}) do l[#l + 1] = Fila("X", x.id, x.t, x.dio and 1 or 0, x.otro, x.nombre) end
+	end
 	local cuerpo = table.concat(l, "~")
 	local suma = 5381
 	for i = 1, #cuerpo do suma = (suma * 33 + cuerpo:byte(i)) % 4294967296 end
 	local cabecera = Fila("P", nombre, reino, c.clase, c.claseNombre, c.raza, c.faccion, c.nivel, c.capturado)
 	return cabecera .. "~" .. cuerpo, #cuerpo .. ":" .. suma, clave
+end
+
+local function UltimoPase()
+	local c = ns.Op("pases") and ns.Registro()
+	local l = c and c.pases or {}
+	return l[#l] and l[#l].t or 0
 end
 
 -- ¿Tiene rango de oficial? Sin la lista de la hermandad todavía, no: se pide y se mira la próxima vez.
@@ -234,8 +244,8 @@ local function Considerar()
 	if mejor then web = receptores[mejor].web end
 	local sabida = antes and prestada and prestada.t >= web
 	local alDia = sabida and antes.firma == firma
-	-- Las bolsas cambian a cada rato: como mucho, un envío cada 10 minutos (las marcas no esperan)
-	local pronto = sabida and time() - antes.t < SALUDO and ns.UltimaMarca(clave) <= antes.inicio
+	-- Las bolsas cambian a cada rato: como mucho, un envío cada 10 minutos (las marcas y los pases no esperan)
+	local pronto = sabida and time() - antes.t < SALUDO and math.max(ns.UltimaMarca(clave), UltimoPase()) <= antes.inicio
 	if alDia or pronto then return end
 	if not mejor then
 		if GetTime() - ultimaPregunta > PREGUNTA then
@@ -339,6 +349,12 @@ local function Desempaquetar(texto, quien)
 					icono = type(icono) == "number" and icono ~= 134400 and icono or nil,
 				})
 			end
+		elseif tipo == "X" then
+			local id, t = tonumber(f[2]), tonumber(f[3])
+			c.pases = c.pases or {}
+			if id and t and (f[5] or "") ~= "" and #c.pases < MAX_PASES then
+				table.insert(c.pases, { id = id, t = math.min(t, ahora), dio = f[4] == "1", otro = f[5], nombre = f[6] })
+			end
 		elseif tipo == "M" then
 			local id, t = tonumber(f[2]), tonumber(f[6])
 			if id and t and (ns.ESTADOS[f[3]] or f[3] == "X") then
@@ -363,6 +379,8 @@ end
 local function GuardarRecibido(clave, c, marcas, t)
 	local db = DotFSyncDB
 	db.recibidos = db.recibidos or {}
+	-- Las copias que pasan otros no traen los pases: se quedan los que contó el jugador
+	if not c.pases and db.recibidos[clave] then c.pases = db.recibidos[clave].pases end
 	c.t, c.conMarcas = t, #marcas > 0 or nil
 	db.recibidos[clave] = c
 	-- Si no caben, sobra la más vieja de las que no traen marcas
@@ -685,6 +703,77 @@ g:SetScript("OnEvent", function(_, evento, a, b, _, _, exito)
 end)
 for _, evento in ipairs({ "ENCOUNTER_END", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER" }) do
 	pcall(g.RegisterEvent, g, evento)
+end
+
+-- ---------------------------------------------------------------------------------------
+-- El botín que cambia de manos: Gargul y el RCLootCouncil dicen a quién se le asigna, pero no si luego
+-- se lo da a otro. El juego solo se lo cuenta a los dos que comercian: con que uno lleve el addon, basta.
+-- Se apunta en el personaje (pases) y la web lo compara con su historial; un oficial lo confirma.
+-- ---------------------------------------------------------------------------------------
+local trato -- { otro, da = {enlaces}, toma = {enlaces} }
+local function Visible(v) return v ~= nil and v ~= "" and not (issecretvalue and issecretvalue(v)) end
+
+local function ConQuien()
+	local nombre = ns.Identidad("NPC") -- en la ventana de comercio, el otro es la unidad «NPC»
+	if not Visible(nombre) then
+		nombre = TradeFrameRecipientNameText and TradeFrameRecipientNameText:GetText()
+	end
+	return Visible(nombre) and (nombre:gsub("%s*%(%*%)$", "")) or nil
+end
+local function Ofrecido(leer)
+	local l = {}
+	for i = 1, MAX_TRADABLE_ITEMS or 6 do -- el último hueco de la ventana no se entrega
+		local enlace = leer and leer(i)
+		if Visible(enlace) then l[#l + 1] = enlace end
+	end
+	return l
+end
+-- Solo botín: el de las raids o cualquier objeto épico. Pociones, materiales y oro no se apuntan.
+local function EsBotin(id) return ns.DelBotin(id) ~= nil or (select(3, ns.InfoObjeto(id)) or 0) >= 4 end
+
+local function ApuntarPases()
+	local c = trato and trato.otro and ns.Op("pases") and ns.Registro()
+	if not c then return end
+	c.pases = c.pases or {}
+	for _, lado in ipairs({ { trato.da or {}, true }, { trato.toma or {}, false } }) do
+		for _, enlace in ipairs(lado[1]) do
+			local id = tonumber(enlace:match("item:(%d+)"))
+			if id and EsBotin(id) then
+				table.insert(c.pases, { id = id, nombre = enlace:match("|h%[(.-)%]|h"), otro = trato.otro, dio = lado[2], t = GetServerTime() })
+			end
+		end
+	end
+	while #c.pases > MAX_PASES do table.remove(c.pases, 1) end
+end
+
+function ns.LimpiarPases()
+	for _, c in pairs(DotFSyncDB and DotFSyncDB.personajes or {}) do
+		for i = #(c.pases or {}), 1, -1 do
+			if time() - (c.pases[i].t or 0) > CADUCA then table.remove(c.pases, i) end
+		end
+	end
+end
+
+local comercio = CreateFrame("Frame")
+comercio:SetScript("OnEvent", function(_, evento, a, b)
+	-- El juego puede ocultar nombres a los addons: un fallo aquí no molesta
+	pcall(function()
+		if evento == "TRADE_SHOW" then
+			trato = { otro = ConQuien() }
+		elseif evento == "TRADE_ACCEPT_UPDATE" then
+			-- Si alguien cambia algo, el juego retira el «aceptar» de los dos: lo último aceptado es lo que se entrega
+			if trato and (a == 1 or b == 1) then
+				trato.otro = ConQuien() or trato.otro
+				trato.da, trato.toma = Ofrecido(GetTradePlayerItemLink), Ofrecido(GetTradeTargetItemLink)
+			end
+		elseif trato and ((ERR_TRADE_COMPLETE and b == ERR_TRADE_COMPLETE) or (LE_GAME_ERR_TRADE_COMPLETE and a == LE_GAME_ERR_TRADE_COMPLETE)) then
+			ApuntarPases()
+			trato = nil
+		end
+	end)
+end)
+for _, evento in ipairs({ "TRADE_SHOW", "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE" }) do
+	pcall(comercio.RegisterEvent, comercio, evento)
 end
 
 -- Para la pestaña «Sincronización»: líneas de texto.

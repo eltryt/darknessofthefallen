@@ -830,3 +830,140 @@ test('the addon never calls the old game functions that some clients do not have
 		assert.equal(old, null, `${file}.lua: ${old}`);
 	}
 });
+
+test('loot traded to somebody else waits for an officer, who moves it and fixes both wishlists', async () => {
+	const db = openDatabase(':memory:');
+	const addUser = db.prepare('INSERT INTO users VALUES(?,?,?,?)');
+	const addChar = db.prepare(
+		'INSERT INTO characters(id,user_id,name,surname,class,role,created_at) VALUES(?,?,?,?,?,?,?)',
+	);
+	for (const [id, name, surname, rank] of [
+		['dots', 'Dots', 'Glad', 'raider'],
+		['zeri', 'Zeríze', 'Uchiha', 'raider'],
+		['tryt', 'Tryt', 'Urador', 'leader'],
+	]) {
+		addUser.run(id, id, rank, '2026-10-01');
+		addChar.run(`c-${id}`, id, name, surname, 'Pícaro', 'DPS', '2026-10-01');
+		db.prepare('INSERT INTO wishlists(id,user_id,data) VALUES(?,?,?)').run(
+			`w-${id}`,
+			id,
+			JSON.stringify({ characterId: `c-${id}`, item: 'Casco', status: 'BiS', slot: 'head' }),
+		);
+	}
+	const T = Math.floor(Date.now() / 1000) - 3600;
+	const award = {
+		id: `${T}-279032`,
+		jugador: 'Dots Glad',
+		objeto: 'Casco',
+		idObjeto: 279032,
+		banda: 'x',
+		jefe: 'Onyxia',
+		reparte: 'Tryt Urador',
+		fuente: 'gargul',
+	};
+	const importIt = () =>
+		importAwards(db, 'tryt', cleanAwards({ entregas: [award] }), { automatic: true });
+	assert.equal(importIt().imported, 1);
+	const server = createServer(createApp(db, { APP_ORIGIN: ORIGIN, DOTFSYNC_KEY: KEY }));
+	await new Promise((r) => server.listen(0, '127.0.0.1', r));
+	const base = `http://127.0.0.1:${server.address().port}`;
+	const char = (nombre, pases) => ({ nombre, reino: 'PvP', capturado: T, pases });
+	const pase = (over) => ({
+		id: 279032,
+		nombre: 'Helm',
+		otro: 'Zeríze Uchiha',
+		dio: true,
+		t: T + 300,
+		...over,
+	});
+	const send = async (body, key = KEY) =>
+		(
+			await fetch(`${base}/api/dotfsync`, {
+				method: 'POST',
+				headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+				body: JSON.stringify(body),
+			})
+		).status;
+	const as = (id) => {
+		const s = issueSession(db, id);
+		return { Cookie: `session=${s.raw}`, csrf: s.csrf };
+	};
+	const call = async (who, path = '', action) => {
+		const res = await fetch(`${base}/api/loot/pases${path}`, {
+			method: action ? 'POST' : 'GET',
+			headers: {
+				Cookie: who.Cookie,
+				Origin: ORIGIN,
+				'X-CSRF-Token': who.csrf || '',
+				'Content-Type': 'application/json',
+			},
+			...(action ? { body: JSON.stringify({ action }) } : {}),
+		});
+		return { status: res.status, body: await res.json() };
+	};
+	const wishes = () =>
+		db
+			.prepare('SELECT id,data FROM wishlists ORDER BY id')
+			.all()
+			.map((r) => !!JSON.parse(r.data).obtained);
+	const history = () =>
+		db
+			.prepare('SELECT data FROM loot ORDER BY rowid')
+			.all()
+			.map((r) => JSON.parse(r.data))
+			.map((d) => `${d.recipientName}:${d.status}`);
+	try {
+		assert.deepEqual(wishes(), [true, false, false]);
+		// The giver's addon passed it to an officer's; the receiver's own program tells it too.
+		// Trades of something they never had in the history, or too late, never show.
+		assert.equal(
+			await send({
+				personajes: {
+					z: char('Zeríze Uchiha', [pase({ otro: 'Dots Glad', dio: false, t: T + 302 })]),
+				},
+				recibidos: {
+					personajes: {
+						d: char('Dots Glad', [
+							pase(),
+							pase({ id: 1, nombre: 'Otra cosa' }),
+							pase({ otro: 'Tryt Urador', t: T - 7200 }),
+							pase({ otro: 'Alguien Fuera' }),
+							{ basura: true },
+						]),
+					},
+				},
+			}),
+			200,
+		);
+		const tryt = as('tryt');
+		assert.equal((await call(as('zeri'))).status, 403);
+		const list = (await call(tryt)).body;
+		assert.equal(list.length, 1);
+		assert.deepEqual(
+			[list[0].item, list[0].from, list[0].to],
+			['Casco', 'Dots Glad', 'Zeríze Uchiha'],
+		);
+		assert.equal((await call(as('zeri'), `/${list[0].id}`, 'confirmar')).status, 403);
+		assert.equal((await call(tryt, `/${list[0].id}`, 'otra')).status, 400);
+		assert.equal((await call(tryt, `/${list[0].id}`, 'confirmar')).status, 200);
+		assert.deepEqual(history(), ['Dots Glad:Anulado', 'Zeríze Uchiha:Asignado']);
+		assert.deepEqual(wishes(), [false, false, true]);
+		assert.equal((await call(tryt, `/${list[0].id}`, 'confirmar')).status, 409);
+		// The same uploads again change nothing.
+		assert.equal(importIt().imported, 0);
+		await send({ personajes: { d: char('Dots Glad', [pase()]) } });
+		assert.deepEqual((await call(tryt)).body, []);
+		assert.deepEqual(wishes(), [false, false, true]);
+		// Discarded: the history stays and it doesn't ask again.
+		const next = pase({ otro: 'Tryt Urador', t: T + 900 });
+		await send({ personajes: { z: char('Zeríze Uchiha', [next]) } });
+		const again = (await call(tryt)).body;
+		assert.equal(again.length, 1);
+		await call(tryt, `/${again[0].id}`, 'descartar');
+		await send({ personajes: { z: char('Zeríze Uchiha', [next]) } });
+		assert.deepEqual((await call(tryt)).body, []);
+		assert.deepEqual(history(), ['Dots Glad:Anulado', 'Zeríze Uchiha:Asignado']);
+	} finally {
+		server.close();
+	}
+});

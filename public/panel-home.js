@@ -73,15 +73,17 @@ const when = (value) =>
 export async function mountPanelHome(el, { api, esc, me, data }, open) {
 	const can = (p) => me.permissions.includes(p);
 	const safe = (promise) => promise.catch(() => null);
-	const [applications, cases, requests, raids, attendance, events, roster] = await Promise.all([
-		can('applications.manage') ? safe(api('/api/applications')) : null,
-		can('recruitment.manage') ? safe(api('/api/gm-cases')) : null,
-		can('loot.manage') ? safe(api('/api/wishlist-requests?all=true')) : null,
-		can('attendance.manage') ? safe(api('/api/raids')) : null,
-		can('attendance.manage') ? safe(api('/api/attendance')) : null,
-		safe(api('/api/events')),
-		can('roster.read') ? safe(api('/api/roster')) : null,
-	]);
+	const [applications, cases, requests, passes, raids, attendance, events, roster] =
+		await Promise.all([
+			can('applications.manage') ? safe(api('/api/applications')) : null,
+			can('recruitment.manage') ? safe(api('/api/gm-cases')) : null,
+			can('loot.manage') ? safe(api('/api/wishlist-requests?all=true')) : null,
+			can('loot.manage') ? safe(api('/api/loot/pases')) : null,
+			can('attendance.manage') ? safe(api('/api/raids')) : null,
+			can('attendance.manage') ? safe(api('/api/attendance')) : null,
+			safe(api('/api/events')),
+			can('roster.read') ? safe(api('/api/roster')) : null,
+		]);
 	if (!el.isConnected) return;
 	const cards = [];
 	// Applications still open (accepted and rejected ones live in «Archivadas»).
@@ -121,6 +123,16 @@ export async function mountPanelHome(el, { api, esc, me, data }, open) {
 			label: n === 1 ? 'petición de wishlist' : 'peticiones de wishlist',
 			tab: 'wishlists',
 			go: 'Resolver peticiones',
+			urgent: n > 0,
+		});
+	}
+	if (passes) {
+		const n = passes.length;
+		cards.push({
+			n,
+			label: n === 1 ? 'objeto cambió de manos' : 'objetos cambiaron de manos',
+			tab: 'loot',
+			go: 'Confirmar cambios',
 			urgent: n > 0,
 		});
 	}

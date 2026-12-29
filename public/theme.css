@@ -16895,6 +16895,53 @@ a.gd-card:hover .gd-card-body {
 	color: var(--wb-class, #e9dfcc);
 	font-weight: 700;
 }
+.lh-passes {
+	margin: 8px 0 20px;
+	padding: 14px 16px;
+	border: 1px solid rgba(201, 162, 90, 0.45);
+	border-radius: 10px;
+	background: rgba(224, 165, 72, 0.07);
+}
+.lh-passes h4 {
+	margin: 0 0 4px;
+	color: #f0c070;
+}
+.lh-passes p {
+	margin: 0 0 8px;
+	color: var(--muted, #b9ad97);
+	font-size: 0.9em;
+}
+.lh-passes ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.lh-passes li {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto;
+	gap: 6px 12px;
+	align-items: center;
+	padding: 8px 0;
+}
+.lh-passes li + li {
+	border-top: 1px solid rgba(201, 162, 90, 0.18);
+}
+.lh-pass-buttons {
+	display: flex;
+	gap: 8px;
+}
+.lh-pass-buttons button {
+	margin: 0;
+}
+@media (max-width: 760px) {
+	.lh-passes li {
+		grid-template-columns: auto minmax(0, 1fr);
+	}
+	.lh-hands,
+	.lh-pass-buttons {
+		grid-column: 1 / -1;
+	}
+}
 .lh-night {
 	margin-bottom: 22px;
 }
