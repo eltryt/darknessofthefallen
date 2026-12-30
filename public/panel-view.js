@@ -117,6 +117,10 @@ export function createPanelView(context) {
 				cierra sus sesiones. No cambia sus roles de Discord: si vuelve a entrar, la web solo le da
 				lo que permitan esos roles.
 			</p>
+			<p class="notice">
+				«Cambiar de Discord» es para quien ha perdido su cuenta y entra con otra: sus personajes,
+				wishlist, asistencia, botín y logros pasan a la nueva, y la vieja se queda en Visitante.
+			</p>
 			${table(
 				['Nombre', 'Rango', 'Personajes', ''],
 				rows.map(
@@ -130,13 +134,52 @@ export function createPanelView(context) {
 									m.id !== me.user.id &&
 									order.indexOf(m.rank) < mine &&
 									(m.rank !== 'visitor' || count[m.id])
-										? `<button type="button" class="secondary" data-remove="${esc(m.id)}" data-name="${esc(m.display_name)}">Dar de baja</button>`
+										? `<button type="button" class="secondary" data-remove="${esc(m.id)}" data-name="${esc(m.display_name)}">Dar de baja</button>
+											<button type="button" class="secondary" data-transfer="${esc(m.id)}" data-name="${esc(m.display_name)}">Cambiar de Discord</button>`
 										: ''
 								}
 							</td>
 						</tr>`,
 				),
 			)}`;
+		el.querySelectorAll('[data-transfer]').forEach(
+			(b) =>
+				(b.onclick = async () => {
+					const to = prompt(
+						`ID de Discord de la cuenta nueva de ${b.dataset.name} (antes tiene que haber entrado una vez en la web con ella):`,
+					)?.trim();
+					if (!to) return;
+					const target = rows.find((m) => m.id === to);
+					if (!target) {
+						toast('Esa cuenta aún no ha entrado en la web, o el ID no es correcto.');
+						return;
+					}
+					if (
+						!confirm(
+							`¿Pasar todo lo de ${b.dataset.name} a la cuenta ${target.display_name}? La cuenta vieja se queda en Visitante, sin personajes.`,
+						)
+					)
+						return;
+					b.disabled = true;
+					try {
+						const r = await api(
+							`/api/members/${encodeURIComponent(b.dataset.transfer)}/transfer`,
+							'POST',
+							{ to },
+						);
+						toast(
+							`Hecho: ${r.characters} personajes, ${r.wishes} deseos y ${r.attendance} asistencias pasan a ${r.to}.` +
+								(r.pending.length
+									? ` Tiene que volver a apuntarse en: ${r.pending.join(', ')}.`
+									: ''),
+						);
+						await membersTab(el);
+					} catch (e) {
+						b.disabled = false;
+						toast(e.message);
+					}
+				}),
+		);
 		el.querySelectorAll('[data-remove]').forEach(
 			(b) =>
 				(b.onclick = async () => {

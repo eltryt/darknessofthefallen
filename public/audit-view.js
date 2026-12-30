@@ -30,6 +30,7 @@ const actions = {
 	'roster.manual.updated': 'Editó un miembro añadido a mano',
 	'roster.manual.archived': 'Archivó un miembro añadido a mano',
 	'member.removed': 'Sacó a un miembro de la hermandad',
+	'member.transferred': 'Pasó a un miembro a su cuenta nueva de Discord',
 	'member.left_discord': 'Archivó a alguien que salió de Discord',
 	'discord.departures.checked': 'Comprobó quién sigue en Discord',
 	'discord.departures.skipped': 'No pudo comprobar quién sigue en Discord',

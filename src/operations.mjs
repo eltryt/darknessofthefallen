@@ -1,4 +1,5 @@
 import { mayView } from './raid-events.mjs';
+import { transferMember } from './member-transfer.mjs';
 import { randomUUID } from 'node:crypto';
 import { audit, transaction } from './database-core.mjs';
 import { HttpError, text, choice, can, attendanceMetrics, ranks } from './domain.mjs';
@@ -301,6 +302,14 @@ export async function operations(ctx) {
 			return { id, name: target.display_name, archived, sessions };
 		});
 		send(200, result);
+		return true;
+	}
+	// Same person, new Discord account: everything theirs moves to the new id.
+	const transfer = path.match(/^\/api\/members\/([^/]+)\/transfer$/);
+	if (transfer && method === 'POST') {
+		requirePermission('members.manage');
+		const v = await body();
+		send(200, transferMember(db, user, decodeURIComponent(transfer[1]), String(v.to || '').trim()));
 		return true;
 	}
 	if (path === '/api/council') {
