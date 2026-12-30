@@ -8,13 +8,14 @@ WITH place(boss, n) AS (VALUES
 	('Tracker Stillwind', 10), ('Council of Thorns', 11), ('Nythus the Dreambound', 12),
 	('The Wild King', 13)
 )
-UPDATE progress SET data = json_set(data, '$.bosses', (
+-- json() around the subquery: some SQLite versions hand its result over as plain text.
+UPDATE progress SET data = json_set(data, '$.bosses', json((
 	SELECT json_group_array(json(value)) FROM (
 		SELECT b.value AS value FROM json_each(progress.data, '$.bosses') b
 		LEFT JOIN place ON place.boss = json_extract(b.value, '$.name')
 		ORDER BY COALESCE(place.n, 99), b.key
 	)
-))
+)))
 WHERE json_extract(data, '$.name') = 'Cima Hyjal' AND json_array_length(data, '$.bosses') > 1;
 WITH place(boss, n) AS (VALUES
 	('Bandalar', 1), ('Ancient of Decay', 2), ('Time-Lost Battalion', 3),

@@ -5,6 +5,7 @@ import { issueSession } from '../../src/auth.mjs';
 import { syncRaidEvents } from '../../src/raid-sync.mjs';
 import { transaction } from '../../src/database-core.mjs';
 import lootOfficerSchema from '../../migrations/013_loot_officer.sql';
+import hyjalOrderSchema from '../../migrations/043_hyjal_boss_order.sql';
 export class Guild extends ProductionGuild {
 	async fetch(request) {
 		const path = new URL(request.url).pathname;
@@ -37,6 +38,25 @@ export class Guild extends ProductionGuild {
 			return Response.json(
 				this.db.prepare('SELECT last_success,error FROM raid_sync WHERE id=1').get(),
 			);
+		}
+		if (path === '/__test/rerun-hyjal-order-migration') {
+			// Its JSON functions behave differently between SQLite versions.
+			const bosses = ['The Wild King', 'Nythus the Dreambound', 'Bandalar'].map((name, i) => ({
+				id: 'b' + i,
+				name,
+				status: 'Derrotado',
+				firstKill: '2026-12-13',
+			}));
+			transaction(this.db, () => {
+				this.db
+					.prepare('INSERT INTO progress(id,data) VALUES(?,?)')
+					.run('order-test', JSON.stringify({ name: 'Cima Hyjal', bosses }));
+				this.db.prepare('DELETE FROM schema_migrations WHERE version=43').run();
+				this.db.exec(hyjalOrderSchema);
+			});
+			const row = this.db.prepare("SELECT data FROM progress WHERE id='order-test'").get();
+			this.db.prepare("DELETE FROM progress WHERE id='order-test'").run();
+			return Response.json(JSON.parse(row.data).bosses);
 		}
 		if (path === '/__test/rerun-loot-officer-migration') {
 			// Production already has users referenced by sessions and raids when 013 runs.

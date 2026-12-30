@@ -238,6 +238,15 @@ test(
 			);
 			assert.equal((await request('/api/settings', update)).status, 200);
 			assert.equal((await (await request('/__test/rollback')).json()).display_name, 'leader');
+			const order = await (await request('/__test/rerun-hyjal-order-migration')).json();
+			assert.deepEqual(
+				order.map((b) => [b.id, b.name, b.status]),
+				[
+					['b2', 'Bandalar', 'Derrotado'],
+					['b1', 'Nythus the Dreambound', 'Derrotado'],
+					['b0', 'The Wild King', 'Derrotado'],
+				],
+			);
 			const migrated = await (await request('/__test/rerun-loot-officer-migration')).json();
 			assert.ok(migrated.before > 0);
 			assert.equal(migrated.after, migrated.before);
