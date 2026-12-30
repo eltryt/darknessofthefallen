@@ -730,8 +730,11 @@ local function CrearBotin(f)
 	E.Caja(p, "panel", "borde", 6)
 	local pt = Texto(p, 12, "texto")
 	pt:SetPoint("TOPLEFT", 12, -10)
-	pt:SetText("Tu especialización, para el BiS de Wowhead:")
-	local _, miClase = UnitClass("player")
+	-- Con el nombre y la clase: quien tiene varios personajes ve con cuál está mirando
+	local suClase, miClase = UnitClass("player")
+	local miNombre = (ns.Identidad() or ""):match("^%S+")
+	pt:SetText((miNombre and suClase and "Estás con " .. TextoNombre(miNombre, miClase) .. " (" .. suClase .. "). " or "")
+		.. "Tu especialización, para el BiS de Wowhead:")
 	local function Elegir(id)
 		return function()
 			ns.ElegirSpec(id)
@@ -1134,7 +1137,7 @@ local function PintarEditor(completo)
 	elseif w.estado == "error" then
 		texto = ROJA .. "|cffff8a8aLa web no lo aceptó:|r " .. (w.texto or "")
 	elseif w.tiene then
-		texto = "Ya lo tienes, según la web."
+		texto = w.puesto and "Ya lo tienes: lo llevas puesto." or "Ya lo tienes, según la web."
 	elseif w.e then
 		texto = VERDE .. "Está así en tu wishlist de la web."
 	elseif oficio and not tiene then

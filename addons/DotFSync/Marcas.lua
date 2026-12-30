@@ -138,17 +138,18 @@ local function Deseo(id, mano)
 	local manos = MisManos(id)
 	if manos then
 		local w = manos[mano or (manos.P and "P" or "S")]
-		if w then mia = { e = w.e, p = w.p, tiene = w.tiene, nota = w.nota, mano = mano } end
+		if w then mia = { e = w.e, p = w.p, tiene = w.tiene, puesto = w.puesto, nota = w.nota, mano = mano } end
 	elseif mano ~= "S" then
 		for _, w in ipairs(d and yo and d.porJugador[yo] or {}) do
-			if w.id == id then mia = { e = w.e, p = w.p, tiene = w.tiene, nota = w.nota, mano = mano } end
+			if w.id == id then mia = { e = w.e, p = w.p, tiene = w.tiene, puesto = w.puesto, nota = w.nota, mano = mano } end
 		end
 	end
 	local m = clave and Buscar(clave, id, mano)
 	if m then
 		local r = Respuesta(m)
 		if not r then
-			return { e = m.e ~= "X" and m.e or nil, p = m.p, tiene = mia.tiene, nota = m.nota or mia.nota, mano = mano, estado = "pendiente" }
+			return { e = m.e ~= "X" and m.e or nil, p = m.p, tiene = mia.tiene or (ns.Puesto()[id] or 0) >= (mano == "S" and 2 or 1),
+				nota = m.nota or mia.nota, mano = mano, estado = "pendiente" }
 		end
 		mia.estado, mia.texto = r.r, r.texto
 	end

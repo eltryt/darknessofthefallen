@@ -171,11 +171,82 @@ function ns.Datos()
 		return nil, motivo
 	end
 	datos, motivo = Leer(w.texto)
-	if datos then datos.bajada, datos.de = tonumber(w.bajada), e and w.de or nil end
+	if datos then
+		datos.bajada, datos.de = tonumber(w.bajada), e and w.de or nil
+		ns.ContarPuesto(datos)
+	end
 	return datos, motivo
 end
 
 function ns.Refrescar() datos, motivo = nil, nil end
+
+-- ---------------------------------------------------------------------------------------
+-- Lo que llevas puesto ya lo tienes, aunque la web aún no lo sepa. Una pieza de conjunto cuenta
+-- como la ficha por la que se cambia (Piezas.lua). La web hace lo mismo al subir el equipo.
+-- ---------------------------------------------------------------------------------------
+local fichaDe
+-- { [id del botín] = cuántos llevo puestos }
+function ns.Puesto()
+	if not ns.Op("puesto") then return {} end
+	if not fichaDe then
+		fichaDe = {}
+		for ficha, piezas in pairs(ns.PIEZAS or {}) do
+			for _, id in ipairs(piezas) do fichaDe[id] = ficha end
+		end
+	end
+	local l = {}
+	for hueco = 1, 19 do
+		local id = GetInventoryItemID("player", hueco)
+		if id then
+			id = fichaDe[id] or id
+			l[id] = (l[id] or 0) + 1
+		end
+	end
+	return l
+end
+function ns.ContarPuesto(d)
+	local yo = ns.MiClave and ns.MiClave()
+	if not yo then return end
+	local mios, manos = d.porJugador[yo] or {}, d.manos[yo] or {}
+	local puesto = ns.Puesto()
+	for _, w in ipairs(mios) do
+		local n, m = puesto[w.id], manos[w.id]
+		if n and not m then
+			w.puesto = not w.tiene
+			w.tiene = true
+		elseif n then
+			-- Pedida para las manos: cada una puesta cuenta para una, primero la principal
+			local falta
+			for _, mano in ipairs({ "P", "S" }) do if m[mano] and m[mano].tiene then n = n - 1 end end
+			for _, mano in ipairs({ "P", "S" }) do
+				local x = m[mano]
+				if x and not x.tiene and n > 0 then
+					x.tiene, x.puesto = true, true
+					n = n - 1
+				end
+				if x and not x.tiene then falta = falta or x end
+			end
+			if falta then
+				w.e, w.p, w.nota = falta.e, falta.p, falta.nota
+			else
+				w.puesto = not w.tiene
+				w.tiene = true
+			end
+		end
+	end
+end
+-- Al cambiarse de equipo: solo se vuelve a leer si cambia algo del botín de raid
+local firma
+function ns.EquipoCambiado()
+	local l = {}
+	for id, n in pairs(ns.Puesto()) do if ns.DelBotin(id) then l[#l + 1] = id .. "x" .. n end end
+	table.sort(l)
+	local nueva = table.concat(l, " ")
+	if nueva == firma then return end
+	firma = nueva
+	ns.Refrescar()
+	if ns.Pintar then ns.Pintar() end
+end
 
 -- ---------------------------------------------------------------------------------------
 -- Quién quiere un objeto, en el orden de la web: lo que pide → prioridad → asistencia → menos botín

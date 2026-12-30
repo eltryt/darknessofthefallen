@@ -21,7 +21,7 @@ export const CLASSES = {
 	Pícaro: ['ROGUE', 'rogue', 'Sentinel'],
 	Sacerdote: ['PRIEST', 'priest', 'Sentinel'],
 };
-const TOKENS = {
+export const TOKENS = {
 	Head: 'Helm',
 	Shoulder: 'Pauldrons',
 	Chest: 'Chestguard',

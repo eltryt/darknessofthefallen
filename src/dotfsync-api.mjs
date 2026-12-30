@@ -5,6 +5,7 @@ import { attendance } from './operations.mjs';
 import { importAwards } from './loot-rules.mjs';
 import { cleanPasses, savePasses } from './loot-passes.mjs';
 import { applyMarks, cleanMarks } from './wish-marks.mjs';
+import { markWorn } from './worn-gear.mjs';
 import { buildAddonExport } from '../public/addon-export.js';
 
 // DotFSync: the desktop program uploads what the in-game addon saved (gear, bags, bank, gold
@@ -117,6 +118,8 @@ function character(raw) {
 					}))
 			: [],
 		gear: items(raw.equipo),
+		// Off in the addon's settings: what they wear never marks a wish as obtained.
+		...(raw.sinPuesto === true && { worn: false }),
 		bags: items(raw.bolsas),
 		bagsAt: when(raw.bolsasFecha),
 		bank: raw.bancoFecha ? items(raw.banco) : null,
@@ -369,6 +372,12 @@ export async function dotfsyncTokenApi({
 			...applyMarks(db, marks, catalog, who.user?.id ?? null),
 			...applyMarks(db, relayedMarks, catalog, null, who.user?.id ?? 'shared-key'),
 		);
+	}
+	// After the marks: a wish just made for something already worn is obtained too.
+	if (saved.length || relayed.length) {
+		const catalog = await readCatalog().catch(() => ({ raids: [] }));
+		markWorn(db, saved, catalog, who.user?.id ?? null);
+		markWorn(db, relayed, catalog, null, who.user?.id ?? 'shared-key');
 	}
 	// Loot traded to somebody else (addon 1.15.0). Each side tells only its own trades.
 	const mine = who.user && ownNames(db, who.user.id);

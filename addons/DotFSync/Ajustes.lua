@@ -9,7 +9,7 @@ local DEFECTO = {
 	wowhead = true, wowheadOtros = true,
 	altClic = true, tooltip = true, soloBanda = false,
 	compartir = true, compartirTodo = false, recibir = true, llevar = true, entera = true,
-	bolsas = true, banco = true, oro = true, avisoBanco = true, gargul = true, pases = true, avisoNuevo = true,
+	bolsas = true, banco = true, oro = true, avisoBanco = true, gargul = true, pases = true, puesto = true, avisoNuevo = true,
 }
 local ESCALAS = { 0.8, 0.9, 1, 1.1, 1.2 }
 
@@ -37,6 +37,7 @@ local ALCAMBIAR = {
 	oro = function(si) if not si then Olvidar("oro") end end,
 	gargul = function(si) if not si and DotFSyncDB then DotFSyncDB.entregas = nil end end,
 	pases = function(si) if not si then Olvidar("pases") end end,
+	puesto = function() ns.EquipoCambiado() end,
 	compartir = function(si) if not si then ns.OlvidarCopias(true) end end,
 	llevar = function(si) if not si then ns.OlvidarCopias() end end,
 }
@@ -98,6 +99,7 @@ local COLUMNAS = {
 			{ "oro", "Oro" },
 			{ "gargul", "Lo que se reparte con Gargul" },
 			{ "pases", "El botín que das o recibes al comerciar" },
+			{ "puesto", "Lo que llevas puesto, como conseguido" },
 			{ "avisoBanco", "Avisar en el chat al leer el banco" },
 			{ nota = "Lo que apagues se borra de Mi perfil › Inventario." } },
 		{ titulo = "Pasar datos entre addons",
@@ -236,7 +238,8 @@ function ns.PintarAjustes(p)
 	end
 	local s, origen = ns.MiSpec()
 	local si = ns.Op("wowhead")
-	p.specTexto:SetText("Tu especialización" .. (origen == "web" and " (la de la web)" or s and "" or ": elige una"))
+	local clase = UnitClass("player")
+	p.specTexto:SetText("Tu especialización" .. (clase and " de " .. clase or "") .. (origen == "web" and " (la de la web)" or s and "" or ": elige una"))
 	p.specNota:SetText(not s and "" or next(s.bis) and "Guía de Wowhead del " .. ns.BIS_FECHA .. "."
 		or "Wowhead aún no valora el botín de raid para " .. s.nombre .. ".")
 	for _, b in ipairs(p.specs) do

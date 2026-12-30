@@ -55,7 +55,7 @@ export function cleanMarks(list) {
 		.filter(Boolean);
 }
 
-function findCharacter(db, mark, userId) {
+export function findCharacter(db, mark, userId) {
 	const wanted = mark.character.toLowerCase();
 	const rows = db
 		.prepare('SELECT * FROM characters WHERE archived_at IS NULL')

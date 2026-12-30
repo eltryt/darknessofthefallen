@@ -203,7 +203,7 @@ local function Empaquetar(copia)
 	local cuerpo = table.concat(l, "~")
 	local suma = 5381
 	for i = 1, #cuerpo do suma = (suma * 33 + cuerpo:byte(i)) % 4294967296 end
-	local cabecera = Fila("P", nombre, reino, c.clase, c.claseNombre, c.raza, c.faccion, c.nivel, c.capturado)
+	local cabecera = Fila("P", nombre, reino, c.clase, c.claseNombre, c.raza, c.faccion, c.nivel, c.capturado, c.sinPuesto and "0" or "")
 	return cabecera .. "~" .. cuerpo, #cuerpo .. ":" .. suma, clave
 end
 
@@ -325,6 +325,7 @@ local function Desempaquetar(texto, quien)
 				nombre = f[2], reino = f[3], clase = f[4], claseNombre = f[5], raza = f[6], faccion = f[7],
 				nivel = tonumber(f[8]), capturado = math.min(tonumber(f[9]) or 0, ahora),
 				profesiones = {}, equipo = {}, de = quien, recibido = ahora,
+				sinPuesto = f[10] == "0" or nil,
 			}
 			marcas = {}
 		elseif not c then

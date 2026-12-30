@@ -5,7 +5,7 @@ import { openDatabase } from '../src/db.mjs';
 import { createApp } from '../src/app.mjs';
 import { issueSession } from '../src/auth.mjs';
 import { cleanAwards, cleanUpload } from '../src/dotfsync-api.mjs';
-import { importAwards } from '../src/loot-rules.mjs';
+import { importAwards, recordWishChange } from '../src/loot-rules.mjs';
 import { applyMarks, cleanMarks } from '../src/wish-marks.mjs';
 import { buildLua, OUTPUT } from '../scripts/build-dotfsync-loot.mjs';
 import { readFileSync } from 'node:fs';
@@ -963,6 +963,117 @@ test('loot traded to somebody else waits for an officer, who moves it and fixes 
 		await send({ personajes: { z: char('Zeríze Uchiha', [next]) } });
 		assert.deepEqual((await call(tryt)).body, []);
 		assert.deepEqual(history(), ['Dots Glad:Anulado', 'Zeríze Uchiha:Asignado']);
+	} finally {
+		server.close();
+	}
+});
+
+test('what a character wears is marked as obtained in its wishlist, tier pieces included', async () => {
+	const items = JSON.parse(readFileSync('public/catalog/raids.json', 'utf8')).raids.flatMap((r) =>
+		r.bosses.flatMap((b) => b.items),
+	);
+	const nameOf = (id) => items.find((i) => i.id === id).name;
+	const HELM = 279032, // token; 280877 is the rogue's helm it is traded for
+		LEGS = 278934,
+		DAGGER = 228162,
+		BOOTS = 278556;
+	const db = openDatabase(':memory:');
+	const wish = (id, user, item, slot) =>
+		db.prepare('INSERT INTO wishlists(id,user_id,data) VALUES(?,?,?)').run(
+			id,
+			user,
+			JSON.stringify({
+				characterId: `c-${user}`,
+				item: nameOf(item),
+				status: 'BiS',
+				slot,
+				obtained: false,
+			}),
+		);
+	for (const [id, name, surname] of [
+		['zeri', 'Zeríze', 'Uchiha'],
+		['otra', 'Zeríze', 'Brisaveloz'],
+	]) {
+		db.prepare('INSERT INTO users VALUES(?,?,?,?)').run(id, id, 'raider', '2026-10-01');
+		db.prepare(
+			'INSERT INTO characters(id,user_id,name,surname,class,role,created_at) VALUES(?,?,?,?,?,?,?)',
+		).run(`c-${id}`, id, name, surname, 'Pícaro', 'DPS', '2026-10-01');
+		wish(`helm-${id}`, id, HELM, 'head');
+	}
+	wish('legs', 'zeri', LEGS, 'legs');
+	wish('boots', 'zeri', BOOTS, 'feet');
+	wish('main', 'zeri', DAGGER, 'main_hand');
+	wish('off', 'zeri', DAGGER, 'off_hand');
+	const server = createServer(createApp(db, { APP_ORIGIN: ORIGIN, DOTFSYNC_KEY: KEY }));
+	await new Promise((r) => server.listen(0, '127.0.0.1', r));
+	const T = Math.floor(Date.now() / 1000) - 600;
+	const send = async (gear, extra = {}, relayed = false) => {
+		const personajes = {
+			a: {
+				nombre: 'Zeríze Uchiha',
+				reino: 'PvP',
+				capturado: T,
+				equipo: gear.map(([hueco, id]) => ({ hueco, id, nombre: 'x' })),
+				bolsas: [{ id: BOOTS, nombre: 'x' }],
+				...extra,
+			},
+		};
+		const me = { nombre: 'Tryt Urador', reino: 'PvP', capturado: T };
+		const res = await fetch(`http://127.0.0.1:${server.address().port}/api/dotfsync`, {
+			method: 'POST',
+			headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
+			body: JSON.stringify(
+				relayed ? { personajes: { me }, recibidos: { personajes } } : { personajes },
+			),
+		});
+		assert.equal(res.status, 200);
+	};
+	const got = () =>
+		db
+			.prepare("SELECT id FROM wishlists WHERE json_extract(data,'$.obtained')=1 ORDER BY id")
+			.all()
+			.map((r) => r.id);
+	try {
+		await send([[1, 280877]], { sinPuesto: true });
+		assert.deepEqual(got(), [], 'switched off in the addon');
+		await send([
+			[1, 280877],
+			[16, DAGGER],
+		]);
+		// Neither what is in the bags, nor the off hand with one copy, nor the namesake.
+		assert.deepEqual(got(), ['helm-zeri', 'main']);
+		assert.equal(db.prepare('SELECT COUNT(*) n FROM loot').get().n, 0);
+		const changes = () => db.prepare('SELECT COUNT(*) n FROM wishlist_changes').get().n;
+		assert.equal(changes(), 2);
+		await send([[1, 280877]]);
+		assert.equal(changes(), 2, 'the same gear again changes nothing');
+		assert.deepEqual(got(), ['helm-zeri', 'main'], 'taking it off does not undo it');
+		await send(
+			[
+				[1, 280877],
+				[7, LEGS],
+				[16, DAGGER],
+				[17, DAGGER],
+			],
+			{},
+			true,
+		);
+		assert.deepEqual(got(), ['helm-zeri', 'legs', 'main', 'off'], 'relayed by an officer');
+		// Set back to pending after that gear was read: it stays so until newer gear says otherwise.
+		const legs = JSON.parse(db.prepare("SELECT data FROM wishlists WHERE id='legs'").get().data);
+		const undone = { ...legs, obtained: false };
+		db.prepare("UPDATE wishlists SET data=? WHERE id='legs'").run(JSON.stringify(undone));
+		recordWishChange(db, {
+			actorId: 'zeri',
+			entryId: 'legs',
+			ownerId: 'zeri',
+			before: legs,
+			after: undone,
+		});
+		await send([[7, LEGS]]);
+		assert.deepEqual(got(), ['helm-zeri', 'main', 'off']);
+		await send([[7, LEGS]], { capturado: Math.floor(Date.now() / 1000) + 5 });
+		assert.deepEqual(got(), ['helm-zeri', 'legs', 'main', 'off']);
 	} finally {
 		server.close();
 	}

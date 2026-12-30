@@ -277,6 +277,7 @@ local function capture(parts)
 	char.oro = ns.Op("oro") and GetMoney() or nil
 	char.capturado = now
 	if parts.equipo then char.equipo = equipment() end
+	char.sinPuesto = not ns.Op("puesto") or nil -- la web no marca nada por lo que lleve
 	if parts.bolsas and ns.Op("bolsas") then
 		char.bolsas = collect(bagList())
 		char.bolsasFecha = now
@@ -299,6 +300,7 @@ local function flush()
 	local parts = dirty
 	dirty = {}
 	capture(parts)
+	if parts.equipo then ns.EquipoCambiado() end
 end
 
 local function mark(...)
