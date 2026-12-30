@@ -46,6 +46,46 @@ function moveSignup(doc, from, to) {
 	return doc;
 }
 
+// The new account may have imported the same Battle.net characters again. The old sheet is
+// the one with the history, so it stays; whatever hangs from the copy moves to it and the
+// copy is archived. It gives up its Battle.net id: a later import must find the kept one.
+function mergeCopies(db, from, to, at) {
+	const copies = db
+		.prepare(
+			`SELECT o.id AS kept,n.id AS copy,n.name FROM characters o
+			JOIN characters n ON n.external_id=o.external_id AND n.user_id=? AND n.archived_at IS NULL
+			WHERE o.user_id=? AND o.archived_at IS NULL AND o.external_id IS NOT NULL`,
+		)
+		.all(to, from);
+	for (const { kept, copy } of copies) {
+		for (const table of [
+			'attendance',
+			'raid_character_links',
+			'wishlist_changes',
+			'wishlist_requests',
+		])
+			db.prepare(`UPDATE ${table} SET character_id=? WHERE character_id=?`).run(kept, copy);
+		for (const [table, key] of [
+			['wishlists', '$.characterId'],
+			['loot', '$.recipientCharacterId'],
+		])
+			db.prepare(
+				`UPDATE ${table} SET data=json_set(data,'${key}',?) WHERE json_extract(data,'${key}')=?`,
+			).run(kept, copy);
+		for (const [table, column] of [
+			['roster_plans', 'data'],
+			['planner_callups', 'entries'],
+		])
+			db.prepare(
+				`UPDATE ${table} SET ${column}=replace(${column},?,?) WHERE instr(${column},?)>0`,
+			).run(JSON.stringify(copy), JSON.stringify(kept), JSON.stringify(copy));
+		db.prepare(
+			'UPDATE characters SET archived_at=?,is_main=0,external_id=NULL,updated_at=? WHERE id=?',
+		).run(at, at, copy);
+	}
+	return copies.map((c) => ({ name: c.name, kept: c.kept, copy: c.copy }));
+}
+
 export function transferMember(db, actor, from, to) {
 	const find = (id) => db.prepare('SELECT id,display_name,rank FROM users WHERE id=?').get(id);
 	if (!/^\d{17,20}$/.test(to))
@@ -78,6 +118,7 @@ export function transferMember(db, actor, from, to) {
 			moved = {},
 			pending = [],
 			skip = [];
+		const merged = mergeCopies(db, from, to, at);
 		// Only one main per account: the one the new account already has wins.
 		if (db.prepare('SELECT 1 FROM characters WHERE user_id=? AND is_main=1').get(to))
 			db.prepare('UPDATE characters SET is_main=0 WHERE user_id=?').run(from);
@@ -154,6 +195,7 @@ export function transferMember(db, actor, from, to) {
 			toName: find(to).display_name,
 			rank: old.rank,
 			moved,
+			merged,
 			pending,
 		});
 		return {
@@ -163,6 +205,7 @@ export function transferMember(db, actor, from, to) {
 			wishes: moved.wishlists || 0,
 			attendance: moved.attendance || 0,
 			moved,
+			merged: merged.map((c) => c.name),
 			pending,
 		};
 	});

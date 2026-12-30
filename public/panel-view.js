@@ -169,6 +169,7 @@ export function createPanelView(context) {
 						);
 						toast(
 							`Hecho: ${r.characters} personajes, ${r.wishes} deseos y ${r.attendance} asistencias pasan a ${r.to}.` +
+								(r.merged.length ? ` Repetidos unidos: ${r.merged.join(', ')}.` : '') +
 								(r.pending.length
 									? ` Tiene que volver a apuntarse en: ${r.pending.join(', ')}.`
 									: ''),

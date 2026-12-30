@@ -28,6 +28,18 @@ test('a member who changes Discord account keeps everything', async () => {
 	db.prepare(
 		'INSERT INTO characters(id,user_id,name,class,role,is_main,created_at) VALUES(?,?,?,?,?,?,?)',
 	).run('c1', OLD, 'Pepe', 'Mago', 'DPS distancia', 1, '2026-12-01');
+	// The new account imported the same character again, plus another one.
+	const copy = db.prepare(
+		'INSERT INTO characters(id,user_id,name,class,role,is_main,created_at,external_id) VALUES(?,?,?,?,?,?,?,?)',
+	);
+	copy.run('c2', NEW, 'Pepe', 'Mago', 'DPS distancia', 1, '2026-12-20', 'forever-eu:1');
+	copy.run('c3', NEW, 'Alter', 'Druida', 'Tanque', 0, '2026-12-20', 'forever-eu:2');
+	db.prepare("UPDATE characters SET external_id='forever-eu:1' WHERE id='c1'").run();
+	db.prepare('INSERT INTO wishlists VALUES(?,?,?)').run(
+		'w2',
+		NEW,
+		'{"item":"Y","characterId":"c2"}',
+	);
 	db.prepare('INSERT INTO wishlists VALUES(?,?,?)').run('w1', OLD, '{"item":"X"}');
 	for (const id of ['r1', 'r2'])
 		db.prepare('INSERT INTO raids(id,title,starts_at) VALUES(?,?,?)').run(id, id, '2026-12-13');
@@ -36,7 +48,7 @@ test('a member who changes Discord account keeps everything', async () => {
 	);
 	attend.run('a1', 'r1', OLD, 'c1', 'Asistió');
 	attend.run('a2', 'r2', OLD, 'c1', 'Ausente');
-	attend.run('a3', 'r2', NEW, null, 'Asistió');
+	attend.run('a3', 'r2', NEW, 'c2', 'Asistió');
 	db.prepare('INSERT INTO loot VALUES(?,?,?)').run(
 		'l1',
 		JSON.stringify({ item: 'X', recipientUserId: OLD }),
@@ -100,7 +112,8 @@ test('a member who changes Discord account keeps everything', async () => {
 		assert.equal((await transfer('ofi', OLD, 'abc')).status, 400);
 		assert.equal((await transfer('ofi', OLD, GONE)).status, 404);
 		assert.equal((await transfer('ofi', OLD, '200000000000000001')).status, 403);
-		assert.equal(one('SELECT user_id FROM characters').user_id, OLD);
+		assert.equal(one("SELECT user_id FROM characters WHERE id='c1'").user_id, OLD);
+		assert.equal(one("SELECT archived_at FROM characters WHERE id='c2'").archived_at, null);
 
 		const done = await transfer('ofi', OLD, NEW);
 		assert.equal(done.status, 200, JSON.stringify(done.body));
@@ -108,9 +121,20 @@ test('a member who changes Discord account keeps everything', async () => {
 			[done.body.characters, done.body.wishes, done.body.attendance, done.body.pending],
 			[1, 1, 1, ['helper']],
 		);
-		const c = one('SELECT user_id,is_main FROM characters');
-		assert.deepEqual([c.user_id, c.is_main], [NEW, 1]);
-		assert.equal(one('SELECT user_id FROM wishlists').user_id, NEW);
+		const c = one("SELECT user_id,is_main,external_id FROM characters WHERE id='c1'");
+		assert.deepEqual([c.user_id, c.is_main, c.external_id], [NEW, 1, 'forever-eu:1']);
+		assert.equal(one("SELECT user_id FROM wishlists WHERE id='w1'").user_id, NEW);
+		// The repeated character is archived and what it had goes to the one that stays.
+		assert.deepEqual(done.body.merged, ['Pepe']);
+		const gone = one("SELECT archived_at,is_main,external_id FROM characters WHERE id='c2'");
+		assert.ok(gone.archived_at);
+		assert.deepEqual([gone.is_main, gone.external_id], [0, null]);
+		assert.equal(one("SELECT archived_at FROM characters WHERE id='c3'").archived_at, null);
+		assert.equal(
+			JSON.parse(one("SELECT data FROM wishlists WHERE id='w2'").data).characterId,
+			'c1',
+		);
+		assert.equal(one("SELECT character_id FROM attendance WHERE id='a3'").character_id, 'c1');
 		assert.equal(one("SELECT user_id FROM attendance WHERE id='a1'").user_id, NEW);
 		// Both accounts had a mark for the same raid: the new one stays, nothing is deleted.
 		assert.equal(one("SELECT status FROM attendance WHERE id='a3'").status, 'Asistió');
