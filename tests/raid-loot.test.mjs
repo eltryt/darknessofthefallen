@@ -95,9 +95,10 @@ test('the catalogue has the three Forever raids, every boss with loot', () => {
 			}
 			assert.equal(boss.portrait, bossPortraits.includes(boss.npc), boss.name);
 		}
-	// Hyjal in the guild's Progress order, trash last.
+	// Hyjal in kill order, from Bandalar to The Wild King, trash last.
 	const hyjal = catalog.raids[1].bosses.map((b) => b.name);
-	assert.deepEqual(hyjal.slice(0, 3), ['Bandalar', 'Time-Lost Battalion', 'Old Gloomlurker']);
+	assert.deepEqual(hyjal.slice(0, -1), foreverRaids[1].order);
+	assert.deepEqual([hyjal[0], hyjal.at(-2)], ['Bandalar', 'The Wild King']);
 	assert.equal(hyjal.at(-1), 'Bichos de la banda');
 	// Items Forever reuses from Classic keep their Spanish name; new ones are in English.
 	const onyxia = catalog.raids[0].bosses[0];
@@ -319,4 +320,43 @@ test('the wishes of the items whose boss changed on 23 December follow the catal
 		db.prepare("SELECT COUNT(*) n FROM audit WHERE action='wishlist.boss_moved'").get().n,
 		7,
 	);
+});
+
+test('Progress and the guides follow the kill order of Hyjal without losing anything', () => {
+	const db = openDatabase(':memory:');
+	const old = [...foreverRaids[1].order].sort();
+	const bosses = old.map((name, i) => ({
+		id: 'b' + i,
+		name,
+		status: i === 2 ? 'Derrotado' : 'No intentado',
+		firstKill: i === 2 ? '2026-12-13T23:00:00.000Z' : null,
+	}));
+	bosses.push({ id: 'extra', name: 'Otro', status: 'No intentado', firstKill: null });
+	db.prepare('INSERT INTO progress(id,data) VALUES(?,?)').run(
+		'p1',
+		JSON.stringify({ name: 'Cima Hyjal', difficulty: 'Normal', bosses }),
+	);
+	const other = JSON.stringify({ name: 'Otra raid', bosses: bosses.slice(0, 3) });
+	db.prepare('INSERT INTO progress(id,data) VALUES(?,?)').run('p2', other);
+	const guide = db.prepare(
+		"INSERT INTO raid_guides(id,raid,ord,data,updated_by,updated_at) VALUES(?,?,?,?,'gm','2026-12-20')",
+	);
+	guide.run('w', 'hyjal', 7, JSON.stringify({ name: 'The Wild King', order: 7, steps: ['a'] }));
+	guide.run('c', 'barrow', 1, JSON.stringify({ name: 'Chillhowl', order: 1 }));
+	db.prepare('DELETE FROM schema_migrations WHERE version=43').run();
+	db.exec(readFileSync(new URL('../migrations/043_hyjal_boss_order.sql', import.meta.url), 'utf8'));
+	const read = (id) => db.prepare('SELECT data FROM progress WHERE id=?').get(id).data;
+	const after = JSON.parse(read('p1'));
+	assert.deepEqual(
+		after.bosses.map((b) => b.name),
+		[...foreverRaids[1].order, 'Otro'],
+	);
+	const byId = (list) => [...list].sort((a, b) => a.id.localeCompare(b.id));
+	assert.deepEqual(byId(after.bosses), byId(bosses));
+	assert.equal(after.difficulty, 'Normal');
+	assert.equal(read('p2'), other);
+	const w = db.prepare("SELECT ord,data FROM raid_guides WHERE id='w'").get();
+	assert.equal(w.ord, 13);
+	assert.deepEqual(JSON.parse(w.data), { name: 'The Wild King', order: 13, steps: ['a'] });
+	assert.equal(db.prepare("SELECT ord FROM raid_guides WHERE id='c'").get().ord, 1);
 });

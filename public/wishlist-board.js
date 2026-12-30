@@ -30,6 +30,11 @@ export async function mountWishlistBoard(host, ctx, rows) {
 	for (const raid of catalog.raids)
 		for (const boss of raid.bosses)
 			for (const item of boss.items) info.set(itemKey(item.name), item);
+	// Raids and bosses in the order they are killed, the catalogue's; anything else, last.
+	const places = new Map();
+	for (const raid of catalog.raids)
+		for (const boss of raid.bosses) places.set(`${raid.name}|${itemKey(boss.name)}`, places.size);
+	const place = (raid, boss) => places.get(`${raid}|${itemKey(boss)}`) ?? places.size;
 	const quality = (name) => 'quality-' + (info.get(itemKey(name))?.quality || 'common');
 	// Items outside the catalogue (old raid loot) get a quiet empty slot, not the red «?».
 	const icon = (name, size) => {
@@ -130,9 +135,11 @@ export async function mountWishlistBoard(host, ctx, rows) {
 							'',
 						)}${pending.length > 9 ? `<span class="wb-more">+${pending.length - 9}</span>` : ''}</span>`
 				: '';
-		// Grouped by boss, in the order they come.
+		// Grouped by boss, in raid order.
 		const bosses = new Map();
-		for (const r of list) {
+		for (const r of [...list].sort(
+			(a, b) => place(a.data.raid, a.data.boss) - place(b.data.raid, b.data.boss),
+		)) {
 			const k = `${r.data.raid || 'Sin raid'} · ${r.data.boss || 'Sin jefe'}`;
 			bosses.set(k, [...(bosses.get(k) || []), r]);
 		}
@@ -209,6 +216,7 @@ export async function mountWishlistBoard(host, ctx, rows) {
 			)
 			.sort(
 				(a, b) =>
+					place(a.raid, a.boss) - place(b.raid, b.boss) ||
 					(a.raid || '').localeCompare(b.raid || '', 'es') ||
 					(a.boss || '').localeCompare(b.boss || '', 'es') ||
 					a.name.localeCompare(b.name, 'es'),

@@ -223,5 +223,11 @@ export function openDatabase(path = 'data/guild.sqlite') {
 		transaction(db, () =>
 			db.exec(readFileSync(new URL('../migrations/042_loot_passes.sql', import.meta.url), 'utf8')),
 		);
+	if (!db.prepare('SELECT version FROM schema_migrations WHERE version=43').get())
+		transaction(db, () =>
+			db.exec(
+				readFileSync(new URL('../migrations/043_hyjal_boss_order.sql', import.meta.url), 'utf8'),
+			),
+		);
 	return db;
 }
