@@ -591,6 +591,25 @@ export async function operations(ctx) {
 		send(200, { ok: true });
 		return true;
 	}
+	// What the winner asked for, set right afterwards: Gargul doesn't say it.
+	const typeMatch = path.match(/^\/api\/loot\/([^/]+)\/type$/);
+	if (typeMatch && method === 'POST') {
+		requirePermission('loot.manage');
+		const id = typeMatch[1],
+			row = requireRecord(db.prepare('SELECT data FROM loot WHERE id=?').get(id)),
+			previous = JSON.parse(row.data),
+			v = await body();
+		const next = {
+			...previous,
+			requestType: v.requestType ? choice(v.requestType, requestTypes, 'tipo de petición') : '',
+		};
+		transaction(db, () => {
+			db.prepare('UPDATE loot SET data=? WHERE id=?').run(JSON.stringify(next), id);
+			log('loot.retyped', id, previous, next);
+		});
+		send(200, { ok: true });
+		return true;
+	}
 	if (path === '/api/progress') {
 		requirePermission('progress.manage');
 		if (method === 'GET') {

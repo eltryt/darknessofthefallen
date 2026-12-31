@@ -1,21 +1,23 @@
 // The text the loot officers paste in the game for the Darkness Wishlist addon (/dw importar).
 // One record per line, fields joined by «;» (addons/DarknessWishlist/Datos.lua reads it):
 //   DWISH;1;<readable date>;<unix time>;<«mia»: only the reader's own wishes; «pasa»: may relay other members' data>
-//   R;<character>;<WoW class token>;<attendance this month 0-100 or empty>;<loot this month, without what they passed on>;<full name>[;<specialization id of specs.js>]
+//   R;<character>;<WoW class token>;<attendance this month 0-100 or empty>;<loot this month, without what they passed on nor the 10-player raid>;<full name>[;<specialization id of specs.js>]
 //   W;<item id>;<character>;<B|M|m>;<priority 1-5>;<1 if obtained>;<notes>;<full name>
 //   H;<item id>;<full name>;<P|S: main or off hand>;<B|M|m>;<priority>;<1 if obtained>;<the raider's own note>
 //     (one per hand, only for one-handed weapons wanted for the off hand or for both)
-//   L;<full name>;<item id or 0>;<B|M|m|O: offspec|empty: not said>;<unix time>;<item name>;<boss>
+//   L;<full name>;<item id or 0>;<B|M|m|O: offspec|empty: not said>;<unix time>;<item name>;<boss>[;10: from the 10-player raid, doesn't count for the council]
 //     (one per item received, newest first; the ones that don't count as loot are left out)
 //   I;<item id>;<item name>;<boss>
 // Rows only keep the item's name, so the id comes from the raid catalogue (or the row's own
 // itemId, for old BiS rows); items without one can't be matched in the game and are counted.
 import { itemKey } from './wowhead.js';
 import { isValidSpecForClass, normalizeSpecValue } from './specs.js';
+import { isSideRaid } from './raid-catalog.js';
 import {
 	wishLabel,
 	isWanted,
 	countsAsLoot,
+	countsForCouncil,
 	mainWish,
 	handsText,
 	handOf,
@@ -85,7 +87,7 @@ export function buildAddonExport({
 	);
 	const got = new Map();
 	for (const r of loot)
-		if (countsAsLoot(r.data) && String(r.data?.date || '').startsWith(month))
+		if (countsForCouncil(r.data) && String(r.data?.date || '').startsWith(month))
 			got.set(r.data.recipientUserId, (got.get(r.data.recipientUserId) || 0) + 1);
 
 	const lines = [],
@@ -154,7 +156,7 @@ export function buildAddonExport({
 		const found = items.get(itemKey(d.item)) || itemsById.get(Number(d.itemId));
 		addRaider(fullName(c), clean(c.name, 40), c);
 		lootLines.push(
-			`L;${fullName(c)};${Number(found?.id || d.itemId) || 0};${lootMarks[d.requestType] || ''};${Math.floor(Date.parse(d.date) / 1000) || 0};${clean(found?.name || d.item)};${clean(d.boss || found?.boss)}`,
+			`L;${fullName(c)};${Number(found?.id || d.itemId) || 0};${lootMarks[d.requestType] || ''};${Math.floor(Date.parse(d.date) / 1000) || 0};${clean(found?.name || d.item)};${clean(d.boss || found?.boss)}${isSideRaid(d) ? ';10' : ''}`,
 		);
 	}
 	const readable = now.toLocaleString('es-ES', {

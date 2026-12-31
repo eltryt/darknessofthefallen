@@ -116,7 +116,7 @@ local function Leer(texto)
 			local k, id = Clave(c[2]), tonumber(c[3])
 			d.recibidos[k] = d.recibidos[k] or {}
 			table.insert(d.recibidos[k], { id = id and id > 0 and id or nil, e = c[4] or "", t = tonumber(c[5]) or 0,
-				nombre = c[6] or "", jefe = c[7] or "" })
+				nombre = c[6] or "", jefe = c[7] or "", diez = c[8] == "10" or nil })
 		elseif c[1] == "I" then
 			local id = tonumber(c[2])
 			if id then d.objetos[id] = { nombre = c[3], jefe = c[4] } end
@@ -326,16 +326,27 @@ function ns.DeseosDe(clave)
 	return l
 end
 
--- Lo que se ha llevado un personaje y cuántos de cada tipo («O»: offspec o sin tipo).
+-- Lo de Barrow Deeps, la raid de 10: se enseña aparte y no cuenta para el council. La web lo dice en la fila («;10»);
+-- con una wishlist de antes, se mira de qué raid sale el objeto.
+local function EsDeDiez(o)
+	local info = o.id and ns.DelBotin(o.id)
+	return o.diez or info ~= nil and info ~= false and info.raid.id == "barrow"
+end
+-- Lo que se ha llevado un personaje y cuántos de cada tipo («O»: offspec o sin tipo); diez: los que no cuentan.
 function ns.Recibidos(clave)
 	local d = ns.Datos()
 	local l = d and d.recibidos[clave] or {}
-	local n = { B = 0, M = 0, m = 0, O = 0, total = #l, mes = 0 }
+	local n = { B = 0, M = 0, m = 0, O = 0, total = 0, mes = 0, diez = 0 }
 	local mes = date("!%Y-%m", d and d.t or time())
 	for _, o in ipairs(l) do
-		local e = ns.ESTADOS[o.e] and o.e or "O"
-		n[e] = n[e] + 1
-		if date("!%Y-%m", o.t) == mes then n.mes = n.mes + 1 end
+		if EsDeDiez(o) then
+			o.diez = true
+			n.diez = n.diez + 1
+		else
+			local e = ns.ESTADOS[o.e] and o.e or "O"
+			n[e], n.total = n[e] + 1, n.total + 1
+			if date("!%Y-%m", o.t) == mes then n.mes = n.mes + 1 end
+		end
 	end
 	return l, n
 end

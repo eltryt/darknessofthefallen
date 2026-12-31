@@ -1,3 +1,5 @@
+import { isSideRaid } from './raid-catalog.js';
+
 // Wishlist marks: the same request types the loot council uses. Rows saved before keep
 // their old marks: «Me interesa» reads as «Mejora menor» and «Pasar» is hidden.
 export const wishMarks = [
@@ -12,6 +14,8 @@ export const isWanted = (status) => status !== 'Pasar';
 // passed on in RCLootCouncil (handed over to disenchant or keep). The history shows them all.
 export const countsAsLoot = (data) =>
 	data?.status !== 'Anulado' && !/^(auto\s*)?pass$/i.test(String(data?.rcResponse || '').trim());
+// What the loot council weighs when it compares players: the 20 and 40 player raids only.
+export const countsForCouncil = (data) => countsAsLoot(data) && !isSideRaid(data);
 // A one-handed weapon fits either hand, so a class that carries two can ask for it once per
 // hand, the same weapon twice included: one row per hand, told apart by its slot.
 const dualWielders = new Set(['Guerrero', 'Pícaro', 'Cazador', 'Chamán']);

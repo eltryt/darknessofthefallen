@@ -16895,6 +16895,28 @@ a.gd-card:hover .gd-card-body {
 	color: var(--wb-class, #e9dfcc);
 	font-weight: 700;
 }
+.lh-side {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	align-items: center;
+	justify-content: space-between;
+	margin: 0 0 18px;
+	padding: 10px 14px;
+	border-left: 3px solid #4fd6c5;
+	border-radius: 4px;
+	background: rgba(79, 214, 197, 0.09);
+}
+.lh-side strong {
+	color: #4fd6c5;
+}
+.lh-side button {
+	margin: 0;
+}
+.lh-night.is-side {
+	padding-left: 12px;
+	border-left: 3px solid #4fd6c5;
+}
 .lh-passes {
 	margin: 8px 0 20px;
 	padding: 14px 16px;
@@ -17100,6 +17122,10 @@ a.gd-card:hover .gd-card-body {
 	border-radius: 8px;
 	background: #17120d;
 	box-shadow: 0 10px 24px #000a;
+}
+.lh-menu label {
+	margin: 0;
+	font-size: 0.85em;
 }
 .lh-menu button {
 	margin: 0;

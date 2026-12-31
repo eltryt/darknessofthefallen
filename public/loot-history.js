@@ -4,7 +4,7 @@
 // menu so the list reads clean.
 import { wishClass } from './wish-states.js';
 import { loadItemNames, itemLink, itemKey, loadTooltips } from './wowhead.js';
-import { loadRaidCatalog, itemIconUrl } from './raid-catalog.js';
+import { loadRaidCatalog, itemIconUrl, raidName, sideRaid, isSideRaid } from './raid-catalog.js';
 
 const markIcon = { BiS: '★', 'Mejora mayor': '▲', 'Mejora menor': '△', Offspec: '◇' };
 const fold = (s) =>
@@ -59,11 +59,12 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 		'';
 	const firstName = (d) => String(d.recipientName || '').split(' ')[0];
 	const state = { view: 'night', q: '', raid: '' };
-	const raidsIn = [...new Set(rows.map((r) => r.data.raidTitle).filter(Boolean))].sort();
-	const visible = () =>
+	const raidsIn = [...new Set(rows.map((r) => raidName(r.data.raidTitle)).filter(Boolean))].sort();
+	// The general view joins the 20 and 40 player raids; the 10-player one is only seen by itself.
+	const visible = (raid = state.raid) =>
 		rows.filter((r) => {
 			const d = r.data;
-			if (state.raid && d.raidTitle !== state.raid) return false;
+			if (raid ? raidName(d.raidTitle) !== raid : isSideRaid(d)) return false;
 			if (!state.q) return true;
 			return fold(`${d.item} ${d.recipientName} ${d.boss}`).includes(fold(state.q));
 		});
@@ -77,6 +78,11 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 			? /* HTML */ `<details class="lh-menu">
 					<summary aria-label="Opciones de ${esc(r.data.item)}">⋯</summary>
 					<div>
+						${
+							canVoid && r.data.status !== 'Anulado'
+								? `<label>Se lo llevó como<select data-type="${esc(r.id)}">${['', 'BiS', 'Mejora mayor', 'Mejora menor', 'Offspec'].map((t) => `<option value="${t}" ${t === (r.data.requestType || '') ? 'selected' : ''}>${t || 'Sin pedir'}</option>`).join('')}</select></label>`
+								: ''
+						}
 						${canVoid && r.data.status !== 'Anulado' ? `<button type="button" class="secondary" data-void="${esc(r.id)}">Anular entrega</button>` : ''}
 						${canDelete ? `<button type="button" class="secondary danger" data-delete-loot="${esc(r.id)}">Borrar del historial</button>` : ''}
 					</div>
@@ -147,7 +153,7 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 	const nightView = (list) => {
 		const nights = new Map();
 		for (const r of list) {
-			const key = nightKey(r.data.date) + '|' + r.data.raidTitle;
+			const key = nightKey(r.data.date) + '|' + raidName(r.data.raidTitle);
 			if (!nights.has(key)) nights.set(key, []);
 			nights.get(key).push(r);
 		}
@@ -156,7 +162,7 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 			.map(([key, items]) => {
 				const [day, raid] = key.split('|');
 				items.sort((a, b) => (a.data.date < b.data.date ? -1 : 1));
-				return /* HTML */ `<section class="lh-night">
+				return /* HTML */ `<section class="lh-night${raid === sideRaid ? ' is-side' : ''}">
 					<h4>
 						<span>${esc(nightLabel(day))}</span> ${esc(raid)}
 						<small>${items.length} ${items.length === 1 ? 'objeto' : 'objetos'}</small>
@@ -272,6 +278,26 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 				</section>`
 			: '';
 
+	// Where the 10-player loot went: a strip to jump to it, and the way back once inside.
+	const sideNote = () => {
+		const inside = state.raid === sideRaid;
+		const n = !state.raid && visible(sideRaid).length;
+		return inside || n
+			? /* HTML */ `<p class="lh-side">
+					<span
+						><strong>${sideRaid}, raid de 10.</strong> ${
+							inside
+								? 'Este botín no cuenta para el council.'
+								: `${n} ${n === 1 ? 'objeto va' : 'objetos van'} aparte y no ${n === 1 ? 'cuenta' : 'cuentan'} para el council.`
+						}</span
+					>
+					<button type="button" class="secondary" data-side="${inside ? '' : esc(sideRaid)}">
+						${inside ? 'Volver a las de 20 y 40' : 'Ver la raid de 10'}
+					</button>
+				</p>`
+			: '';
+	};
+
 	const render = () => {
 		const list = visible();
 		host.innerHTML = /* HTML */ `<div class="lh">
@@ -303,10 +329,11 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 					aria-label="Buscar jugador u objeto"
 				/>
 				<select data-raid aria-label="Raid">
-					<option value="">Todas las raids</option>
-					${raidsIn.map((r) => `<option ${r === state.raid ? 'selected' : ''}>${esc(r)}</option>`).join('')}
+					<option value="">Todas (raids de 20 y 40)</option>
+					${raidsIn.map((r) => `<option value="${esc(r)}" ${r === state.raid ? 'selected' : ''}>${esc(r)}${r === sideRaid ? ' (raid de 10, aparte)' : ''}</option>`).join('')}
 				</select>
 			</div>
+			${sideNote()}
 			${
 				list.length
 					? state.view === 'night'
@@ -324,6 +351,8 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 		host
 			.querySelectorAll('[data-view]')
 			.forEach((b) => (b.onclick = () => ((state.view = b.dataset.view), render())));
+		const side = host.querySelector('[data-side]');
+		if (side) side.onclick = () => ((state.raid = side.dataset.side), render());
 		const q = host.querySelector('[data-q]');
 		q.oninput = () => {
 			state.q = q.value;
@@ -334,6 +363,21 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 			again.setSelectionRange(pos, pos);
 		};
 		host.querySelector('[data-raid]').onchange = (e) => ((state.raid = e.target.value), render());
+	};
+	host.onchange = async (e) => {
+		const select = e.target.closest('[data-type]');
+		if (!select) return;
+		select.disabled = true;
+		try {
+			await api('/api/loot/' + select.dataset.type + '/type', 'POST', {
+				requestType: select.value,
+			});
+			toast('Tipo cambiado');
+			await onChange();
+		} catch (error) {
+			select.disabled = false;
+			toast(error.message);
+		}
 	};
 	host.onclick = async (e) => {
 		const pass = e.target.closest('[data-pass]');

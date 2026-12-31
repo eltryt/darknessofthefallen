@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { audit, transaction } from './database-core.mjs';
 import { countsAsLoot, handOf, hasBothHands } from '../public/wish-states.js';
+import { raidName } from '../public/raid-catalog.js';
 import { HttpError, text, choice, can } from './domain.mjs';
 import { passesApi } from './loot-passes.mjs';
 import { dmReady, discord, NO_REPLY } from './raid-lineup.mjs';
@@ -251,15 +252,12 @@ const rcResponses = {
 	bis: 'BiS',
 	'major upgrade': 'Mejora mayor',
 	'mejora mayor': 'Mejora mayor',
+	'mayor upgrade': 'Mejora mayor',
 	'minor upgrade': 'Mejora menor',
 	'mejora menor': 'Mejora menor',
 	offspec: 'Offspec',
 	'off spec': 'Offspec',
 	'off-spec': 'Offspec',
-};
-const rcRaids = {
-	'hyjal summit': 'Cima Hyjal',
-	"onyxia's lair": 'Guarida de Onyxia',
 };
 
 // History row for every add, change or removal; runs inside the caller's transaction.
@@ -550,12 +548,11 @@ export function importAwards(
 			}
 			const place = isGargul && catalogBosses.get(itemId);
 			known.add(rcId);
-			const instance = line.instance.replace(/-\d+ Player$/i, '');
 			const recipientName = [character.name, character.surname].filter(Boolean).join(' ');
 			const record = {
 				item,
 				raidId: '',
-				raidTitle: place?.raid || rcRaids[norm(instance)] || instance || 'Raid',
+				raidTitle: place?.raid || raidName(line.instance) || 'Raid',
 				boss: place?.boss || line.boss || '',
 				recipientCharacterId: character.id,
 				recipientUserId: character.user_id,

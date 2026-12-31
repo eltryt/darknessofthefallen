@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { raidName } from '../public/raid-catalog.js';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { openDatabase } from '../src/db.mjs';
@@ -441,6 +442,21 @@ test('loot records the request type, Offspec included, and shows it to members',
 	} finally {
 		await f.close();
 	}
+});
+
+test('a raid has one name however it was written', () => {
+	for (const [written, name] of [
+		['Cima Hyjal-20 jugadores', 'Cima Hyjal'],
+		['Hyjal Summit-20 Player', 'Cima Hyjal'],
+		['OnyxiA', 'Guarida de Onyxia'],
+		["Onyxia's Lair-40 Player", 'Guarida de Onyxia'],
+		['The Barrow Deeps', 'Cavernas del Túmulo'],
+		['Cavernas del Túmulo', 'Cavernas del Túmulo'],
+		['Onyxia y Hyjal', 'Onyxia y Hyjal'],
+		['Otra raid-40 jugadores', 'Otra raid'],
+		['', ''],
+	])
+		assert.equal(raidName(written), name);
 });
 
 test('the RCLootCouncil export becomes loot history and marks the wishlist obtained', async () => {

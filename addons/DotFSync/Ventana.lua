@@ -42,14 +42,16 @@ local VERDE, AMBAR, ROJA = Pastilla(143, 224, 164, 8), Pastilla(255, 208, 138, 8
 -- Con qué se lo llevó. «O» en los recuentos: offspec, o que el RCLootCouncil no dice qué marcó
 local LLEVO = { B = PASTILLA.B .. ns.ESTADOS.B.color .. "BiS|r", M = PASTILLA.M .. ns.ESTADOS.M.color .. "Mejora mayor|r",
 	m = PASTILLA.m .. ns.ESTADOS.m.color .. "Mejora menor|r", O = SUAVE .. "Offspec|r" }
+local TURQUESA = "|cff4fd6c5" -- lo de Barrow Deeps
 local function TextoLlevado(n)
-	if n.total == 0 then return "Todavía no se ha llevado nada" end
+	local aparte = n.diez > 0 and TURQUESA .. " · " .. n.diez .. " de Barrow Deeps, aparte|r" or ""
+	if n.total == 0 then return "Todavía no se ha llevado nada" .. aparte end
 	local p = {}
 	if n.B > 0 then p[#p + 1] = ns.ESTADOS.B.color .. n.B .. " BiS|r" end
 	if n.M > 0 then p[#p + 1] = ns.ESTADOS.M.color .. n.M .. " mayor|r" end
 	if n.m > 0 then p[#p + 1] = ns.ESTADOS.m.color .. n.m .. " menor|r" end
 	if n.O > 0 then p[#p + 1] = n.O .. (n.O == 1 and " otro" or " otros") end
-	return "Se ha llevado " .. n.total .. ": " .. table.concat(p, ", ")
+	return "Se ha llevado " .. n.total .. ": " .. table.concat(p, ", ") .. aparte
 end
 -- Lo que dice Wowhead, siempre en plata: nunca con los colores de lo que marca un jugador
 local PLATA = "|cffdfe1e6"
@@ -113,7 +115,6 @@ end
 local function Entero(r) return r.entero or r.n end
 
 -- Lo que sale de Barrow Deeps se señala en turquesa: una raya a la izquierda y el fondo de la fila
-local TURQUESA = "|cff4fd6c5"
 local function EsBarrow(id)
 	local info = id and ns.Op("marcaBarrow") and ns.DelBotin(id)
 	return info and info.raid.id == "barrow" or false
@@ -391,9 +392,9 @@ local COL_BIS = { { "Objeto", 262 }, { "Wowhead", 68 }, { "Hueco", 88 }, { "Jefe
 local COL_RECIBIDO = { { "Objeto", 236 }, { "Se lo llevó como", 130 }, { "Jefe", 152 }, { "Fecha", 66 } }
 
 -- La pestaña «Reparto»: { título, x, ancho, campo por el que ordena }; las cuatro del medio son los tramos de la barra
-local COL_REPARTO = { { "Jugador", 78, 190, "n" }, { "Total", 744, 60, "total" }, { "Este mes", 814, 74, "mes" }, { "Asistencia", 906, 110, "asist" } }
+local COL_REPARTO = { { "Jugador", 78, 190, "n" }, { "Total", 680, 60, "total" }, { "Este mes", 744, 74, "mes" }, { "Barrow", 822, 74, "diez" }, { "Asistencia", 906, 110, "asist" } }
 local TRAMOS = { { "BiS", "B" }, { "Mejora mayor", "M" }, { "Mejora menor", "m" }, { "Otros", "O" } }
-local X_BARRA, ANCHO_TRAMO, LARGO_BARRA = 284, 34, 440
+local X_BARRA, ANCHO_TRAMO, LARGO_BARRA = 284, 34, 380
 local function FilaReparto(cont)
 	local f = CreateFrame("Button", nil, cont)
 	f.fondo = E.Redondo(f, "panel", 5)
@@ -417,9 +418,11 @@ local function FilaReparto(cont)
 	f.nada = Texto(f, 11, "suave")
 	f.nada:SetPoint("LEFT", X_BARRA, 0)
 	f.c[6] = Texto(f, 13, "blanco", true, 60, "CENTER")
-	f.c[6]:SetPoint("LEFT", 744, 0)
+	f.c[6]:SetPoint("LEFT", 680, 0)
 	f.c[7] = Texto(f, 12, "texto", false, 74, "CENTER")
-	f.c[7]:SetPoint("LEFT", 814, 0)
+	f.c[7]:SetPoint("LEFT", 744, 0)
+	f.diez = Texto(f, 12, "barrow", false, 74, "CENTER")
+	f.diez:SetPoint("LEFT", 822, 0)
 	f.asist = E.Asistencia(f, 70)
 	f.asist.fondo:SetPoint("LEFT", 910, 0)
 	f.c[8] = f.asist.texto
@@ -463,8 +466,8 @@ local function CabecerasReparto(padre)
 		return b
 	end
 	for i, c in ipairs(COL_REPARTO) do
-		local centro = i == 2 or i == 3
-		local b = Nueva(c[1], c[4], "suave", centro and "CENTER" or nil)
+		local centro = i > 1 and i < 5
+		local b = Nueva(c[1], c[4], c[4] == "diez" and "barrow" or "suave", centro and "CENTER" or nil)
 		b:SetWidth(c[3])
 		b:SetPoint("TOPLEFT", 16 + c[2] - (centro and 0 or 4), -112)
 	end
@@ -1646,7 +1649,7 @@ local function PintarRecibido(lista)
 		local fila = v.derRecibido:Fila(i)
 		IconoObjeto(fila.icono, o.id)
 		fila.c[1]:SetText(o.id and ns.Nombre(o.id) or o.nombre)
-		fila:Barrow(EsBarrow(o.id))
+		fila:Barrow(ns.Op("marcaBarrow") and o.diez or false)
 		local pase = mio and ns.PaseDe(o)
 		fila.c[2]:SetText(pase and "|cffffd08a" .. (pase.otro == "?" and "Lo pasaste" or "Pasado a " .. (pase.otro:match("^%S+") or pase.otro)) .. "|r"
 			or LLEVO[o.e] or SUAVE .. "No consta|r")
@@ -1728,6 +1731,7 @@ local function PintarReparto()
 		fila:Barra(j, unidad)
 		fila.c[6]:SetText(tostring(j.total))
 		fila.c[7]:SetText(tostring(j.mes))
+		fila.diez:SetText(j.diez > 0 and tostring(j.diez) or SUAVE .. "—|r")
 		fila.asist:Poner(j.asist)
 		fila:SetScript("OnEnter", function(self)
 			local l = ns.Recibidos(self.clave)
@@ -1736,7 +1740,7 @@ local function PintarReparto()
 			GameTooltip:AddLine(j.n)
 			for k = 1, math.min(#l, 12) do
 				local o = l[k]
-				GameTooltip:AddLine((LLEVO[o.e] or SUAVE .. "No consta|r") .. "  " .. (o.id and ns.Nombre(o.id) or o.nombre), 1, 1, 1)
+				GameTooltip:AddLine((LLEVO[o.e] or SUAVE .. "No consta|r") .. "  " .. (o.id and ns.Nombre(o.id) or o.nombre) .. (o.diez and TURQUESA .. "  Barrow Deeps, no cuenta|r" or ""), 1, 1, 1)
 			end
 			if #l > 12 then GameTooltip:AddLine("Y " .. #l - 12 .. " más", 0.66, 0.69, 0.74) end
 			GameTooltip:Show()
@@ -1857,7 +1861,7 @@ local function PintarJugador(d)
 		or vista == "wishlist" and #deseos == 0 and "No tiene nada en la wishlist." or "")
 	v.pie:SetText(vista == "wowhead" and "Guía de Wowhead del " .. ns.BIS_FECHA .. ", no lo que marca el jugador (2.ª opción: «Great»; 3.ª: «Good»). Clic en un objeto: verlo en su jefe."
 		or vista == "recibido" and (elegidoJugador == ns.MiClave() and ns.Op("pases") and "Según el historial de la web. ¿Se lo diste luego a otro? Pulsa «Lo pasé»: un oficial lo confirma."
-			or "Todo lo que se ha llevado, según el historial de botín de la web. Mayús + clic: enlazarlo en el chat.")
+			or "Según el historial de botín de la web. " .. (llevado.diez > 0 and TURQUESA .. "Lo de Barrow Deeps no cuenta para el council.|r " or "") .. "Mayús + clic: enlazarlo en el chat.")
 		or (ns.Op("marcaBarrow") and TURQUESA .. "En turquesa, lo de Barrow Deeps.|r " or "") .. "Clic en un objeto: " .. (d and d.mia and "cambiarlo" or "quién más lo pide") .. ". Mayús + clic: enlazarlo en el chat.")
 end
 

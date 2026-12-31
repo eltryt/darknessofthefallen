@@ -277,6 +277,13 @@ test('loot decisions validate participants, keep council snapshots and hide inte
 		assert.equal(member.data.recipientUserId, undefined);
 		assert.equal(member.data.council[0].id, undefined);
 		assert.ok(!JSON.stringify((await f.request('/api/public')).body).includes('NOTA_SECRETA'));
+		const retype = (role, requestType) =>
+			f.request('/api/loot/' + created.body.id + '/type', role, 'POST', { requestType });
+		assert.equal((await retype('member', 'BiS')).status, 403);
+		assert.equal((await retype('officer', 'Lo que sea')).status, 400);
+		assert.equal((await retype('officer', 'Mejora mayor')).status, 200);
+		assert.equal((await f.request('/api/loot', 'member')).body[0].data.requestType, 'Mejora mayor');
+		assert.ok(f.db.prepare("SELECT id FROM audit WHERE action='loot.retyped'").get());
 		assert.equal(
 			(
 				await f.request('/api/loot/' + created.body.id + '/void', 'officer', 'POST', {

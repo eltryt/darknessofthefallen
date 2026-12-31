@@ -157,6 +157,27 @@ test('addon export: each hand travels with its own note, and a long note arrives
 	assert.match(one, /;x{199}…;Velmora\n/);
 });
 
+test('addon export: the 10-player raid is told apart and does not count for the council', () => {
+	const got = (item, raidTitle) => ({
+		data: {
+			recipientCharacterId: 'c2',
+			recipientUserId: 'u2',
+			item,
+			raidTitle,
+			date: '2026-12-16T22:00:00.000Z',
+		},
+	});
+	const { text } = buildAddonExport({
+		catalog,
+		roster,
+		now: new Date('2026-12-18T20:00:00Z'),
+		loot: [got('Anillo', 'The Barrow Deeps'), got('Capa', 'Cima Hyjal-20 jugadores')],
+	});
+	assert.match(text, /\nL;Nyssa Lunargenta;0;;1797458400;Anillo;;10(\n|$)/);
+	assert.match(text, /\nL;Nyssa Lunargenta;0;;1797458400;Capa;(\n|$)/);
+	assert.match(text, /\nR;Nyssa;MAGE;;1;Nyssa Lunargenta\n/);
+});
+
 test('addon export: what each character received, newest first, without voids or passes', () => {
 	const got = (item, date, extra = {}) => ({
 		data: { recipientCharacterId: 'c2', recipientUserId: 'u2', item, date, ...extra },

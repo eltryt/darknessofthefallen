@@ -13,6 +13,23 @@ export function loadRaidCatalog() {
 		});
 	return request;
 }
+// One name per raid, the catalogue's: the loot arrives with the game's name in the language of
+// whoever handed it out, with the group size behind it, or with an officer's own title.
+const raidNames = [
+	[/onyxia/i, 'Guarida de Onyxia'],
+	[/hyjal/i, 'Cima Hyjal'],
+	[/barrow|t[uú]mulo/i, 'Cavernas del Túmulo'],
+];
+export function raidName(title) {
+	const written = String(title || '').trim();
+	const found = raidNames.filter(([pattern]) => pattern.test(written));
+	return found.length === 1
+		? found[0][1]
+		: written.replace(/\s*-\s*\d+\s+(players?|jugadores|jugador)$/i, '');
+}
+// The 10-player raid is a side raid: its loot is shown apart and doesn't count for the council.
+export const sideRaid = 'Cavernas del Túmulo';
+export const isSideRaid = (data) => raidName(data?.raidTitle) === sideRaid;
 export const itemIconUrl = (icon) =>
 	`https://wow.zamimg.com/images/wow/icons/large/${encodeURIComponent(icon || 'inv_misc_questionmark')}.jpg`;
 // A boss's round portrait, or the first letter of its name when there is no art.

@@ -4,7 +4,7 @@ import {
 	wishLabel,
 	wishClass,
 	isWanted,
-	countsAsLoot,
+	countsForCouncil,
 	mainWish,
 	handsText,
 } from './wish-states.js';
@@ -55,7 +55,7 @@ export async function mountLootDistribution(
 	);
 	const lootThisMonth = new Map();
 	for (const r of lootRows)
-		if (countsAsLoot(r.data) && String(r.data.date || '').startsWith(month))
+		if (countsForCouncil(r.data) && String(r.data.date || '').startsWith(month))
 			lootThisMonth.set(
 				r.data.recipientUserId,
 				(lootThisMonth.get(r.data.recipientUserId) || 0) + 1,
