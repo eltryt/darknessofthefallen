@@ -5,7 +5,7 @@ local E = ns.E
 
 local DEFECTO = {
 	abrirJefe = true, raid_barrow = true, raid_hyjal = true, raid_onyxia = true,
-	abrirBotin = true,
+	abrirBotin = true, abrirVotacion = true,
 	wowhead = true, wowheadOtros = true,
 	altClic = true, tooltip = true, soloBanda = false,
 	compartir = true, compartirTodo = false, recibir = true, llevar = true, entera = true,
@@ -76,7 +76,8 @@ local COLUMNAS = {
 			{ "raid_barrow", "En Barrow Deeps", nil, "abrirJefe" },
 			{ "raid_hyjal", "En Hyjal Summit", nil, "abrirJefe" },
 			{ "raid_onyxia", "En Onyxia", nil, "abrirJefe" },
-			{ "abrirBotin", "Al despojar", "Solo si cae algo que alguien pide" } },
+			{ "abrirBotin", "Al despojar", "Solo si cae algo que alguien pide" },
+			{ "abrirVotacion", "Al votar con el RCLootCouncil", "Con todo lo que ha caído en la raid" } },
 		{ titulo = "Actualizaciones",
 			{ "avisoNuevo", "Avisar si hay una versión nueva", "Del addon y del programa, al entrar" } },
 		{ titulo = "Tamaño de la ventana", { escalas = true } },

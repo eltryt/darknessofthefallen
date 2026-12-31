@@ -13,6 +13,7 @@
 --   SUSURRO    R;<tx>;<i>;<n>;…    la respuesta del receptor, en trozos
 --   SUSURRO    F;<t>               «soy oficial y mi wishlist entera es de t (0: no tengo)»
 --   SUSURRO    W;<tx>;<i>;<n>;…    la wishlist entera, comprimida: solo a quien tiene rango de oficial
+--   BANDA      B;<cadáver>;<id>,…  «al despojar esto he visto estos objetos»: lo que ha caído en la raid
 -- Quién manda cada mensaje lo dice el juego, no el mensaje: nadie puede hacerse pasar por otro.
 -- El emisor solo se fía de un receptor con rango de oficial en la hermandad, y solo acepta la
 -- respuesta de uno al que le ha mandado sus datos.
@@ -198,7 +199,7 @@ local function Empaquetar(copia)
 		l[#l + 1] = Fila("M", m.id, m.e, m.p, m.jefe, m.t, m.nota and "n" .. m.nota, m.mano) -- la «n»: también una nota borrada cuenta
 	end
 	if not copia and ns.Op("pases") then
-		for _, x in ipairs(c.pases or {}) do l[#l + 1] = Fila("X", x.id, x.t, x.dio and 1 or 0, x.otro, x.nombre) end
+		for _, x in ipairs(c.pases or {}) do l[#l + 1] = Fila("X", x.id, x.t, x.dio and 1 or 0, x.otro, x.nombre, x.botin) end
 	end
 	local cuerpo = table.concat(l, "~")
 	local suma = 5381
@@ -354,7 +355,7 @@ local function Desempaquetar(texto, quien)
 			local id, t = tonumber(f[2]), tonumber(f[3])
 			c.pases = c.pases or {}
 			if id and t and (f[5] or "") ~= "" and #c.pases < MAX_PASES then
-				table.insert(c.pases, { id = id, t = math.min(t, ahora), dio = f[4] == "1", otro = f[5], nombre = f[6] })
+				table.insert(c.pases, { id = id, t = math.min(t, ahora), dio = f[4] == "1", otro = f[5], nombre = f[6], botin = tonumber(f[7]) })
 			end
 		elseif tipo == "M" then
 			local id, t = tonumber(f[2]), tonumber(f[6])
@@ -600,6 +601,8 @@ local function AlOir(texto, canal, quien)
 		else
 			ns.OirCopias(k, quien, texto)
 		end
+	elseif canal == "RAID" then
+		ns.OirCaido(texto)
 	elseif canal == "WHISPER" then
 		local tiene = texto:match("^F;(%d+)$")
 		if tiene then return DarEntera(k, quien, tonumber(tiene)) end
@@ -755,6 +758,53 @@ function ns.LimpiarPases()
 	end
 end
 
+-- Lo que se dio antes, o sin que el addon lo viera, lo dice quien lo ganó en «Recibido». Lleva la hora en
+-- que se lo asignaron (botin), para que la web sepa de qué entrega habla.
+-- o: una fila de ns.Recibidos.
+local function EsDe(x, o) return x.botin == o.t and (o.id and x.id == o.id or not o.id and x.nombre == o.nombre) end
+function ns.PaseDe(o)
+	local c = ns.Op("pases") and ns.Registro()
+	for _, x in ipairs(c and c.pases or {}) do if EsDe(x, o) then return x end end
+end
+-- quien: el nombre entero; «?», no se acuerda; nil, al final no lo pasó
+function ns.DecirPase(o, quien)
+	local c = ns.Op("pases") and ns.Registro()
+	if not c or not o.t or o.t <= 0 then return false end
+	c.pases = c.pases or {}
+	for i = #c.pases, 1, -1 do if EsDe(c.pases[i], o) then table.remove(c.pases, i) end end
+	if quien then
+		table.insert(c.pases, { id = o.id or 0, nombre = o.nombre, otro = quien, dio = true, t = GetServerTime(), botin = o.t })
+		while #c.pases > MAX_PASES do table.remove(c.pases, 1) end
+	end
+	ns.AlMarcar()
+	return true
+end
+
+-- A quién se lo pudo pasar: la hermandad, la banda y los de la wishlist. { n, clase }, por nombre
+function ns.Gente()
+	local l, vistos, yo = {}, {}, Clave((ns.Identidad()) or "")
+	local function Poner(nombre, clase)
+		if not Visible(nombre) then return end
+		nombre = nombre:gsub("%-.*$", "")
+		local k = Clave(nombre)
+		if k == "" or k == yo or vistos[k] then return end
+		vistos[k] = true
+		l[#l + 1] = { n = nombre, clase = clase }
+	end
+	local d = ns.Datos()
+	for _, r in pairs(d and d.raiders or {}) do Poner(r.entero or r.n, r.clase) end
+	for i = 1, GetNumGuildMembers() or 0 do
+		local nombre, _, _, _, _, _, _, _, _, _, clase = GetGuildRosterInfo(i)
+		Poner(nombre, clase)
+	end
+	for i = 1, IsInRaid() and GetNumGroupMembers() or 0 do
+		local nombre, _, _, _, _, clase = GetRaidRosterInfo(i)
+		Poner(nombre, clase)
+	end
+	table.sort(l, function(a, b) return a.n < b.n end)
+	return l
+end
+
 local comercio = CreateFrame("Frame")
 comercio:SetScript("OnEvent", function(_, evento, a, b)
 	-- El juego puede ocultar nombres a los addons: un fallo aquí no molesta
@@ -776,6 +826,170 @@ end)
 for _, evento in ipairs({ "TRADE_SHOW", "TRADE_ACCEPT_UPDATE", "UI_INFO_MESSAGE" }) do
 	pcall(comercio.RegisterEvent, comercio, evento)
 end
+
+-- ---------------------------------------------------------------------------------------
+-- Todo lo que ha caído en la raid, para la votación del final. Se junta de cuatro sitios: lo que ves al
+-- despojar, lo que ven al despojar los demás de la banda que llevan el addon, los avisos de botín del chat
+-- y lo que se pone a votar en el RCLootCouncil. Vale para la noche: a las 8 horas sin nada nuevo, se vacía.
+-- ---------------------------------------------------------------------------------------
+local NOCHE = 8 * 3600
+local MAX_CAIDO = 200
+local function EnRaid() return IsInRaid() and select(2, GetInstanceInfo()) == "raid" end
+local function Noche(crear)
+	local c = DotFSyncDB and DotFSyncDB.caido
+	if c and GetServerTime() - c.t > NOCHE then
+		DotFSyncDB.caido, c = nil, nil
+	end
+	if not c and crear and DotFSyncDB then
+		c = { t = GetServerTime(), inicio = GetServerTime(), objetos = {} }
+		DotFSyncDB.caido = c
+	end
+	return c
+end
+-- de: de dónde se sabe (el cadáver, «chat» o «votos»); cuantos: los que se han visto ahí.
+-- El mismo objeto visto por dos sitios es el mismo: cuenta el sitio que más vio. Entre cadáveres, se suman.
+local function Apuntar(id, de, cuantos)
+	local c = EsBotin(id) and Noche(true)
+	if not c then return false end
+	local o = c.objetos[id]
+	if not o then
+		local n = 0
+		for _ in pairs(c.objetos) do n = n + 1 end
+		if n >= MAX_CAIDO then return false end
+		o = { t = GetServerTime(), de = {} }
+		c.objetos[id] = o
+	end
+	if (o.de[de] or 0) >= cuantos then return false end
+	o.de[de] = cuantos
+	if not o.jefe and ultimoJefe and ultimoJefe.zona == (GetInstanceInfo()) then o.jefe = ultimoJefe.nombre end
+	c.t = GetServerTime()
+	return true
+end
+
+-- { id, n (cuántos), jefe (nombre), para = { a quién se le ha dado con Gargul } }, lo último primero
+function ns.Caido()
+	local c, l = Noche(), {}
+	if not c then return l end
+	for id, o in pairs(c.objetos) do
+		local suma = 0
+		for de, n in pairs(o.de) do if de ~= "chat" and de ~= "votos" then suma = suma + n end end
+		local info = ns.DelBotin(id)
+		l[#l + 1] = { id = id, t = o.t, n = math.max(suma, o.de.chat or 0, o.de.votos or 0), jefe = info and info.jefe.nombre or o.jefe or "", para = {} }
+	end
+	for _, e in ipairs(DotFSyncDB.entregas or {}) do
+		if e.t >= c.inicio then
+			for _, x in ipairs(l) do if x.id == e.idObjeto then x.para[#x.para + 1] = e.jugador end end
+		end
+	end
+	table.sort(l, function(a, b)
+		if a.t ~= b.t then return a.t > b.t end
+		return a.id < b.id
+	end)
+	return l
+end
+
+-- Lo mismo dicho una sola vez por cadáver: { [id] = cuántos }
+local function DeUnCadaver(cadaver, cuenta)
+	local nuevo = false
+	for id, n in pairs(cuenta) do nuevo = Apuntar(id, cadaver, n) or nuevo end
+	if nuevo then ns.CaidoNuevo() end
+	return nuevo
+end
+local function AlDespojar()
+	if not EnRaid() then return end
+	local cadaveres = {}
+	for i = 1, GetNumLootItems() do
+		local enlace = GetLootSlotLink(i)
+		local id = Visible(enlace) and tonumber(enlace:match("item:(%d+)"))
+		if id and EsBotin(id) then
+			-- De un cadáver o un cofre, lo que lo distingue de otro igual; sin ella, el jefe
+			local guid = GetLootSourceInfo and GetLootSourceInfo(i)
+			local cual = Visible(guid) and guid:match("(%d+%-%x+)$") or "x"
+			cadaveres[cual] = cadaveres[cual] or {}
+			cadaveres[cual][id] = (cadaveres[cual][id] or 0) + 1
+		end
+	end
+	for cual, cuenta in pairs(cadaveres) do
+		-- Solo lo cuenta a la banda quien ve algo que no sabía: si ya lo ha dicho otro, no se repite
+		if DeUnCadaver(cual, cuenta) and cual ~= "x" and ns.Op("compartir") then
+			local ids = {}
+			for id, n in pairs(cuenta) do for _ = 1, n do ids[#ids + 1] = id end end
+			for i = 1, #ids, 20 do Encolar("B;" .. cual .. ";" .. table.concat(ids, ",", i, math.min(#ids, i + 19)), "RAID") end
+		end
+	end
+end
+function ns.OirCaido(texto)
+	local cual, lista = texto:match("^B;(%d+%-%x+);([%d,]+)$")
+	if not cual or not EnRaid() then return end
+	local cuenta = {}
+	for id in lista:gmatch("%d+") do
+		id = tonumber(id)
+		cuenta[id] = (cuenta[id] or 0) + 1
+	end
+	DeUnCadaver(cual, cuenta)
+end
+
+-- «Fulano recibe el botín: …», en el idioma del juego. Las tiradas y lo que se compra no valen.
+local avisos
+local function Avisos()
+	if avisos then return avisos end
+	avisos = {}
+	for _, frase in ipairs({ LOOT_ITEM_MULTIPLE or false, LOOT_ITEM_SELF_MULTIPLE or false, LOOT_ITEM or false, LOOT_ITEM_SELF or false }) do
+		if frase then
+			frase = frase:gsub("%%%d%$", "%%"):gsub("[%(%)%.%+%-%*%?%[%]%^%$%%]", "%%%0")
+			avisos[#avisos + 1] = "^" .. frase:gsub("%%%%s", ".+"):gsub("%%%%d", "%%d+") .. "$"
+		end
+	end
+	return avisos
+end
+local function AlSaquear(texto)
+	if not EnRaid() or not Visible(texto) then return end
+	local id = tonumber(texto:match("item:(%d+)"))
+	if not id or not EsBotin(id) then return end
+	for _, a in ipairs(Avisos()) do
+		if texto:match(a) then
+			local c = Noche()
+			local o = c and c.objetos[id]
+			if Apuntar(id, "chat", (o and o.de.chat or 0) + 1) then ns.CaidoNuevo() end
+			return
+		end
+	end
+end
+
+-- La votación del RCLootCouncil. votado: lo de cada tanda, para no sumar dos veces la misma
+local function AlVotar()
+	local RC = RCLootCouncil
+	local tabla = RC and RC.GetLootTable and RC:GetLootTable()
+	if type(tabla) ~= "table" then return end
+	local cuenta, nuevo = {}, false
+	for _, x in pairs(tabla) do
+		local enlace = type(x) == "table" and (x.link or x.string)
+		local id = type(enlace) == "string" and tonumber(enlace:match("item:(%d+)"))
+		if id then cuenta[id] = (cuenta[id] or 0) + 1 end
+	end
+	if not next(cuenta) or not IsInRaid() then return end
+	for id, n in pairs(cuenta) do nuevo = Apuntar(id, "votos", n) or nuevo end
+	if nuevo then ns.CaidoNuevo() end
+	if ns.Op("abrirVotacion") and (RC.isCouncil or RC.isMasterLooter) then ns.AbrirCaido(true) end
+end
+
+local c = CreateFrame("Frame")
+c:SetScript("OnEvent", function(_, evento, texto)
+	-- El juego puede ocultar estos textos a los addons: un fallo aquí no molesta
+	pcall(function()
+		if evento == "LOOT_OPENED" then
+			AlDespojar()
+		elseif evento == "CHAT_MSG_LOOT" then
+			AlSaquear(texto)
+		elseif evento == "PLAYER_LOGIN" and RCLootCouncil then
+			for _, f in ipairs({ "OnLootTableReceived", "OnLootTableAdditionsReceived" }) do
+				-- Un momento después: el RCLootCouncil acaba de preparar su lista
+				if RCLootCouncil[f] then hooksecurefunc(RCLootCouncil, f, function() C_Timer.After(0.5, function() pcall(AlVotar) end) end) end
+			end
+		end
+	end)
+end)
+for _, evento in ipairs({ "LOOT_OPENED", "CHAT_MSG_LOOT", "PLAYER_LOGIN" }) do pcall(c.RegisterEvent, c, evento) end
 
 -- Para la pestaña «Sincronización»: líneas de texto.
 function ns.TextoCompartir(hace)

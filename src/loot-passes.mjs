@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { audit, transaction } from './database-core.mjs';
 import { HttpError, choice } from './domain.mjs';
 import { countsAsLoot } from '../public/wish-states.js';
+import { itemKey } from '../public/wowhead.js';
 import { markWishObtained, unmarkWishObtained } from './loot-rules.mjs';
 
 // Loot that changes hands after being handed out. Gargul and RCLootCouncil only say who won an
@@ -9,6 +10,10 @@ import { markWishObtained, unmarkWishObtained } from './loot-rules.mjs';
 // trade and the program uploads it inside that character («pases»). Here it is compared with the
 // loot history: only a trade made by whoever has the item in the history shows, and nothing
 // changes until a loot officer confirms it.
+//
+// For what was handed over before (or out of the addon's sight) the winner says it by hand in
+// «Recibido»: those carry `botin`, the time of the award they talk about, and may not know to
+// whom it went («?»).
 const PATH = '/api/loot/pases';
 const MAX_PER_CHARACTER = 60;
 const HOUR = 3600;
@@ -33,7 +38,9 @@ const clean = (value, max) =>
 const fullName = (c) => [c.name, c.surname].filter(Boolean).join(' ');
 const seconds = (iso) => Math.floor(Date.parse(iso) / 1000);
 
-// Trades told by each character of an upload: { name: who tells it, from, to, itemId, item, at }.
+// Trades told by each character of an upload: { name: who tells it, from, to, itemId, item, at,
+// told, byHand }. at: when it was traded or, told by hand, when it was awarded.
+const UNKNOWN = '?';
 export function cleanPasses(payload) {
 	const list = payload?.personajes;
 	if (!list || typeof list !== 'object') return [];
@@ -44,16 +51,22 @@ export function cleanPasses(payload) {
 		for (const p of raw.pases.slice(-MAX_PER_CHARACTER)) {
 			const other = clean(p?.otro, 60).replace(/-[^-\s]+$/, '');
 			const itemId = Number(p?.id),
-				at = Number(p?.t);
-			if (!other || !Number.isInteger(itemId) || itemId < 1 || itemId > 99999999) continue;
-			if (!Number.isInteger(at) || at < 1500000000) continue;
+				told = Number(p?.t),
+				item = clean(p?.nombre, 120),
+				byHand = p?.dio === true && Number.isInteger(p.botin) && p.botin >= 1500000000;
+			if (!other || !Number.isInteger(itemId) || itemId < 0 || itemId > 99999999) continue;
+			// Old awards have no item id: there the name says which one it is.
+			if (!itemId && !(byHand && item)) continue;
+			if (!Number.isInteger(told) || told < 1500000000) continue;
 			out.push({
 				name,
 				from: p.dio === true ? name : other,
 				to: p.dio === true ? other : name,
 				itemId,
-				item: clean(p.nombre, 120),
-				at,
+				item,
+				at: byHand ? p.botin : told,
+				told,
+				byHand,
 			});
 		}
 	}
@@ -71,39 +84,64 @@ export function savePasses(db, passes, catalog = { raids: [] }, now = new Date()
 		.all();
 	const find = (name) => characters.find((c) => norm(fullName(c)) === norm(name));
 	const known = db.prepare(
-		'SELECT 1 FROM loot_passes WHERE item_id=? AND from_id=? AND to_id=? AND ABS(traded_at-?)<=?',
+		`SELECT 1 FROM loot_passes WHERE item_id=? AND (item_id>0 OR item=?) AND from_id=? AND to_id=?
+		 AND ABS(traded_at-?)<=?`,
+	);
+	// Said again with another name: only the last one counts.
+	const replaced = db.prepare(
+		`DELETE FROM loot_passes WHERE status='pending' AND item_id=? AND item=? AND from_id=?
+		 AND to_id<>? AND traded_at=?`,
 	);
 	let saved = 0;
 	transaction(db, () => {
 		for (const p of passes) {
-			if (p.at > today + HOUR || p.at < today - KEEP) continue;
+			if (p.told > today + HOUR || p.told < today - KEEP || p.at > today + HOUR) continue;
 			const from = find(p.from),
 				to = find(p.to),
 				item = names.get(p.itemId) || p.item;
-			if (!from || !to || from.id === to.id || !item) continue;
-			if (known.get(p.itemId, from.id, to.id, p.at, SAME_TRADE)) continue;
+			if (!from || (!to && !p.byHand) || from.id === to?.id || !item) continue;
+			// Told by hand, the new owner may be unknown or not be on the web: it is kept empty.
+			const toId = to?.id ?? '';
+			if (known.get(p.itemId, item, from.id, toId, p.at, SAME_TRADE)) continue;
+			if (p.byHand) replaced.run(p.itemId, item, from.id, toId, p.at);
 			db.prepare(
 				'INSERT INTO loot_passes(id,item_id,item,from_id,to_id,traded_at,told_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
-			).run(randomUUID(), p.itemId, item, from.id, to.id, p.at, p.name, now.toISOString());
+			).run(randomUUID(), p.itemId, item, from.id, toId, p.at, p.name, now.toISOString());
 			saved++;
 		}
 	});
 	return saved;
 }
 
+const sameItem = (pass, d) =>
+	(pass.item_id > 0 && Number(d.itemId) === pass.item_id) || itemKey(d.item) === itemKey(pass.item);
+
 // The award a trade refers to: the giver has that item in the history, from shortly before.
 function awardOf(pass, loot) {
+	const away = ({ data: d }) => Math.abs(seconds(d.date) - pass.traded_at);
 	return loot
 		.filter(
 			({ data: d }) =>
 				d.recipientCharacterId === pass.from_id &&
 				countsAsLoot(d) &&
-				(Number(d.itemId) === pass.item_id || norm(d.item) === norm(pass.item)) &&
+				sameItem(pass, d) &&
 				seconds(d.date) <= pass.traded_at + BEFORE_LOOT &&
 				seconds(d.date) >= pass.traded_at - AFTER_LOOT,
 		)
-		.sort((a, b) => seconds(b.data.date) - seconds(a.data.date))[0];
+		.sort((a, b) => away(a) - away(b))[0];
 }
+
+// The new owner already has it in the history from that same night: the item was awarded again
+// in the game and both awards were uploaded, so only the giver's is left over.
+const alreadyTheirs = (pass, award, loot) =>
+	loot.some(
+		({ id, data: d }) =>
+			id !== award.id &&
+			d.recipientCharacterId === pass.to_id &&
+			countsAsLoot(d) &&
+			sameItem(pass, d) &&
+			Math.abs(seconds(d.date) - seconds(award.data.date)) <= AFTER_LOOT,
+	);
 
 const activeCharacter = (db, id) =>
 	db
@@ -120,13 +158,17 @@ function pending(db) {
 		.all()
 		.map((row) => ({ id: row.id, data: JSON.parse(row.data) }));
 	return rows
-		.map((pass) => ({
-			pass,
-			award: awardOf(pass, loot),
-			from: activeCharacter(db, pass.from_id),
-			to: activeCharacter(db, pass.to_id),
-		}))
-		.filter((p) => p.award && p.from && p.to);
+		.map((pass) => {
+			const award = awardOf(pass, loot);
+			return {
+				pass,
+				award,
+				from: activeCharacter(db, pass.from_id),
+				to: pass.to_id ? activeCharacter(db, pass.to_id) : null,
+				already: !!(award && pass.to_id) && alreadyTheirs(pass, award, loot),
+			};
+		})
+		.filter((p) => p.award && p.from && (p.to || !p.pass.to_id));
 }
 
 export async function passesApi({ db, user, path, method, body, send, requirePermission }) {
@@ -135,12 +177,13 @@ export async function passesApi({ db, user, path, method, body, send, requirePer
 		requirePermission('loot.manage');
 		send(
 			200,
-			pending(db).map(({ pass, award, from, to }) => ({
+			pending(db).map(({ pass, award, from, to, already }) => ({
 				id: pass.id,
 				item: award.data.item,
 				boss: award.data.boss,
 				from: fullName(from),
-				to: fullName(to),
+				to: to ? fullName(to) : '',
+				already,
 				tradedAt: new Date(pass.traded_at * 1000).toISOString(),
 				toldBy: pass.told_by,
 			})),
@@ -153,7 +196,7 @@ export async function passesApi({ db, user, path, method, body, send, requirePer
 	const action = choice((await body()).action, ['confirmar', 'descartar'], 'acción');
 	const found = pending(db).find((p) => p.pass.id === id);
 	if (!found) throw new HttpError(409, 'Ese pase ya no está pendiente.');
-	const { award, from, to } = found,
+	const { award, from, to, already } = found,
 		at = new Date().toISOString();
 	const decide = (status) =>
 		db
@@ -168,8 +211,26 @@ export async function passesApi({ db, user, path, method, body, send, requirePer
 		return true;
 	}
 	const old = award.data,
-		recipientName = fullName(to);
-	const voided = { ...old, status: 'Anulado', voidReason: `Se lo pasó a ${recipientName}.` };
+		recipientName = to ? fullName(to) : '';
+	const voided = {
+		...old,
+		status: 'Anulado',
+		voidReason: `Se lo pasó a ${recipientName || 'otra persona'}.`,
+	};
+	const voidOld = () => {
+		decide('confirmed');
+		db.prepare('UPDATE loot SET data=? WHERE id=?').run(JSON.stringify(voided), award.id);
+		audit(db, user.id, 'loot.voided', award.id, { before: old, after: voided });
+	};
+	if (!to || already) {
+		transaction(db, () => {
+			voidOld();
+			unmarkWishObtained(db, user.id, from.id, old.item);
+			if (to) markWishObtained(db, user.id, to.id, old.item);
+		});
+		send(200, { ok: true });
+		return true;
+	}
 	// The same award, now theirs. Its import id stays on the voided one, so the next upload of
 	// the same history doesn't bring it back.
 	const record = {
@@ -192,9 +253,7 @@ export async function passesApi({ db, user, path, method, body, send, requirePer
 	};
 	const lootId = randomUUID();
 	transaction(db, () => {
-		decide('confirmed');
-		db.prepare('UPDATE loot SET data=? WHERE id=?').run(JSON.stringify(voided), award.id);
-		audit(db, user.id, 'loot.voided', award.id, { before: old, after: voided });
+		voidOld();
 		db.prepare('INSERT INTO loot(id,data,created_at) VALUES(?,?,?)').run(
 			lootId,
 			JSON.stringify(record),

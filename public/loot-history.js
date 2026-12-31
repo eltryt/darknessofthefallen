@@ -227,8 +227,8 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 			? /* HTML */ `<section class="lh-passes" aria-labelledby="lh-passes-title">
 					<h4 id="lh-passes-title">Cambios de manos por confirmar</h4>
 					<p>
-						El addon DotFSync ha visto estos intercambios. Al confirmar, el objeto pasa al historial
-						de quien lo tiene ahora y se corrigen las dos wishlists.
+						Los ha visto el addon DotFSync o los ha apuntado quien ganó el objeto. Al confirmar, el
+						objeto pasa al historial de quien lo tiene ahora y se corrigen las wishlists.
 					</p>
 					<ul>
 						${passes
@@ -242,7 +242,16 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 												>${esc(when(p.tradedAt))} · lo apuntó el addon de ${esc(p.toldBy)}</small
 											>
 										</span>
-										<span class="lh-hands">${who(p.from)} se lo pasó a ${who(p.to)}</span>
+										<span class="lh-hands"
+											>${who(p.from)} se lo pasó a
+											${p.to ? who(p.to) : 'otra persona'}${
+												p.already
+													? `. A ${who(p.to)} ya le consta esa noche: solo se quita a ${who(p.from)}`
+													: p.to
+														? ''
+														: ': no sabe a quién o no está en la web. Solo se le quita'
+											}</span
+										>
 										<span class="lh-pass-buttons">
 											<button type="button" data-pass="${esc(p.id)}" data-action="confirmar">
 												Confirmar
@@ -336,7 +345,9 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 				await api('/api/loot/pases/' + p.id, 'POST', { action: pass.dataset.action });
 				toast(
 					pass.dataset.action === 'confirmar'
-						? `${p.item}: ahora consta como de ${p.to}`
+						? p.to
+							? `${p.item}: ahora consta como de ${p.to}`
+							: `${p.item}: ya no consta como de ${p.from}`
 						: 'Descartado: el historial no cambia',
 				);
 				await onChange();

@@ -968,6 +968,124 @@ test('loot traded to somebody else waits for an officer, who moves it and fixes 
 	}
 });
 
+test('loot passed on earlier is told by hand, even without knowing to whom', async () => {
+	const db = openDatabase(':memory:');
+	for (const [id, name, surname, rank] of [
+		['dots', 'Dots', 'Glad', 'raider'],
+		['koi', 'Drieeh', 'Koi', 'raider'],
+		['tryt', 'Tryt', 'Urador', 'leader'],
+	]) {
+		db.prepare('INSERT INTO users VALUES(?,?,?,?)').run(id, id, rank, '2026-10-01');
+		db.prepare(
+			'INSERT INTO characters(id,user_id,name,surname,class,role,created_at) VALUES(?,?,?,?,?,?,?)',
+		).run(`c-${id}`, id, name, surname, 'Sacerdote', 'DPS', '2026-10-01');
+	}
+	const now = Math.floor(Date.now() / 1000),
+		T = now - 40 * 86400;
+	const give = (id, who, item, at, extra = {}) =>
+		db.prepare('INSERT INTO loot(id,data,created_at) VALUES(?,?,?)').run(
+			id,
+			JSON.stringify({
+				item,
+				recipientCharacterId: `c-${who}`,
+				recipientName: who,
+				date: new Date(at * 1000).toISOString(),
+				status: 'Asignado',
+				method: 'RCLootCouncil',
+				...extra,
+			}),
+			id,
+		);
+	// The same gloves awarded twice in the game: first to one, minutes later to the other.
+	give('gloves', 'dots', 'Manijas del último vidente', T);
+	give('gloves-koi', 'koi', 'Manijas del último vidente', T + 215);
+	give('wand', 'dots', 'Varita', T + 9000);
+	give('robe', 'dots', 'Toga', T + 9000);
+	db.prepare('INSERT INTO wishlists(id,user_id,data) VALUES(?,?,?)').run(
+		'w',
+		'dots',
+		JSON.stringify({ characterId: 'c-dots', item: 'Varita', status: 'BiS', obtained: true }),
+	);
+	const server = createServer(createApp(db, { APP_ORIGIN: ORIGIN, DOTFSYNC_KEY: KEY }));
+	await new Promise((r) => server.listen(0, '127.0.0.1', r));
+	const base = `http://127.0.0.1:${server.address().port}`;
+	const said = (nombre, otro, botin, over) => ({
+		id: 0,
+		nombre,
+		otro,
+		dio: true,
+		t: now,
+		botin,
+		...over,
+	});
+	const send = async (...pases) =>
+		assert.equal(
+			(
+				await fetch(`${base}/api/dotfsync`, {
+					method: 'POST',
+					headers: { Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						personajes: { d: { nombre: 'Dots Glad', reino: 'PvP', capturado: now, pases } },
+					}),
+				})
+			).status,
+			200,
+		);
+	const s = issueSession(db, 'tryt');
+	const call = async (path = '', action) => {
+		const res = await fetch(`${base}/api/loot/pases${path}`, {
+			method: action ? 'POST' : 'GET',
+			headers: {
+				Cookie: `session=${s.raw}`,
+				Origin: ORIGIN,
+				'X-CSRF-Token': s.csrf,
+				'Content-Type': 'application/json',
+			},
+			...(action ? { body: JSON.stringify({ action }) } : {}),
+		});
+		return res.json();
+	};
+	const status = () =>
+		db
+			.prepare('SELECT id,data FROM loot ORDER BY rowid')
+			.all()
+			.map((r) => JSON.parse(r.data))
+			.map((d) => `${d.item.split(' ')[0]}:${d.recipientName}:${d.status}`);
+	try {
+		await send(
+			said('Manijas del último vidente', 'Tryt Urador', T),
+			said('Varita', '?', T + 9000),
+			said('Toga', 'Tryt Urador', T + 9000),
+			said('Sin fecha', 'Drieeh Koi', undefined),
+			said('Nunca lo tuvo', 'Drieeh Koi', T),
+			said('Varita', 'Drieeh Koi', T + 9000, { dio: false }),
+		);
+		// Said again with the right name: only the last one waits.
+		await send(said('Manijas del último vidente', 'Drieeh Koi', T));
+		const list = await call();
+		const of = (item) => list.find((p) => p.item.startsWith(item));
+		assert.equal(list.length, 3);
+		assert.deepEqual([of('Manijas').to, of('Manijas').already], ['Drieeh Koi', true]);
+		assert.deepEqual([of('Varita').to, of('Varita').already], ['', false]);
+		for (const p of list) await call(`/${p.id}`, 'confirmar');
+		assert.deepEqual(status(), [
+			'Manijas:dots:Anulado',
+			'Manijas:koi:Asignado',
+			'Varita:dots:Anulado',
+			'Toga:dots:Anulado',
+			'Toga:Tryt Urador:Asignado',
+		]);
+		assert.equal(
+			JSON.parse(db.prepare("SELECT data FROM wishlists WHERE id='w'").get().data).obtained,
+			false,
+		);
+		await send(said('Manijas del último vidente', 'Drieeh Koi', T), said('Varita', '?', T + 9000));
+		assert.deepEqual(await call(), []);
+	} finally {
+		server.close();
+	}
+});
+
 test('what a character wears is marked as obtained in its wishlist, tier pieces included', async () => {
 	const items = JSON.parse(readFileSync('public/catalog/raids.json', 'utf8')).raids.flatMap((r) =>
 		r.bosses.flatMap((b) => b.items),

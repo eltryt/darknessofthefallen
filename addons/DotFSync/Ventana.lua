@@ -25,6 +25,7 @@ local llevar = false -- el siguiente Pintar lleva la lista hasta el objeto elegi
 local IrA, TextoAnuncio
 local listaBotin -- ids que han caído (nil = todo el botín)
 local jefeBotin
+local TODO = {} -- listaBotin = TODO: todo lo caído en la raid (ns.Caido)
 local filtro = ""
 local soloBanda = false -- el ajuste «Solo los de la banda», leído al pintar
 local anunciado -- id del objeto recién anunciado: el botón descansa unos segundos
@@ -362,7 +363,7 @@ end
 local COL_JUGADOR = { { "Objeto", 244 }, { "Pide", 100 }, { "Prioridad", 50 }, { "Wowhead", 68 }, { "Jefe", 158 }, { "", 50 } }
 -- La vista «Wowhead» de un jugador: lo que recomienda su guía y si lo pide
 local COL_BIS = { { "Objeto", 262 }, { "Wowhead", 68 }, { "Hueco", 88 }, { "Jefe", 158 }, { "Su wishlist", 100 } }
-local COL_RECIBIDO = { { "Objeto", 300 }, { "Se lo llevó como", 118 }, { "Jefe", 180 }, { "Fecha", 76 } }
+local COL_RECIBIDO = { { "Objeto", 236 }, { "Se lo llevó como", 130 }, { "Jefe", 152 }, { "Fecha", 66 } }
 
 -- La pestaña «Reparto»: { título, x, ancho, campo por el que ordena }; las cuatro del medio son los tramos de la barra
 local COL_REPARTO = { { "Jugador", 78, 190, "n" }, { "Total", 744, 60, "total" }, { "Este mes", 814, 74, "mes" }, { "Asistencia", 906, 110, "asist" } }
@@ -620,6 +621,112 @@ end
 
 -- La pestaña «Botín»: raids y jefes, los objetos y quién pide el elegido
 local ALTO_FOTO = 96
+-- «Recibido»: con el botón de decir que ese objeto se lo pasaste a otro
+local function FilaRecibido(cont)
+	local f = FilaDer(COL_RECIBIDO)(cont)
+	f.pase = E.Boton(f, "Lo pasé", 74, 24)
+	f.pase:SetPoint("RIGHT", -6, 0)
+	return f
+end
+
+-- El recuadro «¿A quién se lo pasaste?», encima de la ventana
+local MAX_GENTE = 60
+local function CrearPase(f)
+	local tapa = CreateFrame("Button", nil, f) -- apaga lo de detrás; un clic fuera lo cierra
+	tapa:SetPoint("TOPLEFT", 0, -ARRIBA)
+	tapa:SetPoint("BOTTOMRIGHT")
+	tapa:SetFrameLevel(f:GetFrameLevel() + 60)
+	local negro = tapa:CreateTexture(nil, "BACKGROUND")
+	negro:SetAllPoints()
+	negro:SetColorTexture(0, 0, 0, 0.6)
+	tapa:Hide()
+	local p = CreateFrame("Frame", nil, tapa)
+	p:SetSize(400, 430)
+	p:SetPoint("CENTER")
+	p:EnableMouse(true)
+	E.Caja(p, "panel", "claro", 6)
+	local t = Texto(p, 15, "blanco", true)
+	t:SetPoint("TOPLEFT", 18, -16)
+	t:SetText("¿A quién se lo pasaste?")
+	p.icono = E.Icono(p, 26)
+	p.icono:SetPoint("TOPLEFT", 18, -44)
+	p.nombre = Texto(p, 13, "texto", true, 320)
+	p.nombre:SetPoint("TOPLEFT", 54, -50)
+	p.buscar = E.Buscador(p, 364, "Escribe su nombre", function(texto)
+		p.filtro = ns.Plano(texto):gsub("^%s+", ""):gsub("%s+$", "")
+		if p.o then p:Pintar() end
+	end)
+	p.buscar:SetPoint("TOPLEFT", 18, -82)
+	p.lista = E.Lista(p, 30, function(cont)
+		local b = CreateFrame("Button", nil, cont)
+		E.Luz(b)
+		b.clase = b:CreateTexture(nil, "ARTWORK")
+		b.clase:SetSize(20, 20)
+		b.clase:SetPoint("LEFT", 6, 0)
+		b.letra = Texto(b, 13, "texto", true, 300)
+		b.letra:SetPoint("LEFT", 34, 0)
+		return b
+	end)
+	p.lista.sf:SetPoint("TOPLEFT", 16, -118)
+	p.lista.sf:SetPoint("BOTTOMRIGHT", -14, 92)
+	p.nadie = Texto(p, 12, "suave", false, 350)
+	p.nadie:SetPoint("TOPLEFT", 24, -128)
+	local pie = Texto(p, 11, "suave", false, 364)
+	pie:SetWordWrap(true)
+	pie:SetPoint("BOTTOMLEFT", 18, 52)
+	pie:SetText("Un oficial de botín lo confirma en la web: deja de constar como tuyo y pasa a quien lo tiene.")
+	local function Cerrar()
+		p.o = nil
+		tapa:Hide()
+	end
+	local function Decir(quien)
+		if ns.DecirPase(p.o, quien) then
+			ns.Avisar(quien and "apuntado: " .. (quien == "?" and "se lo pasaste a otro" or "se lo pasaste a " .. quien) .. ". " .. ns.ComoSubir():gsub("^%l", string.upper)
+				or "borrado. Si ya había llegado a la web, un oficial lo descarta en Panel › Botín.")
+		end
+		Cerrar()
+		ns.Pintar()
+	end
+	p.olvido = E.Boton(p, "No me acuerdo", 112, 28)
+	p.olvido:SetPoint("BOTTOMLEFT", 18, 14)
+	p.olvido:SetScript("OnClick", function() Decir("?") end)
+	p.quitar = E.Boton(p, "No lo pasé", 100, 28)
+	p.quitar:SetPoint("BOTTOMLEFT", 138, 14)
+	p.quitar:SetScript("OnClick", function() Decir(nil) end)
+	p.cancelar = E.Boton(p, "Cancelar", 90, 28)
+	p.cancelar:SetPoint("BOTTOMRIGHT", -18, 14)
+	p.cancelar:SetScript("OnClick", Cerrar)
+	tapa:SetScript("OnClick", Cerrar)
+	tapa:SetScript("OnHide", function() p.o = nil end)
+	function p:Pintar()
+		local n = 0
+		for _, g in ipairs(self.gente) do
+			if n < MAX_GENTE and ((self.filtro or "") == "" or ns.Plano(g.n):find(self.filtro, 1, true)) then
+				n = n + 1
+				local b = self.lista:Fila(n)
+				IconoClase(b.clase, g.clase)
+				b.letra:SetText(TextoNombre(g.n, g.clase))
+				b:SetScript("OnClick", function() Decir(g.n) end)
+			end
+		end
+		self.lista:Fin(n)
+		self.nadie:SetText(n == 0 and "Nadie se llama así en la hermandad ni en la banda." or "")
+	end
+	function p:Abrir(o)
+		self.o, self.gente = o, ns.Gente()
+		IconoObjeto(self.icono, o.id)
+		self.nombre:SetText(o.id and ns.Nombre(o.id) or o.nombre)
+		self.quitar:SetShown(ns.PaseDe(o) ~= nil)
+		self.filtro = ""
+		self.buscar:SetText("")
+		tapa:Show()
+		self.lista:Ir(0)
+		self:Pintar()
+	end
+	p.tapa = tapa
+	return p
+end
+
 local function CrearBotin(f)
 	local b = CreateFrame("Frame", nil, f)
 	b:SetPoint("TOPLEFT", 0, -ARRIBA)
@@ -932,7 +1039,7 @@ local function Crear()
 	f.cabJugador = Cabeceras(f, COL_JUGADOR)
 	f.derJugador = E.Lista(f, FILA_DER, FilaDer(COL_JUGADOR))
 	f.cabRecibido = Cabeceras(f, COL_RECIBIDO)
-	f.derRecibido = E.Lista(f, FILA_DER, FilaDer(COL_RECIBIDO))
+	f.derRecibido = E.Lista(f, FILA_DER, FilaRecibido)
 	f.cabBis = Cabeceras(f, COL_BIS)
 	f.derBis = E.Lista(f, FILA_DER, FilaDer(COL_BIS))
 	for _, l in ipairs({ f.derJugador, f.derRecibido, f.derBis }) do
@@ -959,6 +1066,7 @@ local function Crear()
 	f.pie = Texto(f, 11, "suave", false, ANCHO - X0 - 36)
 	f.pie:SetPoint("BOTTOMLEFT", X0 + 18, 12)
 
+	f.pase = CrearPase(f)
 	f.sync = CrearSync(f)
 	f.ajustes = ns.CrearAjustes(f)
 
@@ -1166,6 +1274,22 @@ end
 -- Columna 1
 local function PintarNav(raids)
 	local i = 0
+	-- Lo primero, si ha caído algo esta noche: todo junto, para repartirlo al final
+	local caido = ns.Caido()
+	if #caido > 0 then
+		i = 1
+		local b = v.bot.nav:Fila(i, 40)
+		b.raid, b.jefeId = nil, nil
+		b:EsRaid(false)
+		b.aro:SetShown(false)
+		b.icono:SetTexture("Interface\\Icons\\INV_Misc_Bag_10")
+		b.icono:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		local n = 0
+		for _, x in ipairs(caido) do n = n + x.n end
+		b.jefe:SetText("Todo lo caído · " .. n)
+		b:Elegir(listaBotin == TODO and filtro == "")
+		b:SetScript("OnClick", function() ns.AbrirCaido() end)
+	end
 	for _, raid in ipairs(raids) do
 		i = i + 1
 		local abierta = raid == raidAbierta
@@ -1196,7 +1320,7 @@ local function PintarNav(raids)
 			j:EsRaid(false)
 			Retrato(j.icono, jefe)
 			j.jefe:SetText(jefe.nombre)
-			j:Elegir(jefe == elegidoJefe and filtro == "")
+			j:Elegir(jefe == elegidoJefe and filtro == "" and listaBotin ~= TODO)
 			j:SetScript("OnClick", function()
 				LimpiarBusqueda()
 				listaBotin, jefeBotin = nil, nil
@@ -1227,6 +1351,13 @@ local function ObjetosDe(raids, completo)
 					end
 				end
 			end
+		end
+	elseif listaBotin == TODO then
+		for _, x in ipairs(ns.Caido()) do
+			local info = ns.DelBotin(x.id)
+			local o = { x.id, "", 4, "" }
+			for _, y in ipairs(info and info.jefe.objetos or {}) do if y[1] == x.id then o = y end end
+			l[#l + 1] = { o, info and info.jefe or { nombre = x.jefe }, caido = x }
 		end
 	elseif listaBotin then
 		for _, id in ipairs(listaBotin) do
@@ -1276,14 +1407,15 @@ local function PintarObjetos(lista, completo)
 			b.tipo:SetText("")
 		else
 			IconoObjeto(b.icono, id)
-			b.nombre:SetText(ns.Nombre(id))
+			b.nombre:SetText((x.caido and x.caido.n > 1 and x.caido.n .. "× " or "") .. ns.Nombre(id))
 			local w = ns.MiDeseo(id)
 			local rango = ns.MiBis(id)
 			local partes = {}
 			if completo and w and w.e and not w.tiene then partes[1] = ns.ESTADOS[w.e].color .. "Tuyo|r" end
-			if filtro ~= "" then partes[#partes + 1] = x[2].nombre end
+			if x.caido and #x.caido.para > 0 then partes[#partes + 1] = PLATA .. "Para " .. table.concat(x.caido.para, ", ") .. "|r" end
+			if (filtro ~= "" or x.caido) and x[2].nombre ~= "" then partes[#partes + 1] = x[2].nombre end
 			if rango then partes[#partes + 1] = (rango == 1 and PLATA or SUAVE) .. "Wowhead: " .. ns.RANGOS[rango] .. "|r" end
-			if o[4] ~= "" then partes[#partes + 1] = o[4] end
+			if o[4] ~= "" and not x.caido then partes[#partes + 1] = o[4] end
 			b:Tipo(table.concat(partes, " · "))
 			if not completo then
 				-- Solo mi wishlist: lo que he marcado y si ha llegado a la web
@@ -1430,7 +1562,7 @@ local function PintarBotin(d)
 	b.leyenda:SetPoint("TOPLEFT", X2, caido and -76 or -46)
 	b.caido:SetShown(caido)
 	b.todo:SetShown(caido)
-	b.caido:SetText(jefeBotin and "Ha caído de " .. jefeBotin or "Lo que ha caído")
+	b.caido:SetText(listaBotin == TODO and "Todo lo caído en la raid" or jefeBotin and "Ha caído de " .. jefeBotin or "Lo que ha caído")
 	b.objetos.sf:SetPoint("TOPLEFT", X2 + 8, (caido and -76 or -46) - (completo and 19 or 0))
 	local banda = IsInRaid() or IsInGroup()
 	v.chk:SetShown(completo and banda)
@@ -1468,7 +1600,7 @@ local function PintarBotin(d)
 	local foto = FOTOS[(info and info.raid or elegidoRaid).id]
 	b.foto:SetShown(foto ~= nil)
 	if foto then b.foto:SetTexture(E.ARTE .. foto) end
-	b.detalle:SetText((o[4] ~= "" and o[4] .. " · " or "") .. jefe.nombre)
+	b.detalle:SetText(o[4] .. (o[4] ~= "" and jefe.nombre ~= "" and " · " or "") .. jefe.nombre)
 	if conLista then
 		b.piden.sf:SetPoint("TOPLEFT", X3, pregunta and -174 or -122)
 		b.piden.sf:SetPoint("BOTTOMRIGHT", v.editor, "TOPRIGHT", 0, 0)
@@ -1483,11 +1615,18 @@ end
 
 -- Lo que se ha llevado el jugador elegido, lo último primero
 local function PintarRecibido(lista)
+	-- Solo lo de este personaje: el addon guarda lo del que está conectado
+	local mio = ns.Op("pases") and elegidoJugador ~= nil and elegidoJugador == ns.MiClave()
 	for i, o in ipairs(lista) do
 		local fila = v.derRecibido:Fila(i)
 		IconoObjeto(fila.icono, o.id)
 		fila.c[1]:SetText(o.id and ns.Nombre(o.id) or o.nombre)
-		fila.c[2]:SetText(LLEVO[o.e] or SUAVE .. "No consta|r")
+		local pase = mio and ns.PaseDe(o)
+		fila.c[2]:SetText(pase and "|cffffd08a" .. (pase.otro == "?" and "Lo pasaste" or "Pasado a " .. (pase.otro:match("^%S+") or pase.otro)) .. "|r"
+			or LLEVO[o.e] or SUAVE .. "No consta|r")
+		fila.pase:SetShown(mio and o.t > 0)
+		fila.pase:SetText(pase and "Cambiar" or "Lo pasé")
+		fila.pase:SetScript("OnClick", function() v.pase:Abrir(o) end)
 		fila.c[3]:SetText(o.jefe ~= "" and o.jefe or "—")
 		fila.c[4]:SetText(o.t > 0 and date("%d/%m/%y", o.t) or "—")
 		fila.id = o.id
@@ -1682,7 +1821,8 @@ local function PintarJugador(d)
 		or vista == "wowhead" and #bis == 0 and (spec and "La guía de Wowhead de " .. spec.nombre .. " aún no valora el botín de raid." or "En la web no consta su especialización: sin ella no se sabe qué le recomienda Wowhead.")
 		or vista == "wishlist" and #deseos == 0 and "No tiene nada en la wishlist." or "")
 	v.pie:SetText(vista == "wowhead" and "Guía de Wowhead del " .. ns.BIS_FECHA .. ", no lo que marca el jugador (2.ª opción: «Great»; 3.ª: «Good»). Clic en un objeto: verlo en su jefe."
-		or vista == "recibido" and "Todo lo que se ha llevado, según el historial de botín de la web. Mayús + clic: enlazarlo en el chat."
+		or vista == "recibido" and (elegidoJugador == ns.MiClave() and ns.Op("pases") and "Según el historial de la web. ¿Se lo diste luego a otro? Pulsa «Lo pasé»: un oficial lo confirma."
+			or "Todo lo que se ha llevado, según el historial de botín de la web. Mayús + clic: enlazarlo en el chat.")
 		or "Clic en un objeto: " .. (d and d.mia and "cambiarlo" or "quién más lo pide") .. ". Mayús + clic: enlazarlo en el chat.")
 end
 
@@ -1775,6 +1915,7 @@ function ns.Pintar()
 	local enBotin = modo == "botin"
 	local enReparto = modo == "reparto"
 	local enJugador = modo == "jugador"
+	if not enJugador or vista ~= "recibido" then v.pase.tapa:Hide() end
 	v.titulo:SetText(enSync and "Qué se sube y qué se baja" or enAjustes and "Qué hace el addon y qué no"
 		or enBotin and "Botín de raid" or enReparto and "Qué se ha llevado cada uno" or completo and "Qué pide cada uno" or "Lo que has pedido")
 	v.fecha:SetText(d and ("Wishlist del " .. (d.fecha or "?")) or "|cffffd08aSin wishlist: mira Sincronización|r")
@@ -1853,6 +1994,22 @@ function ns.Abrir(ids, jefe, id)
 	ns.Pintar()
 end
 
+-- Todo lo que ha caído en la raid. sola: la abre la votación, no quien juega
+function ns.AbrirCaido(sola)
+	if #ns.Caido() == 0 then
+		if not sola then ns.Avisar("todavía no hay nada apuntado de esta raid.") end
+		return
+	end
+	if sola and v and v:IsShown() and listaBotin == TODO then return end
+	v = v or Crear()
+	v.editor.GuardarNota()
+	LimpiarBusqueda()
+	listaBotin, jefeBotin, modo = TODO, nil, "botin"
+	editando, llevar = false, true
+	v:Show()
+	ns.Pintar()
+end
+
 function ns.AbrirAjustes()
 	modo = "ajustes"
 	ns.Abrir()
@@ -1902,6 +2059,7 @@ local function Repintar()
 		ns.Pintar()
 	end)
 end
+function ns.CaidoNuevo() Repintar() end
 local llegados = {} -- cada objeto repinta una vez: uno que el juego no conoce se pediría sin parar
 f:SetScript("OnEvent", function(_, evento, ...)
 	if evento == "PLAYER_LOGOUT" then

@@ -12,7 +12,7 @@
 --       banco = { ... }, bancoFecha (nil hasta abrir el banco una vez) },
 --   },
 --   marcas = { {clave, personaje, id, e, p, jefe, nota, mano, t} }, -- wishlist marcada en el juego (Marcas.lua)
---       pases = { {id, nombre, otro, dio, t} } -- objetos dados o recibidos en un intercambio (Compartir.lua)
+--       pases = { {id, nombre, otro, dio, t, botin} } -- objetos dados o recibidos en un intercambio (Compartir.lua)
 --   recibidos = { como personajes }, marcasRecibidas = { como marcas }, -- de otros miembros (Compartir.lua)
 --   envios, prestadas -- lo que este jugador pasó a otro y lo que le contestó, si no tiene el programa
 -- }
@@ -496,6 +496,7 @@ SlashCmdList.DOTF = function(arg)
 		return
 	end
 	if arg == "ajustes" or arg == "config" then return ns.AbrirAjustes() end
+	if arg == "raid" then return ns.AbrirCaido() end
 	ns.Alternar()
 end
 
