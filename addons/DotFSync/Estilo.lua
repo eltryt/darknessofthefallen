@@ -34,6 +34,7 @@ E.COLOR = {
 	m = { 0.498, 0.753, 1, 1 }, fondom = { 0.122, 0.212, 0.298, 1 },
 	O = { 0.545, 0.525, 0.557, 1 }, fondoO = { 0.161, 0.141, 0.169, 1 },
 	N = { 1, 1, 1, 1 }, fondoN = { 0.200, 0.165, 0.204, 1 }, -- sin marcar
+	barrow = { 0.310, 0.839, 0.773, 1 }, fondobarrow = { 0.310, 0.839, 0.773, 0.10 }, -- lo que sale de Barrow Deeps
 	tinta = { 0.090, 0.071, 0.047, 1 }, -- letra oscura sobre las barras de color
 }
 E.SUAVE = "|cffaeabb3"

@@ -112,10 +112,32 @@ local function TextoNombre(entero, clase, gris)
 end
 local function Entero(r) return r.entero or r.n end
 
+-- Lo que sale de Barrow Deeps se señala en turquesa: una raya a la izquierda y el fondo de la fila
+local TURQUESA = "|cff4fd6c5"
+local function EsBarrow(id)
+	local info = id and ns.Op("marcaBarrow") and ns.DelBotin(id)
+	return info and info.raid.id == "barrow" or false
+end
+local function MarcaBarrow(f)
+	local fondo, raya = f:CreateTexture(nil, "BACKGROUND"), f:CreateTexture(nil, "ARTWORK")
+	fondo:SetAllPoints()
+	fondo:SetColorTexture(unpack(E.COLOR.fondobarrow))
+	raya:SetPoint("TOPLEFT")
+	raya:SetPoint("BOTTOMLEFT")
+	raya:SetWidth(3)
+	raya:SetColorTexture(unpack(E.COLOR.barrow))
+	function f:Barrow(si)
+		fondo:SetShown(si)
+		raya:SetShown(si)
+	end
+	f:Barrow(false)
+end
+
 -- Fila de «Jugadores»: su clase, su nombre y una barra con lo que pide
 local ANCHO_BARRA = 156
 local function FilaIzq(cont)
 	local b = CreateFrame("Button", nil, cont)
+	MarcaBarrow(b)
 	b.sel = E.Elegida(b)
 	E.Luz(b)
 	b.icono = b:CreateTexture(nil, "ARTWORK")
@@ -124,7 +146,6 @@ local function FilaIzq(cont)
 	b.nombre = Texto(b, 13, "texto", true, ANCHO_BARRA)
 	b.nombre:SetPoint("TOPLEFT", 50, -7)
 	b.sub = Texto(b, 11, "suave")
-	b.sub:SetPoint("TOPLEFT", 50, -26)
 	b.lado = Texto(b, 12, "suave", false, 26, "RIGHT")
 	b.lado:SetPoint("RIGHT", -8, 0)
 	b.tramos = {}
@@ -134,15 +155,18 @@ local function FilaIzq(cont)
 		t:SetColorTexture(unpack(E.COLOR[e]))
 		b.tramos[e] = t
 	end
-	-- n: { B, M, m }, lo que le falta por conseguir
-	function b:Poner(n)
+	-- n: { B, M, m }, lo que le falta por conseguir; barrow: cuánto de eso sale de Barrow Deeps, escrito bajo la barra
+	function b:Poner(n, barrow)
+		self.nombre:SetPoint("TOPLEFT", 50, barrow > 0 and -5 or -7)
+		self.sub:SetPoint("TOPLEFT", 50, barrow > 0 and -31 or -26)
+		self:Barrow(barrow > 0)
 		local total, x = n.B + n.M + n.m, 50
 		for _, e in ipairs({ "B", "M", "m" }) do
 			local t = self.tramos[e]
 			t:SetShown(n[e] > 0)
 			if n[e] > 0 then
 				local ancho = math.max(3, ANCHO_BARRA * n[e] / total)
-				t:SetPoint("TOPLEFT", x, -31)
+				t:SetPoint("TOPLEFT", x, barrow > 0 and -24 or -31)
 				t:SetWidth(ancho - 1)
 				x = x + ancho
 			end
@@ -338,6 +362,7 @@ end
 local function FilaDer(columnas)
 	return function(cont)
 		local f = CreateFrame("Button", nil, cont)
+		MarcaBarrow(f)
 		E.Luz(f)
 		local l = f:CreateTexture(nil, "BORDER")
 		l:SetColorTexture(unpack(E.COLOR.fina))
@@ -345,7 +370,7 @@ local function FilaDer(columnas)
 		l:SetPoint("BOTTOMRIGHT", 0, -1)
 		l:SetHeight(1)
 		f.icono = E.Icono(f, 26)
-		f.icono:SetPoint("LEFT", 6, 0)
+		f.icono:SetPoint("LEFT", 8, 0)
 		f.c = {}
 		local x = 44
 		for k, c in ipairs(columnas) do
@@ -1621,6 +1646,7 @@ local function PintarRecibido(lista)
 		local fila = v.derRecibido:Fila(i)
 		IconoObjeto(fila.icono, o.id)
 		fila.c[1]:SetText(o.id and ns.Nombre(o.id) or o.nombre)
+		fila:Barrow(EsBarrow(o.id))
 		local pase = mio and ns.PaseDe(o)
 		fila.c[2]:SetText(pase and "|cffffd08a" .. (pase.otro == "?" and "Lo pasaste" or "Pasado a " .. (pase.otro:match("^%S+") or pase.otro)) .. "|r"
 			or LLEVO[o.e] or SUAVE .. "No consta|r")
@@ -1649,6 +1675,7 @@ local function PintarBis(d, lista, recibido)
 		fila.id = o.id
 		IconoObjeto(fila.icono, o.id)
 		fila.c[1]:SetText(ns.Nombre(o.id))
+		fila:Barrow(EsBarrow(o.id))
 		fila.c[2]:SetText(TextoRango(o.rango))
 		fila.c[3]:SetText(SUAVE .. o.hueco .. "|r")
 		fila.c[4]:SetText(o.jefe)
@@ -1742,10 +1769,15 @@ local function PintarJugador(d)
 		local clase = j.r.clase
 		IconoClase(b.icono, clase)
 		b.nombre:SetText(TextoNombre(Entero(j.r), clase))
-		local n = { B = 0, M = 0, m = 0 }
-		for _, w in ipairs(j.deseos) do if not w.tiene then n[w.e] = n[w.e] + 1 end end
-		b:Poner(n)
-		b.sub:SetText(#j.deseos == 0 and "Sin wishlist" or n.B + n.M + n.m == 0 and "Ya lo tiene todo" or "")
+		local n, barrow = { B = 0, M = 0, m = 0 }, {}
+		for _, w in ipairs(j.deseos) do
+			if not w.tiene then
+				n[w.e] = n[w.e] + 1
+				if EsBarrow(w.id) then barrow[#barrow + 1] = w end
+			end
+		end
+		b:Poner(n, #barrow)
+		b.sub:SetText(#j.deseos == 0 and "Sin wishlist" or n.B + n.M + n.m == 0 and "Ya lo tiene todo" or #barrow > 0 and TURQUESA .. #barrow .. " de Barrow Deeps|r" or "")
 		b.sel:SetShown(j.clave == elegidoJugador)
 		b:SetScript("OnClick", function(self)
 			elegidoJugador = self.clave
@@ -1755,6 +1787,8 @@ local function PintarJugador(d)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:AddLine(Entero(j.r))
 			GameTooltip:AddLine("Pide: " .. TextoRecuento(n), 1, 1, 1)
+			if #barrow > 0 then GameTooltip:AddLine(TURQUESA .. "De Barrow Deeps:|r") end
+			for _, w in ipairs(barrow) do GameTooltip:AddLine(PASTILLA[w.e] .. ns.Nombre(w.id), 1, 1, 1) end
 			GameTooltip:Show()
 		end)
 	end
@@ -1789,6 +1823,7 @@ local function PintarJugador(d)
 		local est = ns.ESTADOS[w.e]
 		IconoObjeto(fila.icono, w.id)
 		fila.c[1]:SetText(ns.Nombre(w.id) .. (w.nota and SUAVE .. " (nota)|r" or ""))
+		fila:Barrow(EsBarrow(w.id))
 		fila.c[2]:SetText(PASTILLA[w.e] .. (w.tiene and SUAVE or est.color) .. est.texto .. "|r")
 		fila.c[3]:SetText(tostring(w.p))
 		local rango = ns.BisDe(elegidoJugador, w.id)
@@ -1823,7 +1858,7 @@ local function PintarJugador(d)
 	v.pie:SetText(vista == "wowhead" and "Guía de Wowhead del " .. ns.BIS_FECHA .. ", no lo que marca el jugador (2.ª opción: «Great»; 3.ª: «Good»). Clic en un objeto: verlo en su jefe."
 		or vista == "recibido" and (elegidoJugador == ns.MiClave() and ns.Op("pases") and "Según el historial de la web. ¿Se lo diste luego a otro? Pulsa «Lo pasé»: un oficial lo confirma."
 			or "Todo lo que se ha llevado, según el historial de botín de la web. Mayús + clic: enlazarlo en el chat.")
-		or "Clic en un objeto: " .. (d and d.mia and "cambiarlo" or "quién más lo pide") .. ". Mayús + clic: enlazarlo en el chat.")
+		or (ns.Op("marcaBarrow") and TURQUESA .. "En turquesa, lo de Barrow Deeps.|r " or "") .. "Clic en un objeto: " .. (d and d.mia and "cambiarlo" or "quién más lo pide") .. ". Mayús + clic: enlazarlo en el chat.")
 end
 
 local function Hace(stamp)

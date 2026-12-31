@@ -7,7 +7,7 @@ local DEFECTO = {
 	abrirJefe = true, raid_barrow = true, raid_hyjal = true, raid_onyxia = true,
 	abrirBotin = true, abrirVotacion = true,
 	wowhead = true, wowheadOtros = true,
-	altClic = true, tooltip = true, soloBanda = false,
+	altClic = true, tooltip = true, marcaBarrow = true, soloBanda = false,
 	compartir = true, compartirTodo = false, recibir = true, llevar = true, entera = true,
 	bolsas = true, banco = true, oro = true, avisoBanco = true, gargul = true, pases = true, puesto = true, avisoNuevo = true,
 }
@@ -91,6 +91,7 @@ local COLUMNAS = {
 			{ "minimapa", "Botón del minimapa", "Sin él: la bolsa de addons o /dotf" },
 			{ "tooltip", "Quién pide cada objeto, en su descripción" },
 			{ "altClic", "Alt + clic en un objeto: quién lo pide" },
+			{ "marcaBarrow", "Señalar lo de Barrow Deeps", "En turquesa, en Jugadores" },
 			{ "soloBanda", "En grupo, solo los de la banda" } },
 	},
 	{
