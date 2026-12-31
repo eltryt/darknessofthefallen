@@ -171,7 +171,93 @@ function pending(db) {
 		.filter((p) => p.award && p.from && (p.to || !p.pass.to_id));
 }
 
+// The award stops counting for the giver and becomes the new owner's, wishlists included.
+// Returns the id of the new award, or '' when nothing had to be created.
+function handOver(db, actorId, { award, from, to, already }, decided = () => {}) {
+	const at = new Date().toISOString();
+	const old = award.data,
+		recipientName = to ? fullName(to) : '';
+	const voided = {
+		...old,
+		status: 'Anulado',
+		voidReason: `Se lo pasó a ${recipientName || 'otra persona'}.`,
+	};
+	const voidOld = () => {
+		decided();
+		db.prepare('UPDATE loot SET data=? WHERE id=?').run(JSON.stringify(voided), award.id);
+		audit(db, actorId, 'loot.voided', award.id, { before: old, after: voided });
+	};
+	if (!to || already) {
+		transaction(db, () => {
+			voidOld();
+			unmarkWishObtained(db, actorId, from.id, old.item);
+			if (to) markWishObtained(db, actorId, to.id, old.item);
+		});
+		return '';
+	}
+	// The same award, now theirs. Its import id stays on the voided one, so the next upload of
+	// the same history doesn't bring it back.
+	const record = {
+		item: old.item,
+		...(old.itemId ? { itemId: old.itemId } : {}),
+		raidId: old.raidId || '',
+		raidTitle: old.raidTitle,
+		boss: old.boss || '',
+		recipientCharacterId: to.id,
+		recipientUserId: to.user_id,
+		recipientName,
+		date: old.date,
+		reason: `Se lo pasó ${fullName(from)}, a quien se le había asignado.`,
+		notes: '',
+		method: old.method,
+		requestType: '',
+		candidates: [{ id: to.id, name: recipientName }],
+		council: [],
+		status: 'Asignado',
+	};
+	const lootId = randomUUID();
+	transaction(db, () => {
+		voidOld();
+		db.prepare('INSERT INTO loot(id,data,created_at) VALUES(?,?,?)').run(
+			lootId,
+			JSON.stringify(record),
+			at,
+		);
+		audit(db, actorId, 'loot.assigned', lootId, { before: null, after: record });
+		unmarkWishObtained(db, actorId, from.id, old.item);
+		markWishObtained(db, actorId, to.id, old.item);
+	});
+	return lootId;
+}
+
 export async function passesApi({ db, user, path, method, body, send, requirePermission }) {
+	// An officer says it from the history, without waiting for anybody's addon.
+	const direct = path.match(/^\/api\/loot\/([^/]+)\/pasar$/);
+	if (direct && method === 'POST') {
+		requirePermission('loot.manage');
+		const row = db.prepare('SELECT id,data FROM loot WHERE id=?').get(direct[1]);
+		if (!row) throw new HttpError(404, 'Esa entrega ya no está en el historial.');
+		const award = { id: row.id, data: JSON.parse(row.data) },
+			from = activeCharacter(db, award.data.recipientCharacterId),
+			to = activeCharacter(db, String((await body()).characterId || ''));
+		if (award.data.status === 'Anulado')
+			throw new HttpError(409, 'Esa entrega está anulada: no se puede pasar.');
+		if (!from || !to) throw new HttpError(400, 'Ese personaje no está en la web.');
+		if (from.id === to.id) throw new HttpError(400, 'Ya consta como suyo.');
+		const loot = db
+			.prepare("SELECT id,data FROM loot WHERE json_extract(data,'$.recipientCharacterId')=?")
+			.all(to.id)
+			.map((r) => ({ id: r.id, data: JSON.parse(r.data) }));
+		const pass = { to_id: to.id, item_id: Number(award.data.itemId) || 0, item: award.data.item };
+		const id = handOver(db, user.id, {
+			award,
+			from,
+			to,
+			already: alreadyTheirs(pass, award, loot),
+		});
+		send(200, { ok: true, ...(id ? { id } : {}) });
+		return true;
+	}
 	if (path !== PATH && !path.startsWith(PATH + '/')) return false;
 	if (path === PATH && method === 'GET') {
 		requirePermission('loot.manage');
@@ -210,59 +296,7 @@ export async function passesApi({ db, user, path, method, body, send, requirePer
 		send(200, { ok: true });
 		return true;
 	}
-	const old = award.data,
-		recipientName = to ? fullName(to) : '';
-	const voided = {
-		...old,
-		status: 'Anulado',
-		voidReason: `Se lo pasó a ${recipientName || 'otra persona'}.`,
-	};
-	const voidOld = () => {
-		decide('confirmed');
-		db.prepare('UPDATE loot SET data=? WHERE id=?').run(JSON.stringify(voided), award.id);
-		audit(db, user.id, 'loot.voided', award.id, { before: old, after: voided });
-	};
-	if (!to || already) {
-		transaction(db, () => {
-			voidOld();
-			unmarkWishObtained(db, user.id, from.id, old.item);
-			if (to) markWishObtained(db, user.id, to.id, old.item);
-		});
-		send(200, { ok: true });
-		return true;
-	}
-	// The same award, now theirs. Its import id stays on the voided one, so the next upload of
-	// the same history doesn't bring it back.
-	const record = {
-		item: old.item,
-		...(old.itemId ? { itemId: old.itemId } : {}),
-		raidId: old.raidId || '',
-		raidTitle: old.raidTitle,
-		boss: old.boss || '',
-		recipientCharacterId: to.id,
-		recipientUserId: to.user_id,
-		recipientName,
-		date: old.date,
-		reason: `Se lo pasó ${fullName(from)}, a quien se le había asignado.`,
-		notes: '',
-		method: old.method,
-		requestType: '',
-		candidates: [{ id: to.id, name: recipientName }],
-		council: [],
-		status: 'Asignado',
-	};
-	const lootId = randomUUID();
-	transaction(db, () => {
-		voidOld();
-		db.prepare('INSERT INTO loot(id,data,created_at) VALUES(?,?,?)').run(
-			lootId,
-			JSON.stringify(record),
-			at,
-		);
-		audit(db, user.id, 'loot.assigned', lootId, { before: null, after: record });
-		unmarkWishObtained(db, user.id, from.id, old.item);
-		markWishObtained(db, user.id, to.id, old.item);
-	});
-	send(200, { ok: true, id: lootId });
+	const lootId = handOver(db, user.id, { award, from, to, already }, () => decide('confirmed'));
+	send(200, { ok: true, ...(lootId ? { id: lootId } : {}) });
 	return true;
 }

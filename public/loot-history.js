@@ -73,6 +73,11 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 		type
 			? `<span class="lh-mark ${wishClass(type)}" title="${esc(type)}">${markIcon[type] || '·'} ${esc(type)}</span>`
 			: '<span class="lh-mark is-none">Sin pedir</span>';
+	const people = roster
+		.map((c) => [c.id, [c.name, c.surname].filter(Boolean).join(' ')])
+		.sort((a, b) => a[1].localeCompare(b[1], 'es'))
+		.map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`)
+		.join('');
 	const menu = (r) =>
 		(canVoid && r.data.status !== 'Anulado') || canDelete
 			? /* HTML */ `<details class="lh-menu">
@@ -81,6 +86,11 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 						${
 							canVoid && r.data.status !== 'Anulado'
 								? `<label>Se lo llevó como<select data-type="${esc(r.id)}">${['', 'BiS', 'Mejora mayor', 'Mejora menor', 'Offspec'].map((t) => `<option value="${t}" ${t === (r.data.requestType || '') ? 'selected' : ''}>${t || 'Sin pedir'}</option>`).join('')}</select></label>`
+								: ''
+						}
+						${
+							canVoid && r.data.status !== 'Anulado'
+								? `<label>Se lo pasó a<select data-hand="${esc(r.id)}"><option value="">Elige personaje</option>${people}</select></label>`
 								: ''
 						}
 						${canVoid && r.data.status !== 'Anulado' ? `<button type="button" class="secondary" data-void="${esc(r.id)}">Anular entrega</button>` : ''}
@@ -365,8 +375,28 @@ export async function mountLootHistory(host, ctx, rows, { onChange }) {
 		host.querySelector('[data-raid]').onchange = (e) => ((state.raid = e.target.value), render());
 	};
 	host.onchange = async (e) => {
-		const select = e.target.closest('[data-type]');
+		const hand = e.target.closest('[data-hand]');
+		const select = hand || e.target.closest('[data-type]');
 		if (!select) return;
+		if (hand) {
+			if (!hand.value) return;
+			const row = rows.find((r) => r.id === hand.dataset.hand),
+				to = hand.selectedOptions[0].textContent;
+			if (!confirm(`¿Pasar «${row.data.item}» de ${row.data.recipientName} a ${to}?`)) {
+				hand.value = '';
+				return;
+			}
+			hand.disabled = true;
+			try {
+				await api('/api/loot/' + row.id + '/pasar', 'POST', { characterId: hand.value });
+				toast(`${row.data.item}: ahora consta como de ${to}`);
+				await onChange();
+			} catch (error) {
+				hand.disabled = false;
+				toast(error.message);
+			}
+			return;
+		}
 		select.disabled = true;
 		try {
 			await api('/api/loot/' + select.dataset.type + '/type', 'POST', {

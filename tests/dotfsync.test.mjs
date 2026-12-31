@@ -963,6 +963,33 @@ test('loot traded to somebody else waits for an officer, who moves it and fixes 
 		await send({ personajes: { z: char('Zeríze Uchiha', [next]) } });
 		assert.deepEqual((await call(tryt)).body, []);
 		assert.deepEqual(history(), ['Dots Glad:Anulado', 'Zeríze Uchiha:Asignado']);
+		// An officer moves it from the history itself, with nobody's addon telling it.
+		const held = db.prepare('SELECT id FROM loot ORDER BY rowid DESC').get().id;
+		const move = async (who, characterId, id = held) => {
+			const res = await fetch(`${base}/api/loot/${id}/pasar`, {
+				method: 'POST',
+				headers: {
+					Cookie: who.Cookie,
+					Origin: ORIGIN,
+					'X-CSRF-Token': who.csrf,
+					'Content-Type': 'application/json',
+				},
+				body: JSON.stringify({ characterId }),
+			});
+			return res.status;
+		};
+		assert.equal(await move(as('zeri'), 'c-tryt'), 403);
+		assert.equal(await move(tryt, 'nadie'), 400);
+		assert.equal(await move(tryt, 'c-zeri'), 400);
+		assert.equal(await move(tryt, 'c-tryt', 'no-existe'), 404);
+		assert.equal(await move(tryt, 'c-tryt'), 200);
+		assert.deepEqual(history(), [
+			'Dots Glad:Anulado',
+			'Zeríze Uchiha:Anulado',
+			'Tryt Urador:Asignado',
+		]);
+		assert.deepEqual(wishes(), [false, true, false]);
+		assert.equal(await move(tryt, 'c-dots'), 409);
 	} finally {
 		server.close();
 	}
